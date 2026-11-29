@@ -42,7 +42,12 @@ import { playChirp } from '../utils/callHandler';
 import { PhotoUploader } from './PhotoUploader';
 import { ClinicalHistorySection } from './ClinicalHistorySection';
 import { PregnancyFields } from './PregnancyFields';
-import { BloodAndDonorFields, DonorAndBloodStatusCard, getMedicalValidationStatus } from './BloodAndDonorFields';
+import {
+  BloodAndDonorFields,
+  DonorAndBloodStatusCard,
+  getMedicalValidationStatus,
+  validateMandatoryCertificates
+} from './BloodAndDonorFields';
 import { SystemConfig, getStoredSystemConfig, isMembershipUnlockedLocally } from '../utils/systemConfig';
 import { MembershipGateCard } from './MembershipGateCard';
 import { PersonalPinRecoveryBox } from './PersonalPinRecoveryBox';
@@ -86,6 +91,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   const [showRecoveryMode, setShowRecoveryMode] = useState<boolean>(false);
   const [pinError, setPinError] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string>('');
+  const [showCertErrors, setShowCertErrors] = useState<boolean>(false);
 
   // Form state
   const [formData, setFormData] = useState<MedicalRecord>({});
@@ -206,10 +212,16 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
 
   // Handle Form Change
   const handleChange = (field: keyof MedicalRecord, value: any) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: value
-    }));
+    setFormData((prev) => {
+      const next = {
+        ...prev,
+        [field]: value
+      };
+      if (showCertErrors && validateMandatoryCertificates(next).valid) {
+        setShowCertErrors(false);
+      }
+      return next;
+    });
   };
 
   // Handle Save
@@ -220,6 +232,19 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
       setStatusMessage('Completá al menos el nombre y un dato médico para guardar tu ficha.');
       return;
     }
+
+    const certCheck = validateMandatoryCertificates(formData);
+    if (!certCheck.valid) {
+      setShowCertErrors(true);
+      setStatusMessage(certCheck.message);
+      playChirp('click');
+      document.getElementById('blood-donor-fields')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center'
+      });
+      return;
+    }
+    setShowCertErrors(false);
 
     // If no PIN configured yet, require one
     if (!hasPinConfigured) {
@@ -299,12 +324,25 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
         )}
       </div>
 
-      {statusMessage && (
-        <div className="my-3 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-400 dark:border-emerald-500 text-emerald-700 dark:text-emerald-300 text-xs font-semibold text-center animate-fade-in flex items-center justify-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-          <span>{statusMessage}</span>
-        </div>
-      )}
+      {statusMessage && (() => {
+        const isPositiveStatus = statusMessage.startsWith('✔') || statusMessage.startsWith('ℹ️') || statusMessage.startsWith('Formulario');
+        return (
+          <div
+            className={`my-3 p-3.5 rounded-xl border text-xs font-semibold text-center animate-fade-in flex items-center justify-center gap-2 ${
+              isPositiveStatus
+                ? 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-400 dark:border-emerald-500 text-emerald-700 dark:text-emerald-300'
+                : 'bg-red-50 dark:bg-red-950/90 border-red-400 dark:border-red-500 text-red-800 dark:text-red-200'
+            }`}
+          >
+            {isPositiveStatus ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" />
+            )}
+            <span>{statusMessage}</span>
+          </div>
+        );
+      })()}
 
       {/* CASE 1: Data is loaded and form is LOCKED (Default Safe State) */}
       {hasData && !isUnlocked ? (
@@ -826,6 +864,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             <BloodAndDonorFields
               formData={formData}
               onChange={handleChange}
+              showRequiredErrors={showCertErrors}
             />
 
             {/* Selector de Sexo Biológico y Datos de Embarazo Auto-Actualizables */}
@@ -997,6 +1036,13 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                 />
               </div>
             </div>
+
+            {showCertErrors && !validateMandatoryCertificates(formData).valid && (
+              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/85 border border-red-400 dark:border-red-500 text-xs font-bold text-red-800 dark:text-red-200 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" />
+                <span>{validateMandatoryCertificates(formData).message}</span>
+              </div>
+            )}
 
             {/* Save Buttons */}
             <div className="pt-2 flex flex-col sm:flex-row gap-2">

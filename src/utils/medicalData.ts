@@ -828,6 +828,11 @@ export function clearMedicalRecord(): void {
   }
 }
 
+function makeDemoProofSvg(title: string, detail: string, borderHex: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="320" viewBox="0 0 520 320"><rect width="520" height="320" rx="18" fill="#ffffff" stroke="${borderHex}" stroke-width="6"/><rect x="0" y="0" width="520" height="58" rx="14" fill="${borderHex}"/><text x="260" y="36" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="18" font-weight="bold">${title}</text><text x="260" y="135" text-anchor="middle" fill="#0f172a" font-family="sans-serif" font-size="22" font-weight="bold">${detail}</text><text x="260" y="185" text-anchor="middle" fill="#475569" font-family="sans-serif" font-size="14">Titular: Carlos Alberto Gómez · DNI 28.452.910</text><text x="260" y="265" text-anchor="middle" fill="#047857" font-family="sans-serif" font-size="13" font-weight="bold">COMPROBANTE DE DEMOSTRACIÓN VORTEX ID</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 /**
  * Pre-configured sample/demo record for testing
  */
@@ -838,8 +843,18 @@ export const SAMPLE_DEMO_RECORD: MedicalRecord = {
   domicilio: 'Rivadavia 350, Punta Alta',
   sangre: 'O+',
   sangreLaboratorio: 'Hosp. Naval Puerto Belgrano · Lab. Hemoterapia',
+  sangreCertificado: makeDemoProofSvg(
+    'CERTIFICADO HEMOTERAPIA',
+    'GRUPO O · FACTOR RH POSITIVO (O+)',
+    '#dc2626'
+  ),
   donanteOrganos: 'si',
   donanteRegistro: 'Mi Argentina / INCUCAI · Registro expreso',
+  donanteCertificado: makeDemoProofSvg(
+    'CREDENCIAL INCUCAI · LEY 27.447',
+    'DONANTE VOLUNTARIO DE ÓRGANOS',
+    '#059669'
+  ),
   enf: 'Hipertensión controlada · Alergia a Penicilina',
   med: 'Losartán 50mg (1 comp. diario)',
   obraSocial: 'DIBA / IOSFA (Afiliado N° 48201-9)',

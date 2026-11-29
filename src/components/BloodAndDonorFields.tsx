@@ -13,7 +13,8 @@ import {
   X,
   BadgeCheck,
   Award,
-  Check
+  Check,
+  Download
 } from 'lucide-react';
 import { MedicalRecord } from '../utils/medicalData';
 import { compressDocumentCertificate } from '../utils/imageCompressor';
@@ -58,6 +59,43 @@ export function getMedicalValidationStatus(
   };
 }
 
+export interface MandatoryCertificateCheck {
+  valid: boolean;
+  missingBloodCert: boolean;
+  missingDonorCert: boolean;
+  message: string;
+}
+
+export function validateMandatoryCertificates(
+  record: MedicalRecord | null | undefined
+): MandatoryCertificateCheck {
+  const hasBlood = Boolean(record?.sangre);
+  const hasBloodCert = Boolean(record?.sangreCertificado || record?.sangreTieneDoc);
+  const missingBloodCert = hasBlood && !hasBloodCert;
+
+  const isDonor = record?.donanteOrganos === 'si';
+  const hasDonorCert = Boolean(record?.donanteCertificado || record?.donanteTieneDoc);
+  const missingDonorCert = isDonor && !hasDonorCert;
+
+  let message = '';
+  if (missingBloodCert && missingDonorCert) {
+    message =
+      'Obligatorio: al cargar tu grupo sanguíneo y declarar ser donante, tenés que adjuntar ambos comprobantes respaldatorios (estudio sanguíneo + constancia INCUCAI / Mi Argentina).';
+  } else if (missingBloodCert) {
+    message = `Obligatorio: al cargar tu grupo sanguíneo (${record?.sangre}), tenés que adjuntar el comprobante respaldatorio (foto del estudio de laboratorio o carnet).`;
+  } else if (missingDonorCert) {
+    message =
+      'Obligatorio: al marcar que sos donante de órganos, tenés que descargar y adjuntar tu comprobante respaldatorio de Mi Argentina / INCUCAI.';
+  }
+
+  return {
+    valid: !missingBloodCert && !missingDonorCert,
+    missingBloodCert,
+    missingDonorCert,
+    message
+  };
+}
+
 /**
  * Crisp rosette seal SVG used to visually distinguish validated blood type / organ donor backing
  */
@@ -92,12 +130,14 @@ interface BloodAndDonorFieldsProps {
   formData: MedicalRecord;
   onChange: (field: keyof MedicalRecord, value: any) => void;
   compact?: boolean;
+  showRequiredErrors?: boolean;
 }
 
 export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
   formData,
   onChange,
-  compact = false
+  compact = false,
+  showRequiredErrors = false
 }) => {
   const bloodInputRef = useRef<HTMLInputElement | null>(null);
   const donorInputRef = useRef<HTMLInputElement | null>(null);
@@ -140,6 +180,7 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
   };
 
   const validation = getMedicalValidationStatus(formData);
+  const certCheck = validateMandatoryCertificates(formData);
 
   const handleUploadCertificate = async (
     file: File | undefined,
@@ -169,14 +210,14 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
       setDonorScaleActive(false);
       setDonorSavedToast(false);
     }
-    if (val === 'no') {
+    if (val === 'no' || val === '') {
       onChange('donanteRegistro', '');
       onChange('donanteCertificado', '');
     }
   };
 
   return (
-    <div className="space-y-3">
+    <div id="blood-donor-fields" className="space-y-3 scroll-mt-24">
       {/* Live Distinction Banner inside Edit Form when blood/donor backing is confirmed */}
       {(validation.isBloodValidated || validation.isDonorValidated) && (
         <div
@@ -226,21 +267,23 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
       {/* 1. Validación / Constancia de Grupo Sanguíneo */}
       <div
         className={`rounded-2xl border transition-all ${
-          validation.isBloodValidated
-            ? 'bg-gradient-to-br from-white dark:from-[#091c2f] to-slate-50 dark:to-[#07122c] border-emerald-300 dark:border-emerald-400/65 shadow-md'
-            : 'bg-white dark:bg-[#07122c] border-rose-300 dark:border-rose-500/40'
+          showRequiredErrors && certCheck.missingBloodCert
+            ? 'bg-red-50/70 dark:bg-red-950/35 border-2 border-red-500 dark:border-red-400 ring-2 ring-red-400/35 shadow-md'
+            : validation.hasBloodCert
+              ? 'bg-gradient-to-br from-white dark:from-[#091c2f] to-slate-50 dark:to-[#07122c] border-emerald-300 dark:border-emerald-400/65 shadow-md'
+              : 'bg-white dark:bg-[#07122c] border-rose-300 dark:border-rose-500/40'
         } ${compact ? 'p-3 space-y-2.5' : 'p-3.5 space-y-3'}`}
       >
         <div className="flex items-start justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <div
               className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${
-                validation.isBloodValidated
+                validation.hasBloodCert
                   ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-400/60'
                   : 'bg-rose-100 dark:bg-rose-500/20 border-rose-400/50'
               }`}
             >
-              {validation.isBloodValidated ? (
+              {validation.hasBloodCert ? (
                 <BadgeCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
               ) : (
                 <FileCheck2 className="w-4 h-4 text-rose-700 dark:text-rose-300" />
@@ -248,22 +291,29 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
             </div>
             <div>
               <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white block leading-tight">
-                Respaldo de Grupo Sanguíneo {formData.sangre ? `(${formData.sangre})` : '(opcional)'}
+                Comprobante de Grupo Sanguíneo{' '}
+                {formData.sangre ? (
+                  <span className="text-rose-700 dark:text-rose-300">({formData.sangre} · OBLIGATORIO)</span>
+                ) : (
+                  <span className="text-slate-500 dark:text-[#9db6dd] font-semibold">(obligatorio si cargás grupo)</span>
+                )}
               </span>
               <span className="text-[11px] text-slate-600 dark:text-[#9db6dd] block leading-tight">
-                Subí tu estudio de laboratorio o carnet para activar el sello visual de validación.
+                {formData.sangre
+                  ? 'Para validar tu grupo sanguíneo es obligatorio adjuntar la foto o captura de tu estudio de laboratorio / carnet.'
+                  : 'Si seleccionás tu grupo sanguíneo arriba, deberás cargar su comprobante respaldatorio.'}
               </span>
             </div>
           </div>
 
-          {validation.isBloodValidated ? (
+          {validation.hasBloodCert ? (
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-100 dark:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 border border-emerald-400/60 inline-flex items-center gap-1">
               <BadgeCheck className="w-3 h-3 text-emerald-700 dark:text-emerald-300" />
-              <span>{formData.sangreCertificado ? 'Validado con estudio' : 'Validado por lab.'}</span>
+              <span>{formData.sangreCertificado ? 'Comprobante cargado' : 'Validado por lab.'}</span>
             </span>
           ) : formData.sangre ? (
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-400/40">
-              Sin respaldo adjunto
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-red-100 dark:bg-red-500/25 text-red-800 dark:text-red-200 border border-red-400/70">
+              Obligatorio adjuntar
             </span>
           ) : null}
         </div>
@@ -300,15 +350,21 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                 type="button"
                 disabled={bloodUploading}
                 onClick={() => bloodInputRef.current?.click()}
-                className="flex-1 py-2 px-3 rounded-xl bg-rose-50 dark:bg-rose-950/80 hover:bg-rose-100 dark:hover:bg-rose-900/90 border border-rose-300 dark:border-rose-400/60 text-rose-800 dark:text-rose-100 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60"
+                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60 border ${
+                  certCheck.missingBloodCert
+                    ? 'bg-rose-600 hover:bg-rose-500 border-rose-500 text-white shadow'
+                    : 'bg-rose-50 dark:bg-rose-950/80 hover:bg-rose-100 dark:hover:bg-rose-900/90 border-rose-300 dark:border-rose-400/60 text-rose-800 dark:text-rose-100'
+                }`}
               >
                 <Upload className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {bloodUploading
                     ? 'Procesando imagen...'
                     : formData.sangreCertificado
-                      ? 'Cambiar foto de estudio'
-                      : 'Adjuntar foto de estudio / carnet'}
+                      ? 'Cambiar comprobante cargado'
+                      : formData.sangre
+                        ? 'Subir comprobante obligatorio *'
+                        : 'Adjuntar foto de estudio / carnet'}
                 </span>
               </button>
 
@@ -326,38 +382,58 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
           </div>
         </div>
 
+        {showRequiredErrors && certCheck.missingBloodCert && (
+          <div className="p-2.5 rounded-xl bg-red-100 dark:bg-red-950/80 border border-red-400 dark:border-red-500 text-[11px] font-bold text-red-800 dark:text-red-200 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-red-700 dark:text-red-300 shrink-0" />
+            <span>
+              Falta el comprobante respaldatorio obligatorio para tu grupo sanguíneo ({formData.sangre}). Adjuntá la foto de tu análisis o carnet para guardar.
+            </span>
+          </div>
+        )}
+
         {formData.sangreCertificado && (
-          <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-emerald-300 dark:border-emerald-500/50">
-            <button
-              type="button"
-              onClick={() =>
-                setPreviewDoc({
-                  title: `Constancia de Grupo Sanguíneo${formData.sangre ? ` (${formData.sangre})` : ''}`,
-                  subtitle: formData.sangreLaboratorio || 'Documento cargado por el titular',
-                  src: formData.sangreCertificado!
-                })
-              }
-              className="relative w-14 h-14 rounded-lg overflow-hidden border border-emerald-300 dark:border-emerald-400/60 shrink-0 group"
-              title="Ampliar constancia"
-            >
-              <img
-                src={formData.sangreCertificado}
-                alt="Vista previa estudio sanguíneo"
-                className="w-full h-full object-cover"
-              />
-              <span className="absolute inset-0 bg-slate-100 dark:bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                <ZoomIn className="w-4 h-4 text-slate-900 dark:text-white" />
-              </span>
-            </button>
-            <div className="min-w-0 flex-1 text-[11px]">
-              <div className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-                <BadgeCheck className="w-3.5 h-3.5" />
-                <span>Estudio cargado · Distinción de validez activa</span>
+          <div className="flex items-center justify-between gap-3 p-2 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-emerald-300 dark:border-emerald-500/50 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewDoc({
+                    title: `Constancia de Grupo Sanguíneo${formData.sangre ? ` (${formData.sangre})` : ''}`,
+                    subtitle: formData.sangreLaboratorio || 'Documento cargado por el titular',
+                    src: formData.sangreCertificado!
+                  })
+                }
+                className="relative w-14 h-14 rounded-lg overflow-hidden border border-emerald-300 dark:border-emerald-400/60 shrink-0 group"
+                title="Ampliar constancia"
+              >
+                <img
+                  src={formData.sangreCertificado}
+                  alt="Vista previa estudio sanguíneo"
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute inset-0 bg-slate-100 dark:bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                  <ZoomIn className="w-4 h-4 text-slate-900 dark:text-white" />
+                </span>
+              </button>
+              <div className="min-w-0 flex-1 text-[11px]">
+                <div className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                  <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>Estudio cargado · Comprobante respaldatorio listo</span>
+                </div>
+                <p className="text-slate-600 dark:text-[#9db6dd] leading-snug">
+                  Tocá la miniatura para ampliar o descargá una copia respaldatoria. En guardia rige prueba cruzada.
+                </p>
               </div>
-              <p className="text-slate-600 dark:text-[#9db6dd] leading-snug">
-                Tocá la miniatura para revisar nitidez. En guardia hospitalaria igualmente rige la prueba cruzada.
-              </p>
             </div>
+            <a
+              href={formData.sangreCertificado}
+              download={`comprobante-sangre-${(formData.sangre || 'vortex').replace(/[^a-zA-Z0-9+-]/g, '')}.png`}
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] inline-flex items-center gap-1 shrink-0 shadow transition active:scale-95"
+              title="Descargar comprobante respaldatorio"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Descargar</span>
+            </a>
           </div>
         )}
       </div>
@@ -367,13 +443,15 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
         className={`relative overflow-hidden rounded-2xl border-2 transition-all duration-300 ${
           donorScaleActive ? 'animate-donor-scale-up ring-2 ring-emerald-300/60' : ''
         } ${
-          formData.donanteOrganos === 'si'
-            ? validation.isDonorValidated
-              ? 'bg-gradient-to-br from-emerald-50 dark:from-emerald-950/75 via-teal-50/70 dark:via-[#07261e] to-slate-50 dark:to-[#0a1c2e] border-amber-300 dark:border-amber-400/75 shadow-lg shadow-emerald-950/40'
-              : 'bg-gradient-to-br from-emerald-50 dark:from-emerald-950/65 via-teal-50/70 dark:via-[#07211d] to-slate-50 dark:to-[#07122c] border-emerald-300 dark:border-emerald-400/75 shadow-lg shadow-emerald-950/30'
-            : formData.donanteOrganos === 'no'
-              ? 'bg-white dark:bg-[#0b1328] border-amber-300 dark:border-amber-400/50'
-              : 'bg-white dark:bg-[#07122c] border-emerald-300 dark:border-emerald-500/30'
+          showRequiredErrors && certCheck.missingDonorCert
+            ? 'bg-red-50/70 dark:bg-red-950/35 border-red-500 dark:border-red-400 ring-2 ring-red-400/35 shadow-lg'
+            : formData.donanteOrganos === 'si'
+              ? validation.hasDonorCert
+                ? 'bg-gradient-to-br from-emerald-50 dark:from-emerald-950/75 via-teal-50/70 dark:via-[#07261e] to-slate-50 dark:to-[#0a1c2e] border-amber-300 dark:border-amber-400/75 shadow-lg shadow-emerald-950/40'
+                : 'bg-gradient-to-br from-emerald-50 dark:from-emerald-950/65 via-teal-50/70 dark:via-[#07211d] to-slate-50 dark:to-[#07122c] border-emerald-300 dark:border-emerald-400/75 shadow-lg shadow-emerald-950/30'
+              : formData.donanteOrganos === 'no'
+                ? 'bg-white dark:bg-[#0b1328] border-amber-300 dark:border-amber-400/50'
+                : 'bg-white dark:bg-[#07122c] border-emerald-300 dark:border-emerald-500/30'
         } ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}
       >
         {donorFlashKey > 0 && formData.donanteOrganos === 'si' && (
@@ -400,7 +478,9 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                 Donante de Órganos y Tejidos (INCUCAI · Ley 27.447)
               </span>
               <span className="text-[11px] text-slate-600 dark:text-[#9db6dd] block leading-tight">
-                Indicá tu voluntad y adjuntá credencial Mi Argentina / INCUCAI para activar la distinción verificada.
+                {formData.donanteOrganos === 'si'
+                  ? 'Obligatorio: descargá tu constancia oficial de Mi Argentina / INCUCAI y adjuntala debajo para guardar.'
+                  : 'Si marcás "Sí, soy donante", será obligatorio descargar y adjuntar tu constancia INCUCAI.'}
               </span>
             </div>
           </div>
@@ -415,12 +495,16 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                 <span>Marcado en ficha</span>
               </span>
             )}
-            {validation.isDonorValidated && (
+            {validation.hasDonorCert ? (
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-50 dark:bg-amber-400/20 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-300/70 inline-flex items-center gap-1">
                 <Award className="w-3 h-3 text-amber-700 dark:text-amber-300" />
-                <span>Donante confirmado</span>
+                <span>Constancia adjunta</span>
               </span>
-            )}
+            ) : formData.donanteOrganos === 'si' ? (
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-red-100 dark:bg-red-500/25 text-red-800 dark:text-red-200 border border-red-400/70">
+                Obligatorio adjuntar
+              </span>
+            ) : null}
           </div>
         </div>
 
@@ -433,14 +517,14 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
               donorScaleActive ? 'animate-donor-scale-up' : ''
             } ${
               formData.donanteOrganos === 'si'
-                ? 'bg-emerald-100 dark:bg-emerald-600/40 border-emerald-300 text-emerald-50 shadow-md shadow-emerald-900/50'
+                ? 'bg-emerald-100 dark:bg-emerald-600/40 border-emerald-400 dark:border-emerald-300 text-emerald-900 dark:text-emerald-50 shadow-md shadow-emerald-900/20 dark:shadow-emerald-900/50'
                 : 'bg-slate-50 dark:bg-[#050b1f] border-slate-300 dark:border-[#1e3f8f] text-slate-700 dark:text-gray-300 hover:border-emerald-500 dark:hover:border-emerald-400/60'
             }`}
           >
             <span
               className={`w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 transition-all duration-200 ${
                 formData.donanteOrganos === 'si'
-                  ? 'bg-emerald-400 border-emerald-200 text-slate-950 scale-105'
+                  ? 'bg-emerald-500 dark:bg-emerald-400 border-emerald-300 dark:border-emerald-200 text-white dark:text-slate-950 scale-105'
                   : 'bg-white dark:bg-[#07122c] border-blue-400 dark:border-[#365ec9] text-transparent'
               }`}
               aria-hidden="true"
@@ -472,7 +556,7 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
             onClick={() => handleSelectDonor('')}
             className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition active:scale-95 ${
               !formData.donanteOrganos
-                ? 'bg-[#1e5bff]/30 border-sky-500 dark:border-[#37c8ff] text-white shadow'
+                ? 'bg-blue-100 dark:bg-[#1e5bff]/30 border-sky-500 dark:border-[#37c8ff] text-blue-900 dark:text-white shadow'
                 : 'bg-slate-50 dark:bg-[#050b1f] border-slate-300 dark:border-[#1e3f8f] text-slate-700 dark:text-gray-300 hover:border-[#37c8ff]/60'
             }`}
           >
@@ -513,7 +597,11 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                     type="button"
                     disabled={donorUploading}
                     onClick={() => donorInputRef.current?.click()}
-                    className="flex-1 py-2 px-3 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-400/70 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60"
+                    className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60 border ${
+                      certCheck.missingDonorCert
+                        ? 'bg-emerald-700 hover:bg-emerald-600 border-emerald-500 text-white shadow'
+                        : 'bg-emerald-700 dark:bg-emerald-800/80 hover:bg-emerald-600 dark:hover:bg-emerald-700 border-emerald-500 dark:border-emerald-400/70 text-white'
+                    }`}
                   >
                     <Upload className="w-3.5 h-3.5 shrink-0" />
                     <span>
@@ -521,7 +609,7 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                         ? 'Procesando imagen...'
                         : formData.donanteCertificado
                           ? 'Cambiar constancia INCUCAI'
-                          : 'Adjuntar captura Mi Argentina / INCUCAI'}
+                          : 'Subir comprobante INCUCAI obligatorio *'}
                     </span>
                   </button>
 
@@ -539,52 +627,73 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
               </div>
             </div>
 
+            {showRequiredErrors && certCheck.missingDonorCert && (
+              <div className="p-2.5 rounded-xl bg-red-100 dark:bg-red-950/80 border border-red-400 dark:border-red-500 text-[11px] font-bold text-red-800 dark:text-red-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-700 dark:text-red-300 shrink-0" />
+                <span>
+                  Falta el comprobante respaldatorio obligatorio de Donante de Órganos. Descargalo desde Mi Argentina / INCUCAI y adjuntalo arriba para guardar.
+                </span>
+              </div>
+            )}
+
             {formData.donanteCertificado && (
-              <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-amber-300 dark:border-amber-400/60">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPreviewDoc({
-                      title: 'Constancia de Donante de Órganos',
-                      subtitle: formData.donanteRegistro || 'Credencial Mi Argentina / INCUCAI adjunta',
-                      src: formData.donanteCertificado!
-                    })
-                  }
-                  className="relative w-14 h-14 rounded-lg overflow-hidden border border-amber-300 dark:border-amber-300/80 shrink-0 group"
-                  title="Ampliar constancia de donante"
-                >
-                  <img
-                    src={formData.donanteCertificado}
-                    alt="Vista previa constancia de donante"
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute inset-0 bg-slate-100 dark:bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                    <ZoomIn className="w-4 h-4 text-slate-900 dark:text-white" />
-                  </span>
-                </button>
-                <div className="min-w-0 flex-1 text-[11px]">
-                  <div className="font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1">
-                    <Award className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" />
-                    <span>Constancia INCUCAI cargada · Distinción activa</span>
+              <div className="flex items-center justify-between gap-3 p-2 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-amber-300 dark:border-amber-400/60 flex-wrap sm:flex-nowrap">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewDoc({
+                        title: 'Constancia de Donante de Órganos',
+                        subtitle: formData.donanteRegistro || 'Credencial Mi Argentina / INCUCAI adjunta',
+                        src: formData.donanteCertificado!
+                      })
+                    }
+                    className="relative w-14 h-14 rounded-lg overflow-hidden border border-amber-300 dark:border-amber-300/80 shrink-0 group"
+                    title="Ampliar constancia de donante"
+                  >
+                    <img
+                      src={formData.donanteCertificado}
+                      alt="Vista previa constancia de donante"
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute inset-0 bg-slate-100 dark:bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                      <ZoomIn className="w-4 h-4 text-slate-900 dark:text-white" />
+                    </span>
+                  </button>
+                  <div className="min-w-0 flex-1 text-[11px]">
+                    <div className="font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1">
+                      <Award className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 shrink-0" />
+                      <span>Constancia INCUCAI cargada · Comprobante listo</span>
+                    </div>
+                    <p className="text-slate-600 dark:text-[#9db6dd] leading-snug">
+                      Los rescatistas podrán ver esta credencial y descargarla. El padrón oficial SINTRA prevalece legalmente.
+                    </p>
                   </div>
-                  <p className="text-slate-600 dark:text-[#9db6dd] leading-snug">
-                    Los rescatistas y el hospital podrán ampliar esta credencial. El registro oficial SINTRA / INCUCAI prevalece legalmente.
-                  </p>
                 </div>
+                <a
+                  href={formData.donanteCertificado}
+                  download="comprobante-donante-incucai.png"
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] inline-flex items-center gap-1 shrink-0 shadow transition active:scale-95"
+                  title="Descargar constancia respaldatoria de donante"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Descargar</span>
+                </a>
               </div>
             )}
 
             <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-emerald-800 dark:text-emerald-200/85 pt-0.5">
               <span>
-                La validez legal definitiva se consulta en el padrón oficial SINTRA / INCUCAI.
+                ¿Todavía no tenés tu constancia? Descargala gratis desde Mi Argentina / INCUCAI y subila acá.
               </span>
               <a
                 href={INCUCAI_OFFICIAL_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300 hover:text-slate-950 dark:hover:text-white underline shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400/70 font-bold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-200 dark:hover:bg-emerald-500/35 shrink-0 transition"
               >
-                <span>Consultar / tramitar en INCUCAI</span>
+                <Download className="w-3 h-3" />
+                <span>Descargar constancia en INCUCAI</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>
@@ -637,6 +746,14 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                 className="max-h-[65vh] w-auto object-contain block"
               />
             </div>
+            <a
+              href={previewDoc.src}
+              download="comprobante-respaldatorio-vortex.png"
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
+            >
+              <Download className="w-4 h-4" />
+              <span>Descargar comprobante</span>
+            </a>
           </div>
         </div>
       )}
@@ -806,20 +923,30 @@ export const DonorAndBloodStatusCard: React.FC<DonorAndBloodStatusCardProps> = (
             </div>
 
             {hasBloodCertImg && (
-              <button
-                type="button"
-                onClick={() =>
-                  setZoomDoc({
-                    title: `Constancia Grupo Sanguíneo ${record.sangre || ''}`,
-                    subtitle: record.sangreLaboratorio || 'Estudio / carnet adjuntado por el titular',
-                    src: record.sangreCertificado!
-                  })
-                }
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/70 text-emerald-800 dark:text-emerald-100 hover:text-white text-[11px] font-bold flex items-center gap-1 shrink-0 transition active:scale-95"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-                <span>Ver estudio</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoomDoc({
+                      title: `Constancia Grupo Sanguíneo ${record.sangre || ''}`,
+                      subtitle: record.sangreLaboratorio || 'Estudio / carnet adjuntado por el titular',
+                      src: record.sangreCertificado!
+                    })
+                  }
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-600/30 hover:bg-emerald-600 dark:hover:bg-emerald-600/60 border border-emerald-400/70 text-emerald-800 dark:text-emerald-100 hover:text-white text-[11px] font-bold flex items-center gap-1 shrink-0 transition active:scale-95"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                  <span>Ver estudio</span>
+                </button>
+                <a
+                  href={record.sangreCertificado}
+                  download={`comprobante-sangre-${(record.sangre || 'vortex').replace(/[^a-zA-Z0-9+-]/g, '')}.png`}
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#051814] hover:bg-emerald-50 dark:hover:bg-[#092922] border border-emerald-400/70 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Descargar</span>
+                </a>
+              </div>
             )}
           </div>
         )}
@@ -873,20 +1000,30 @@ export const DonorAndBloodStatusCard: React.FC<DonorAndBloodStatusCardProps> = (
 
               <div className="flex items-center gap-2 shrink-0 flex-wrap">
                 {hasDonorCertImg && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setZoomDoc({
-                        title: 'Constancia de Donante de Órganos',
-                        subtitle: record.donanteRegistro || 'Credencial Mi Argentina / INCUCAI adjuntada por titular',
-                        src: record.donanteCertificado!
-                      })
-                    }
-                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 shadow transition active:scale-95"
-                  >
-                    <ZoomIn className="w-3.5 h-3.5" />
-                    <span>Ver constancia INCUCAI</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setZoomDoc({
+                          title: 'Constancia de Donante de Órganos',
+                          subtitle: record.donanteRegistro || 'Credencial Mi Argentina / INCUCAI adjuntada por titular',
+                          src: record.donanteCertificado!
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 shadow transition active:scale-95"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      <span>Ver constancia INCUCAI</span>
+                    </button>
+                    <a
+                      href={record.donanteCertificado}
+                      download="comprobante-donante-incucai.png"
+                      className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#051814] hover:bg-emerald-50 dark:hover:bg-[#092922] border border-emerald-400/70 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Descargar</span>
+                    </a>
+                  </>
                 )}
 
                 <a
@@ -905,7 +1042,7 @@ export const DonorAndBloodStatusCard: React.FC<DonorAndBloodStatusCardProps> = (
 
         {status.donorState === 'no' && (
           <div
-            className={`rounded-xl bg-[#161006] border border-amber-500/50 flex items-start justify-between gap-2 flex-wrap ${
+            className={`rounded-xl bg-amber-50 dark:bg-[#161006] border border-amber-400/70 dark:border-amber-500/50 flex items-start justify-between gap-2 flex-wrap ${
               compact ? 'p-2.5 text-xs' : 'p-3 text-xs sm:text-sm'
             }`}
           >
@@ -976,13 +1113,23 @@ export const DonorAndBloodStatusCard: React.FC<DonorAndBloodStatusCardProps> = (
               Documento cargado por el titular como respaldo visual. Verificá los datos oficiales de identidad y padrón clínico según protocolo médico.
             </p>
 
-            <button
-              type="button"
-              onClick={() => setZoomDoc(null)}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow active:scale-95 transition"
-            >
-              Cerrar constancia
-            </button>
+            <div className="flex items-center gap-2">
+              <a
+                href={zoomDoc.src}
+                download="comprobante-respaldatorio-vortex.png"
+                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
+              >
+                <Download className="w-4 h-4" />
+                <span>Descargar comprobante</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setZoomDoc(null)}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow active:scale-95 transition"
+              >
+                Cerrar constancia
+              </button>
+            </div>
           </div>
         </div>
       )}

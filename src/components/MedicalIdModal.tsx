@@ -56,7 +56,12 @@ import { getEffectiveOrigin } from '../utils/systemConfig';
 import { PhotoUploader } from './PhotoUploader';
 import { ClinicalHistorySection } from './ClinicalHistorySection';
 import { PregnancyFields } from './PregnancyFields';
-import { BloodAndDonorFields, DonorAndBloodStatusCard, getMedicalValidationStatus } from './BloodAndDonorFields';
+import {
+  BloodAndDonorFields,
+  DonorAndBloodStatusCard,
+  getMedicalValidationStatus,
+  validateMandatoryCertificates
+} from './BloodAndDonorFields';
 import { PersonalPinRecoveryBox } from './PersonalPinRecoveryBox';
 import { DailyMedicationSection } from './DailyMedicationSection';
 
@@ -88,6 +93,7 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
   const [pin, setPin] = useState<string>('');
   const [pinError, setPinError] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string>('');
+  const [showCertErrors, setShowCertErrors] = useState<boolean>(false);
   const [showUnlockPin, setShowUnlockPin] = useState<boolean>(false);
   const [showRecoveryMode, setShowRecoveryMode] = useState<boolean>(false);
   const [showChangePin, setShowChangePin] = useState<boolean>(false);
@@ -254,6 +260,19 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
       return;
     }
 
+    const certCheck = validateMandatoryCertificates(editForm);
+    if (!certCheck.valid) {
+      setShowCertErrors(true);
+      setStatusMessage(certCheck.message);
+      playChirp('click');
+      document.getElementById('blood-donor-fields')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center'
+      });
+      return;
+    }
+    setShowCertErrors(false);
+
     if (newPin.trim()) {
       if (!/^\d{4,6}$/.test(newPin.trim())) {
         setStatusMessage('La clave PIN debe tener entre 4 y 6 números.');
@@ -288,7 +307,13 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
   };
 
   const handleChange = (field: keyof MedicalRecord, value: any) => {
-    setEditForm((prev) => ({ ...prev, [field]: value }));
+    setEditForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (showCertErrors && validateMandatoryCertificates(next).valid) {
+        setShowCertErrors(false);
+      }
+      return next;
+    });
   };
 
   return (
@@ -338,7 +363,13 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
         </div>
 
         {statusMessage && (
-          <div className="my-3 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950 border border-emerald-400 dark:border-emerald-500 text-emerald-700 dark:text-emerald-300 text-xs text-center font-bold">
+          <div
+            className={`my-3 p-3 rounded-xl border text-xs text-center font-bold ${
+              statusMessage.startsWith('✔')
+                ? 'bg-emerald-50 dark:bg-emerald-950 border-emerald-400 dark:border-emerald-500 text-emerald-700 dark:text-emerald-300'
+                : 'bg-red-50 dark:bg-red-950 border-red-400 dark:border-red-500 text-red-800 dark:text-red-200'
+            }`}
+          >
             {statusMessage}
           </div>
         )}
@@ -426,6 +457,7 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
               formData={editForm}
               onChange={handleChange}
               compact={true}
+              showRequiredErrors={showCertErrors}
             />
 
             {/* Sexo Biológico y Embarazo Auto-Actualizable */}
@@ -572,6 +604,13 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
                 />
               </div>
             </div>
+
+            {showCertErrors && !validateMandatoryCertificates(editForm).valid && (
+              <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/85 border border-red-400 dark:border-red-500 text-xs font-bold text-red-800 dark:text-red-200 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" />
+                <span>{validateMandatoryCertificates(editForm).message}</span>
+              </div>
+            )}
 
             <div className="flex gap-2 pt-2">
               <button

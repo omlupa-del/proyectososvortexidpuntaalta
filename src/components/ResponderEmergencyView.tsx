@@ -56,6 +56,7 @@ import { triggerDirectCall, formatWhatsAppNumber, playChirp } from '../utils/cal
 import { PUNTA_ALTA_PHARMACIES, getDutyPharmaciesForDate, syncDutyScheduleFromServer } from '../data/puntaAltaData';
 import { ClinicalHistorySection } from './ClinicalHistorySection';
 import { DonorAndBloodStatusCard, getMedicalValidationStatus } from './BloodAndDonorFields';
+import { FirstAidSection } from './FirstAidSection';
 import {
   speakNaturalSpanish,
   stopVoiceAssistant,
@@ -1151,6 +1152,9 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* 8B. Guía Interactiva de Primeros Auxilios para Socorristas mientras llega la ambulancia */}
+      <FirstAidSection compact={true} defaultExpanded={false} />
 
       {/* 9. FARMACIA DE TURNO MÁS CERCANA */}
       <div

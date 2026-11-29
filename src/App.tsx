@@ -8,6 +8,7 @@ import { Header } from './components/Header';
 import { SosBanner } from './components/SosBanner';
 import { MissionControlConsole } from './components/MissionControlConsole';
 import { EmergencyCallGrid } from './components/EmergencyCallGrid';
+import { FirstAidSection } from './components/FirstAidSection';
 import { TravelerModeSection } from './components/TravelerModeSection';
 import { PharmacySection } from './components/PharmacySection';
 import { WeatherAlertCard } from './components/WeatherAlertCard';
@@ -1349,6 +1350,9 @@ export default function App() {
         onRequestCoords={requestGeolocation}
         gpsStatus={gpsStatus}
       />
+
+      {/* Interactive First Aid & Bystander Emergency Guides (CPR 110 BPM, Heimlich, Wounds, Seizures) */}
+      <FirstAidSection defaultExpanded={true} />
 
       {/* Modo Viajero (Ruta, Vacaciones y Emergencias fuera de Punta Alta) */}
       <TravelerModeSection
