@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { triggerDirectCall, playChirp } from '../utils/callHandler';
 import { speakNaturalSpanish, stopVoiceAssistant } from '../utils/voiceAssistant';
+import { FirstAidDiagram, DiagramId } from './FirstAidDiagrams';
 
 type ProcedureId = 'rcp' | 'heimlich' | 'heridas' | 'convulsiones';
 type AgeProfile = 'adulto' | 'bebe' | 'solo';
@@ -32,6 +33,7 @@ interface FirstAidStep {
   action: string;
   tip?: string;
   critical?: boolean;
+  diagramId: DiagramId;
 }
 
 interface ProcedureDefinition {
@@ -68,59 +70,70 @@ const PROCEDURES: ProcedureDefinition[] = [
           title: 'Asegurá el lugar y verificá si responde',
           action: 'Mirá que no haya cables, tránsito o fuego. Tocá fuerte los hombros y preguntá en voz alta: "¿Me escuchás? ¿Estás bien?".',
           tip: 'Si está boca abajo, girala con cuidado boca arriba sobre una superficie firme (el piso).',
-          critical: true
+          critical: true,
+          diagramId: 'rcp-check-scene'
         },
         {
           title: 'Pedí ayuda y llamá al 107 en altavoz',
           action: 'Señalá a alguien cercano: "Llamá al 107 y traé un desfibrilador (DEA)". Si estás solo, tocá "107 Ambulancia" acá arriba y poné el teléfono en altavoz al lado.',
-          tip: 'No cortes la llamada: el operador del 107 puede guiarte mientras seguís las maniobras.'
+          tip: 'No cortes la llamada: el operador del 107 puede guiarte mientras seguís las maniobras.',
+          diagramId: 'rcp-call-107'
         },
         {
           title: 'Comprobá la respiración (máximo 10 segundos)',
           action: 'Mirá si el pecho sube y baja con normalidad. Si no respira o solo hace boqueos esporádicos, asumí paro cardíaco y empezá RCP de inmediato.',
-          critical: true
+          critical: true,
+          diagramId: 'rcp-breathing'
         },
         {
           title: 'Comprimí fuerte y rápido en el centro del pecho',
           action: 'Colocá el talón de una mano en el centro del pecho (entre las tetillas) y la otra mano encima entrelazando los dedos. Brazos rectos y hombros arriba de tus manos: hundí el pecho de 5 a 6 cm y dejá que vuelva a subir por completo.',
-          tip: 'Activá el metrónomo a 110 BPM abajo para mantener el ritmo exacto sin cansarte de golpe.',
-          critical: true
+          tip: 'Activá el metrónomo a 110 BPM acá arriba para mantener el ritmo exacto sin cansarte de golpe.',
+          critical: true,
+          diagramId: 'rcp-hands-chest'
         },
         {
           title: 'Continuá sin parar hasta el arribo del 107',
           action: 'Si hay otra persona capacitada, túrnense cada 2 minutos (~200 compresiones) en menos de 5 segundos para mantener la fuerza. Si llega un DEA, encendelo y seguí sus instrucciones de voz.',
-          tip: 'Si la persona respira normal y se mueve, colocala de costado (posición lateral) hasta que llegue la ambulancia.'
+          tip: 'Si la persona respira normal y se mueve, colocala de costado (posición lateral) hasta que llegue la ambulancia.',
+          diagramId: 'rcp-swap-dea'
         }
       ],
       bebe: [
         {
           title: 'Verificá respuesta del bebé (menor de 1 año)',
           action: 'Hablale fuerte y dale golpecitos suaves en la planta del pie. Nunca sacudas a un bebé.',
-          critical: true
+          critical: true,
+          diagramId: 'rcp-baby-foot'
         },
         {
           title: 'Activá el 107 en altavoz inmediatamente',
-          action: 'Llamá al 107 con el celular en altavoz o pedí a alguien que llame mientras comenzás la maniobra.'
+          action: 'Llamá al 107 con el celular en altavoz o pedí a alguien que llame mientras comenzás la maniobra.',
+          diagramId: 'rcp-call-107'
         },
         {
           title: 'Chequeá si respira por hasta 10 segundos',
-          action: 'Observá el pecho y abdomen. Si no respira normalmente, iniciá compresiones suaves pero firmes sobre una superficie rígida.'
+          action: 'Observá el pecho y abdomen. Si no respira normalmente, iniciá compresiones suaves pero firmes sobre una superficie rígida.',
+          diagramId: 'rcp-breathing'
         },
         {
           title: 'Compresiones con 2 dedos en el centro del pecho',
           action: 'Ubicá 2 dedos (índice y mayor) justo debajo de la línea imaginaria entre los pezones. Hundí unos 4 cm al ritmo de 110 compresiones por minuto, dejando que el pecho se expanda por completo.',
           tip: 'Si sabés dar ventilaciones de rescate, alterná 30 compresiones por 2 insuflaciones suaves cubriendo boca y nariz.',
-          critical: true
+          critical: true,
+          diagramId: 'rcp-baby-fingers'
         },
         {
           title: 'Mantené el ritmo hasta que llegue el equipo médico',
-          action: 'No detengas las compresiones hasta que el bebé muestre signos claros de vida o tome el control el personal del 107.'
+          action: 'No detengas las compresiones hasta que el bebé muestre signos claros de vida o tome el control el personal del 107.',
+          diagramId: 'rcp-swap-dea'
         }
       ],
       solo: [
         {
           title: 'RCP requiere un tercero; pedí auxilio ya',
-          action: 'Si sentís dolor opresivo en el pecho, sudor frío o mareo intenso, sentate o acostate en el suelo, llamá al 107, destrabá la puerta de entrada y avisá a un vecino o familiar.'
+          action: 'Si sentís dolor opresivo en el pecho, sudor frío o mareo intenso, sentate o acostate en el suelo, llamá al 107, destrabá la puerta de entrada y avisá a un vecino o familiar.',
+          diagramId: 'rcp-solo-help'
         }
       ]
     }
@@ -144,59 +157,70 @@ const PROCEDURES: ProcedureDefinition[] = [
         {
           title: 'Preguntá "¿Te estás ahogando?"',
           action: 'Si logra toser fuerte o hablar, NO golpees la espalda: pedile que siga tosiendo. Si asiente, no emite sonido y se agarra el cuello, actuá ya y pedí que llamen al 107.',
-          critical: true
+          critical: true,
+          diagramId: 'heimlich-assess'
         },
         {
           title: '5 golpes firmes entre los omóplatos',
           action: 'Colocate al costado y un poco atrás. Sostené su pecho con una mano, inclinalo hacia adelante y aplicá hasta 5 golpes secos con el talón de la otra mano entre ambos omóplatos.',
-          tip: 'Mirale la boca después de cada golpe por si expulsó el objeto.'
+          tip: 'Mirale la boca después de cada golpe por si expulsó el objeto.',
+          diagramId: 'heimlich-back-blows'
         },
         {
           title: 'Prepará la postura de Heimlich por detrás',
           action: 'Parate detrás de la persona y rodeale la cintura con tus brazos. Cerrá un puño con el pulgar hacia adentro y apoyalo justo arriba del ombligo (debajo del hueso del esternón).',
-          critical: true
+          critical: true,
+          diagramId: 'heimlich-fist-place'
         },
         {
           title: '5 compresiones abdominales en "J" hacia adentro y arriba',
           action: 'Agarrá tu puño con la otra mano y presioná fuerte hacia adentro y hacia arriba como dibujando una letra "J". Repetí ciclos de 5 golpes de espalda + 5 compresiones hasta que expulse el objeto.',
           tip: 'En embarazadas o personas muy corpulentas, aplicá las compresiones en el centro del pecho en lugar del abdomen.',
-          critical: true
+          critical: true,
+          diagramId: 'heimlich-j-thrust'
         },
         {
           title: 'Si se desmaya: al piso e iniciá RCP',
-          action: 'Acompañalo al suelo protegiendo su cabeza, confirmá que alguien llamó al 107 y comenzá compresiones torácicas de RCP de inmediato (mirando la boca antes de ventilar si ves el objeto suelto).'
+          action: 'Acompañalo al suelo protegiendo su cabeza, confirmá que alguien llamó al 107 y comenzá compresiones torácicas de RCP de inmediato (mirando la boca antes de ventilar si ves el objeto suelto).',
+          diagramId: 'heimlich-unconscious'
         }
       ],
       bebe: [
         {
           title: 'Confirmá obstrucción grave en el bebé',
           action: 'Si el bebé no llora, no tose fuerte y cambia de color en labios o cara, pedí que llamen al 107 mientras actuás.',
-          critical: true
+          critical: true,
+          diagramId: 'heimlich-assess'
         },
         {
           title: '5 palmadas en la espalda boca abajo',
           action: 'Apoyá al bebé boca abajo sobre tu antebrazo (su cabeza más baja que el torso), sosteniendo su mandíbula con tus dedos sin apretar la garganta. Da 5 palmadas firmes entre los omóplatos.',
-          critical: true
+          critical: true,
+          diagramId: 'heimlich-baby-back'
         },
         {
           title: '5 compresiones en el pecho boca arriba',
           action: 'Girá al bebé boca arriba sosteniendo cabeza y cuello sobre el otro antebrazo (cabeza hacia abajo). Presioná 5 veces con 2 dedos en el centro del pecho, entre los pezones.',
-          critical: true
+          critical: true,
+          diagramId: 'heimlich-baby-chest'
         },
         {
           title: 'Alterná 5 y 5 hasta que expulse el objeto',
-          action: 'Repetí los 5 golpes dorsales y 5 compresiones torácicas. Si deja de responder, iniciá RCP pediátrica y revisá visualmente la boca antes de soplar.'
+          action: 'Repetí los 5 golpes dorsales y 5 compresiones torácicas. Si deja de responder, iniciá RCP pediátrica y revisá visualmente la boca antes de soplar.',
+          diagramId: 'heimlich-unconscious'
         }
       ],
       solo: [
         {
           title: 'Auto-Heimlich si estás solo y te ahogás',
           action: 'Cerrá un puño arriba de tu ombligo y cubrilo con la otra mano para presionar hacia adentro y arriba.',
-          critical: true
+          critical: true,
+          diagramId: 'heimlich-solo-fist'
         },
         {
           title: 'Usá el respaldo de una silla firme',
-          action: 'Apoyá tu abdomen superior (justo arriba del ombligo) contra el borde redondeado del respaldo de una silla o mesada y dejate caer con fuerza hacia adelante y arriba hasta liberar la vía aérea.'
+          action: 'Apoyá tu abdomen superior (justo arriba del ombligo) contra el borde redondeado del respaldo de una silla o mesada y dejate caer con fuerza hacia adelante y arriba hasta liberar la vía aérea.',
+          diagramId: 'heimlich-solo-chair'
         }
       ]
     }
@@ -219,27 +243,32 @@ const PROCEDURES: ProcedureDefinition[] = [
       adulto: [
         {
           title: 'Protección básica y calma',
-          action: 'Si tenés guantes descartables o una bolsa limpia para cubrir tus manos, usalos. Recostá a la persona para evitar que se golpee si se marea al ver sangre.'
+          action: 'Si tenés guantes descartables o una bolsa limpia para cubrir tus manos, usalos. Recostá a la persona para evitar que se golpee si se marea al ver sangre.',
+          diagramId: 'wound-gloves-lie'
         },
         {
           title: 'Presión directa firme y continua (sin soltar)',
           action: 'Cubrí la herida con gasas estériles o una remera/toalla limpia doblada y presioná con ambas manos de forma constante durante al menos 10 minutos sin levantar para mirar.',
-          tip: 'Podés usar el cronómetro de presión de 10 minutos que está acá abajo.',
-          critical: true
+          tip: 'Podés usar el cronómetro de presión de 10 minutos que está acá arriba.',
+          critical: true,
+          diagramId: 'wound-direct-pressure'
         },
         {
           title: 'Si la gasa se empapa: sumá otra encima',
           action: 'Jamás arranques la tela pegada a la herida. Apoyá nuevas gasas o paños limpios directamente encima y seguí presionando con firmeza.',
-          critical: true
+          critical: true,
+          diagramId: 'wound-stack-gauze'
         },
         {
           title: 'Vendaje compresivo firme',
-          action: 'Cuando disminuya el sangrado o necesites liberar las manos, envolvé con una venda elástica o tira de tela firme sobre los apósitos. Comprobá que los dedos sigan tibios y con color normal (si se ponen fríos o morados, aflojá un poco el vendaje).'
+          action: 'Cuando disminuya el sangrado o necesites liberar las manos, envolvé con una venda elástica o tira de tela firme sobre los apósitos. Comprobá que los dedos sigan tibios y con color normal (si se ponen fríos o morados, aflojá un poco el vendaje).',
+          diagramId: 'wound-bandage'
         },
         {
           title: 'Solo en hemorragia masiva que no frena (extremidades)',
           action: 'Si la sangre sale a borbotones en un brazo o pierna y no cede con presión directa, colocá una banda ancha (nunca alambre ni soga fina) 5–7 cm arriba de la herida, ajustá hasta frenar el sangrado y anotá la hora exacta para el médico del 107.',
-          critical: true
+          critical: true,
+          diagramId: 'wound-tourniquet'
         }
       ],
       bebe: [],
@@ -265,20 +294,24 @@ const PROCEDURES: ProcedureDefinition[] = [
         {
           title: 'Despejá el entorno y protegé su cabeza',
           action: 'Corré sillas, mesas y objetos duros. Colocá algo blando (una campera doblada o almohadón) debajo de su cabeza y aflojale corbatas o cuellos apretados.',
-          critical: true
+          critical: true,
+          diagramId: 'seizure-cushion-clear'
         },
         {
           title: 'Controlá el tiempo y llamá al 107 si supera 5 minutos',
-          action: 'Mirá la hora de inicio. Llamá al 107 de inmediato si dura más de 5 minutos, si se repite otra crisis seguida, si está embarazada, tiene diabetes o se golpeó la cabeza.'
+          action: 'Mirá la hora de inicio. Llamá al 107 de inmediato si dura más de 5 minutos, si se repite otra crisis seguida, si está embarazada, tiene diabetes o se golpeó la cabeza.',
+          diagramId: 'seizure-timer'
         },
         {
           title: 'Posición lateral de seguridad al terminar los temblores',
           action: 'Apenas cedan los movimientos, girala suavemente de costado (posición lateral) para que la saliva o un eventual vómito salgan hacia afuera y pueda respirar libremente.',
-          critical: true
+          critical: true,
+          diagramId: 'seizure-recovery-pos'
         },
         {
           title: 'Acompañá hasta que recupere la orientación',
-          action: 'Al despertar puede estar confundida o somnolienta. Hablale con calma, decile dónde está y revisá su Ficha Médica Vortex ID por epilepsia o medicación habitual.'
+          action: 'Al despertar puede estar confundida o somnolienta. Hablale con calma, decile dónde está y revisá su Ficha Médica Vortex ID por epilepsia o medicación habitual.',
+          diagramId: 'seizure-calm-id'
         }
       ],
       bebe: [],
@@ -302,6 +335,8 @@ export const FirstAidSection: React.FC<FirstAidSectionProps> = ({
   const [stepIndex, setStepIndex] = useState<number>(0);
   const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>({});
   const [isSpeakingGuide, setIsSpeakingGuide] = useState<boolean>(false);
+  const touchStartXRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
 
   // Interactive 110 BPM CPR Metronome State
   const [cprActive, setCprActive] = useState<boolean>(false);
@@ -500,13 +535,50 @@ export const FirstAidSection: React.FC<FirstAidSectionProps> = ({
     );
   };
 
-  const stepKey = `${activeId}-${effectiveProfile}-${safeStepIdx}`;
-  const isStepDone = Boolean(completedSteps[stepKey]);
-
   const toggleStepDone = (idx: number) => {
     playChirp('click');
     const key = `${activeId}-${effectiveProfile}-${idx}`;
     setCompletedSteps((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const goPrevStep = () => {
+    if (safeStepIdx === 0) return;
+    playChirp('click');
+    setStepIndex((i) => Math.max(0, i - 1));
+  };
+
+  const goNextStep = () => {
+    playChirp('click');
+    if (safeStepIdx < currentSteps.length - 1) {
+      setStepIndex((i) => i + 1);
+    } else {
+      setStepIndex(0);
+    }
+  };
+
+  const handleCarouselTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleCarouselTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartXRef.current === null || touchStartYRef.current === null) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+    const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
+    const dx = endX - touchStartXRef.current;
+    const dy = endY - touchStartYRef.current;
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+    // Only trigger slide change on deliberate horizontal swipe
+    if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx < 0 && safeStepIdx < currentSteps.length - 1) {
+        playChirp('click');
+        setStepIndex(safeStepIdx + 1);
+      } else if (dx > 0 && safeStepIdx > 0) {
+        playChirp('click');
+        setStepIndex(safeStepIdx - 1);
+      }
+    }
   };
 
   const getTabIcon = (id: ProcedureId) => {
@@ -823,119 +895,213 @@ export const FirstAidSection: React.FC<FirstAidSectionProps> = ({
             </div>
           )}
 
-          {/* Step Stepper Dots */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {currentSteps.map((st, idx) => {
-              const isCurrent = idx === safeStepIdx;
-              const done = Boolean(completedSteps[`${activeId}-${effectiveProfile}-${idx}`]);
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => {
-                    playChirp('click');
-                    setStepIndex(idx);
-                  }}
-                  className={`flex-1 min-w-[68px] py-2 px-2 rounded-xl border text-center transition flex flex-col items-center gap-0.5 ${
-                    isCurrent
-                      ? 'bg-sky-50 dark:bg-[#0d2454] border-sky-500 dark:border-[#37c8ff] text-slate-900 dark:text-white shadow-sm'
-                      : done
-                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400/70 text-emerald-800 dark:text-emerald-200'
-                        : 'bg-slate-50 dark:bg-[#050b1f] border-slate-200 dark:border-[#1a3366] text-slate-600 dark:text-[#9db6dd]'
-                  }`}
-                >
-                  <span className="text-[10px] font-mono font-black uppercase">
-                    Paso {idx + 1} {done ? '✓' : ''}
-                  </span>
-                </button>
-              );
-            })}
+          {/* Visual Step-by-Step Interactive Carousel Header + Stepper */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-700 dark:text-[#b4ccf0]">
+                Carrusel visual interactivo · Deslizá o usá las flechas
+              </span>
+              <span className="font-mono font-bold tabular-nums text-slate-600 dark:text-[#9db6dd]">
+                {safeStepIdx + 1} / {currentSteps.length}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {currentSteps.map((_, idx) => {
+                const isCurrent = idx === safeStepIdx;
+                const done = Boolean(completedSteps[`${activeId}-${effectiveProfile}-${idx}`]);
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      playChirp('click');
+                      setStepIndex(idx);
+                    }}
+                    className={`flex-1 min-w-[68px] min-h-[40px] py-2 px-2 rounded-xl border text-center transition flex items-center justify-center gap-1 whitespace-nowrap ${
+                      isCurrent
+                        ? 'bg-sky-100 dark:bg-[#0d2454] border-sky-600 dark:border-[#37c8ff] text-slate-900 dark:text-white shadow-sm'
+                        : done
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400/70 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-slate-50 dark:bg-[#050b1f] border-slate-200 dark:border-[#1a3366] text-slate-600 dark:text-[#9db6dd]'
+                    }`}
+                  >
+                    <span className="text-[11px] font-mono font-bold tabular-nums">
+                      Paso {idx + 1} {done ? '✓' : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Active Step Card */}
-          {currentStep && (
-            <div
-              className={`p-4 rounded-2xl border-2 space-y-3 transition ${
-                currentStep.critical
-                  ? 'bg-rose-50/70 dark:bg-[#160a16] border-red-400 dark:border-red-500/70'
-                  : 'bg-slate-50 dark:bg-[#071330] border-sky-300 dark:border-[#1e5bff]/60'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-mono text-[11px] font-black">
-                    PASO {safeStepIdx + 1} DE {currentSteps.length}
-                  </span>
-                  {currentStep.critical && (
-                    <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black uppercase tracking-wider">
-                      Acción clave
-                    </span>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => toggleStepDone(safeStepIdx)}
-                  className={`py-1 px-2.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
-                    isStepDone
-                      ? 'bg-emerald-600 border-emerald-400 text-white'
-                      : 'bg-white dark:bg-[#08132c] border-slate-300 dark:border-[#24478a] text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  {isStepDone ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
-                  <span>{isStepDone ? 'Hecho' : 'Marcar hecho'}</span>
-                </button>
-              </div>
-
-              <h4 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-snug">
-                {currentStep.title}
-              </h4>
-
-              <p className="text-sm text-slate-800 dark:text-[#eaf3ff] leading-relaxed font-medium">
-                {currentStep.action}
-              </p>
-
-              {currentStep.tip && (
-                <div className="p-2.5 rounded-xl bg-white dark:bg-[#050b1f] border border-sky-200 dark:border-cyan-500/35 text-xs text-sky-900 dark:text-cyan-200 leading-snug">
-                  <strong>Consejo práctico:</strong> {currentStep.tip}
-                </div>
-              )}
-
-              {/* Step Prev / Next Navigation */}
-              <div className="pt-1 flex items-center justify-between gap-2">
+          {/* Interactive Sliding Carousel Viewport */}
+          <div
+            role="region"
+            aria-roledescription="carousel"
+            aria-label={`Pasos visuales de ${activeProcedure.title}`}
+            tabIndex={0}
+            onTouchStart={handleCarouselTouchStart}
+            onTouchEnd={handleCarouselTouchEnd}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                goNextStep();
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                goPrevStep();
+              }
+            }}
+            className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-[#1e3f8f] bg-slate-50/70 dark:bg-[#050e24] focus-visible:outline-2 focus-visible:outline-sky-500 touch-pan-y"
+          >
+            {/* Floating Left/Right Slide Arrows on Viewport Edges */}
+            {currentSteps.length > 1 && (
+              <>
                 <button
                   type="button"
                   disabled={safeStepIdx === 0}
-                  onClick={() => {
-                    playChirp('click');
-                    setStepIndex((i) => Math.max(0, i - 1));
-                  }}
-                  className="py-2 px-3 rounded-xl bg-white dark:bg-[#08132c] border border-slate-300 dark:border-[#24478a] text-slate-800 dark:text-white font-bold text-xs flex items-center gap-1 disabled:opacity-40 transition active:scale-95"
+                  onClick={goPrevStep}
+                  aria-label="Paso anterior del carrusel"
+                  className="hidden sm:flex absolute left-2 top-24 z-10 w-11 h-11 rounded-full bg-white/95 dark:bg-[#0a1a3d]/95 border border-slate-300 dark:border-[#24478a] text-slate-900 dark:text-white items-center justify-center shadow-md hover:bg-sky-50 dark:hover:bg-[#122a63] disabled:opacity-30 transition"
                 >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Anterior</span>
+                  <ChevronLeft className="w-5 h-5" />
                 </button>
-
                 <button
                   type="button"
-                  onClick={() => {
-                    playChirp('click');
-                    if (safeStepIdx < currentSteps.length - 1) {
-                      setStepIndex((i) => i + 1);
-                    } else {
-                      setStepIndex(0);
-                    }
-                  }}
-                  className="py-2 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-[#1e5bff] hover:brightness-110 text-white font-black text-xs flex items-center gap-1 shadow transition active:scale-95"
+                  onClick={goNextStep}
+                  aria-label={safeStepIdx < currentSteps.length - 1 ? 'Siguiente paso del carrusel' : 'Volver al paso 1'}
+                  className="hidden sm:flex absolute right-2 top-24 z-10 w-11 h-11 rounded-full bg-white/95 dark:bg-[#0a1a3d]/95 border border-slate-300 dark:border-[#24478a] text-slate-900 dark:text-white items-center justify-center shadow-md hover:bg-sky-50 dark:hover:bg-[#122a63] transition"
                 >
-                  <span>
-                    {safeStepIdx < currentSteps.length - 1 ? 'Siguiente paso' : 'Volver al Paso 1'}
-                  </span>
-                  <ChevronRight className="w-4 h-4" />
+                  <ChevronRight className="w-5 h-5" />
                 </button>
-              </div>
+              </>
+            )}
+
+            {/* Sliding Track */}
+            <div
+              className="flex transition-transform duration-300 ease-out"
+              style={{ transform: `translateX(-${safeStepIdx * 100}%)` }}
+            >
+              {currentSteps.map((step, idx) => {
+                const slideDone = Boolean(completedSteps[`${activeId}-${effectiveProfile}-${idx}`]);
+                return (
+                  <div
+                    key={`${activeId}-${effectiveProfile}-${idx}`}
+                    aria-hidden={idx !== safeStepIdx}
+                    className="w-full shrink-0 p-3.5 sm:p-5 sm:px-14"
+                  >
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                      {/* Visual Diagram Panel */}
+                      <div className="lg:col-span-5 flex flex-col justify-between gap-2">
+                        <FirstAidDiagram
+                          diagramId={step.diagramId}
+                          cprActive={cprActive}
+                          cprPulse={cprPulse}
+                        />
+                        <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-[#9db6dd] px-1">
+                          <span className="font-mono font-bold tabular-nums">
+                            Ilustración paso {idx + 1} de {currentSteps.length}
+                          </span>
+                          {step.critical && (
+                            <span className="font-bold text-red-700 dark:text-red-300">
+                              Acción prioritaria
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Step Action Content */}
+                      <div className="lg:col-span-7 flex flex-col justify-between gap-3">
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-xs font-mono font-bold tabular-nums text-sky-700 dark:text-cyan-300">
+                              Paso {idx + 1} de {currentSteps.length}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleStepDone(idx)}
+                              className={`min-h-[40px] py-1.5 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${
+                                slideDone
+                                  ? 'bg-emerald-600 border-emerald-400 text-white'
+                                  : 'bg-white dark:bg-[#08132c] border-slate-300 dark:border-[#24478a] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#10234f]'
+                              }`}
+                            >
+                              {slideDone ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Circle className="w-4 h-4 shrink-0" />}
+                              <span>{slideDone ? 'Hecho' : 'Marcar hecho'}</span>
+                            </button>
+                          </div>
+
+                          <h4 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-snug text-balance">
+                            {step.title}
+                          </h4>
+
+                          <p className="text-sm text-slate-800 dark:text-[#eaf3ff] leading-relaxed font-medium">
+                            {step.action}
+                          </p>
+
+                          {step.tip && (
+                            <div className="p-3 rounded-xl bg-white dark:bg-[#071536] border border-sky-200 dark:border-cyan-500/35 text-xs text-sky-900 dark:text-cyan-200 leading-snug">
+                              <strong>Consejo práctico:</strong> {step.tip}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          )}
+
+            {/* Bottom Carousel Dots + Large Thumb-Zone Navigation */}
+            <div className="px-3.5 sm:px-5 py-3 bg-white dark:bg-[#07132e] border-t border-slate-200 dark:border-[#1a3366] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={safeStepIdx === 0}
+                onClick={goPrevStep}
+                className="min-h-[44px] py-2 px-3.5 rounded-xl bg-slate-100 dark:bg-[#08132c] border border-slate-300 dark:border-[#24478a] text-slate-800 dark:text-white font-bold text-xs flex items-center gap-1 disabled:opacity-40 transition active:scale-95 whitespace-nowrap"
+              >
+                <ChevronLeft className="w-4 h-4 shrink-0" />
+                <span>Anterior</span>
+              </button>
+
+              {/* Carousel Indicator Dots */}
+              <div className="flex items-center gap-1.5" role="tablist" aria-label="Diapositivas del procedimiento">
+                {currentSteps.map((_, idx) => {
+                  const activeDot = idx === safeStepIdx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeDot}
+                      aria-label={`Ir al paso ${idx + 1}`}
+                      onClick={() => {
+                        playChirp('click');
+                        setStepIndex(idx);
+                      }}
+                      className={`h-2.5 rounded-full transition-all ${
+                        activeDot
+                          ? 'w-6 bg-blue-600 dark:bg-cyan-400'
+                          : 'w-2.5 bg-slate-300 dark:bg-[#24478a] hover:bg-slate-400'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={goNextStep}
+                className="min-h-[44px] py-2 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-[#1e5bff] hover:brightness-110 text-white font-black text-xs flex items-center gap-1 shadow transition active:scale-95 whitespace-nowrap"
+              >
+                <span>
+                  {safeStepIdx < currentSteps.length - 1 ? 'Siguiente paso' : 'Volver al Paso 1'}
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0" />
+              </button>
+            </div>
+          </div>
 
           {/* Qué NO hacer Safety Box */}
           <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-500/50 space-y-1.5">
