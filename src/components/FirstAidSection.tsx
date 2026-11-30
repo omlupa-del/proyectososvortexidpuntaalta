@@ -327,7 +327,7 @@ interface FirstAidSectionProps {
 
 export const FirstAidSection: React.FC<FirstAidSectionProps> = ({
   compact = false,
-  defaultExpanded = true
+  defaultExpanded = false
 }) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(defaultExpanded);
   const [activeId, setActiveId] = useState<ProcedureId>('rcp');

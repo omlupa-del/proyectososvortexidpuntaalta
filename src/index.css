@@ -48,7 +48,9 @@
   .animate-bounce,
   .animate-donor-scale-up,
   .animate-donor-shimmer,
-  .animate-donor-badge-pop {
+  .animate-donor-badge-pop,
+  .animate-weather-vibrate,
+  .animate-weather-beacon {
     animation: none !important;
   }
 }
@@ -134,6 +136,46 @@
 
 .animate-donor-badge-pop {
   animation: donor-badge-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes weather-vibrate {
+  0%, 72%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  76% {
+    transform: translate3d(-1.5px, 0, 0) rotate(-7deg) scale(1.08);
+  }
+  80% {
+    transform: translate3d(1.5px, 0, 0) rotate(7deg) scale(1.1);
+  }
+  84% {
+    transform: translate3d(-1.5px, 0, 0) rotate(-6deg) scale(1.08);
+  }
+  88% {
+    transform: translate3d(1.5px, 0, 0) rotate(6deg) scale(1.06);
+  }
+  92% {
+    transform: translate3d(0, 0, 0) rotate(-3deg) scale(1.03);
+  }
+}
+
+.animate-weather-vibrate {
+  animation: weather-vibrate 1.6s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+}
+
+@keyframes weather-beacon {
+  0%, 100% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  65% {
+    opacity: 0;
+    transform: scale(1.48);
+  }
+}
+
+.animate-weather-beacon {
+  animation: weather-beacon 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
 /* Custom scrollbar */

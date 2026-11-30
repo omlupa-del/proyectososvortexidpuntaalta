@@ -1164,24 +1164,24 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
         <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-emerald-300 dark:border-emerald-400/80 rounded-tl-sm" />
         <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-emerald-300 dark:border-emerald-400/80 rounded-br-sm" />
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-[#162d59] pb-2.5">
-          <div className="flex items-center gap-2">
-            <Pill className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-            <div>
-              <span className="text-xs sm:text-sm font-black font-heading uppercase text-slate-900 dark:text-white tracking-wider">
+        <div className="flex flex-col items-center text-center gap-2.5 border-b border-slate-200 dark:border-[#162d59] pb-3">
+          <div className="flex flex-col items-center text-center gap-1">
+            <div className="flex items-center justify-center gap-2">
+              <Pill className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+              <span className="text-base sm:text-xl font-black font-heading uppercase text-slate-900 dark:text-white tracking-wide text-balance leading-tight">
                 {isTravelerOutsidePuntaAlta
                   ? 'Farmacia Más Cercana (En Viaje)'
                   : 'Farmacia de Turno Más Cercana'}
               </span>
-              <span className="block text-[11px] text-slate-600 dark:text-[#9db6dd]">
-                {isTravelerOutsidePuntaAlta && coords
-                  ? `GPS en ${describePuntaAltaLocation(coords)}`
-                  : `Medido desde: ${originDescription}`}
-              </span>
             </div>
+            <span className="block text-xs text-slate-600 dark:text-[#9db6dd]">
+              {isTravelerOutsidePuntaAlta && coords
+                ? `GPS en ${describePuntaAltaLocation(coords)}`
+                : `Medido desde: ${originDescription}`}
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5 self-start sm:self-auto shrink-0 flex-wrap">
+          <div className="flex items-center justify-center gap-1.5 shrink-0 flex-wrap">
             {originMode !== 'gps' ? (
               <button
                 type="button"

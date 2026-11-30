@@ -574,29 +574,34 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
 
       {/* 2. TARJETA DESTACADA PRINCIPAL: FARMACIA DE TURNO (GUARDIA 24 HS) MÁS CERCANA */}
       {closestDutyPharmacy ? (
-        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-50 dark:from-[#06241a] via-teal-50/70 dark:via-[#082a20] to-slate-50 dark:to-[#061838] border-2 border-emerald-400 dark:border-emerald-400 shadow-xl relative overflow-hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-400 text-black uppercase tracking-wider flex items-center gap-1 shadow-sm">
-                  <Star className="w-3 h-3 fill-black" />
-                  <span>FARMACIA DE TURNO MÁS CERCANA</span>
-                </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40">
-                  GUARDIA 24 HS ABIERTA
-                </span>
-                <span className="text-xs text-emerald-700 dark:text-emerald-300 font-bold font-mono">
-                  {closestDutyPharmacy.distMeters != null
-                    ? `${formatPharmacyDistanceBadge(closestDutyPharmacy.distMeters, { includeApprox: true })} de ${currentOriginDescription}`
-                    : ''}
-                </span>
+        <div className="p-4 sm:p-6 rounded-2xl bg-gradient-to-b from-emerald-50 dark:from-[#06241a] via-teal-50/70 dark:via-[#082a20] to-slate-50 dark:to-[#061838] border-2 border-emerald-400 dark:border-emerald-400 shadow-xl relative overflow-hidden">
+          <div className="flex flex-col items-center text-center gap-3">
+            <div className="w-full pb-2.5 border-b border-emerald-200/80 dark:border-emerald-500/30 flex flex-col items-center text-center gap-1">
+              <div className="flex items-center justify-center gap-2">
+                <Star className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-600 dark:text-emerald-400 fill-emerald-500 dark:fill-emerald-400 shrink-0" />
+                <h2 className="text-lg sm:text-2xl font-black font-heading uppercase tracking-wide text-emerald-900 dark:text-emerald-300 text-balance leading-tight">
+                  FARMACIA DE TURNO MÁS CERCANA
+                </h2>
               </div>
+              <div className="flex items-center justify-center gap-2 flex-wrap text-xs font-bold text-emerald-700 dark:text-emerald-300/90 tabular-nums">
+                <span>Guardia 24 hs abierta</span>
+                {closestDutyPharmacy.distMeters != null && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono">
+                      {formatPharmacyDistanceBadge(closestDutyPharmacy.distMeters, { includeApprox: true })} de {currentOriginDescription}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
 
-              <h3 className="text-2xl font-black font-heading text-slate-900 dark:text-white mt-1.5">
+            <div className="space-y-1">
+              <h3 className="text-2xl sm:text-3xl font-black font-heading text-slate-900 dark:text-white leading-tight">
                 {closestDutyPharmacy.name}
               </h3>
 
-              <p className="text-sm text-slate-700 dark:text-[#c8e2ff] flex items-center gap-1.5 mt-0.5">
+              <p className="text-sm text-slate-700 dark:text-[#c8e2ff] flex items-center justify-center gap-1.5 flex-wrap">
                 <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <span className="font-semibold">{closestDutyPharmacy.address}</span>
                 {closestDutyPharmacy.notes && (
@@ -606,7 +611,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
             </div>
 
             {/* Acciones directas para urgencias */}
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center justify-center gap-2 flex-wrap pt-0.5">
               {closestDutyPharmacy.phones[0] && (
                 <button
                   type="button"

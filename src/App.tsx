@@ -1352,7 +1352,7 @@ export default function App() {
       />
 
       {/* Interactive First Aid & Bystander Emergency Guides (CPR 110 BPM, Heimlich, Wounds, Seizures) */}
-      <FirstAidSection defaultExpanded={true} />
+      <FirstAidSection defaultExpanded={false} />
 
       {/* Modo Viajero (Ruta, Vacaciones y Emergencias fuera de Punta Alta) */}
       <TravelerModeSection
