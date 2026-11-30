@@ -146,76 +146,48 @@ export const WeatherAlertCard: React.FC = () => {
         </button>
 
         <div
-          className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 border shadow-sm dark:shadow-lg ${
+          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center shrink-0 border shadow-sm ${
             isRed
-              ? 'bg-red-600 dark:bg-red-600 border-red-400 text-white animate-weather-vibrate'
+              ? 'bg-red-600 dark:bg-red-600 border-red-400 text-white'
               : isOrange
-                ? 'bg-orange-500 dark:bg-orange-500 border-orange-300 text-slate-950 animate-weather-vibrate'
+                ? 'bg-orange-500 dark:bg-orange-500 border-orange-300 text-slate-950'
                 : isYellow
-                  ? 'bg-amber-400 dark:bg-amber-400 border-amber-300 text-slate-950 animate-weather-vibrate'
+                  ? 'bg-amber-400 dark:bg-amber-400 border-amber-300 text-slate-950'
                   : 'bg-emerald-100 dark:bg-emerald-950/80 border-emerald-500 text-emerald-700 dark:text-emerald-400'
           }`}
         >
-          {!isGreen && (
-            <span
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-0 rounded-2xl animate-weather-beacon ${
-                isRed
-                  ? 'bg-red-500/60'
-                  : isOrange
-                    ? 'bg-orange-400/60'
-                    : 'bg-amber-400/55'
-              }`}
-            />
-          )}
           {isRed ? (
-            <Siren className="w-6 h-6 sm:w-7 sm:h-7 relative z-10" />
+            <Siren className="w-5 h-5 sm:w-6 sm:h-6 relative z-10" />
           ) : isOrange ? (
-            <Flame className="w-6 h-6 sm:w-7 sm:h-7 relative z-10" />
+            <Flame className="w-5 h-5 sm:w-6 sm:h-6 relative z-10" />
           ) : isYellow ? (
-            <AlertTriangle className="w-6 h-6 sm:w-7 sm:h-7 relative z-10" />
+            <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6 relative z-10" />
           ) : (
-            <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7 relative z-10" />
+            <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6 relative z-10" />
           )}
         </div>
 
         <div className="space-y-1 max-w-2xl">
-          <div className="flex items-center justify-center gap-2 flex-wrap text-xs font-bold">
-            <span className="text-sky-700 dark:text-cyan-300 uppercase tracking-wider">
+          <div className="flex items-center justify-center gap-2 flex-wrap">
+            <h2 className="text-sm sm:text-base font-black uppercase tracking-wider text-sky-800 dark:text-cyan-300">
               Meteorología en Vivo · Punta Alta
-            </span>
-            <span aria-hidden="true" className="text-slate-400 dark:text-slate-500">·</span>
-            <span
-              className={
-                isRed
-                  ? 'text-red-700 dark:text-red-300 font-black'
-                  : isOrange
-                    ? 'text-orange-700 dark:text-orange-300 font-black'
-                    : isYellow
-                      ? 'text-amber-700 dark:text-amber-300 font-black'
-                      : 'text-emerald-700 dark:text-emerald-300 font-bold'
-              }
-            >
-              {statusLabel}
-            </span>
-          </div>
-
-          <h3 className="inline-flex items-center justify-center gap-2 flex-wrap text-lg sm:text-2xl font-black font-heading text-slate-900 dark:text-white leading-tight text-balance">
-            {/* Vibrant Weather Alert Visual Indicator beside Title */}
-            <span
-              aria-label={`Indicador climático: ${statusLabel}`}
-              title={statusLabel}
-              className={`relative inline-flex items-center justify-center w-8 h-8 rounded-xl shrink-0 border shadow-sm ${
-                isRed
-                  ? 'bg-red-600 border-red-400 text-white animate-weather-vibrate'
-                  : isOrange
-                    ? 'bg-orange-500 border-orange-300 text-slate-950 animate-weather-vibrate'
-                    : isYellow
-                      ? 'bg-amber-400 border-amber-300 text-slate-950 animate-weather-vibrate'
-                      : 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-400/70 text-emerald-700 dark:text-emerald-300'
-              }`}
-            >
-              {!isGreen && (
+            </h2>
+            {!isGreen && (
+              <button
+                type="button"
+                onClick={handleToggleExpanded}
+                aria-expanded={expanded}
+                aria-controls="weather-event-details"
+                aria-label={`${expanded ? 'Ocultar' : 'Ver'} explicación del evento climático: ${statusLabel}`}
+                title={expanded ? 'Ocultar explicación del evento' : 'Pulsá para ver la explicación del evento climático'}
+                className={`relative inline-flex items-center justify-center w-8 h-8 rounded-xl shrink-0 border shadow-sm cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${
+                  isRed
+                    ? 'bg-red-600 border-red-400 text-white animate-weather-vibrate'
+                    : isOrange
+                      ? 'bg-orange-500 border-orange-300 text-slate-950 animate-weather-vibrate'
+                      : 'bg-amber-400 border-amber-300 text-slate-950 animate-weather-vibrate'
+                }`}
+              >
                 <span
                   aria-hidden="true"
                   className={`pointer-events-none absolute inset-0 rounded-xl animate-weather-beacon ${
@@ -226,16 +198,31 @@ export const WeatherAlertCard: React.FC = () => {
                         : 'bg-amber-400/55'
                   }`}
                 />
-              )}
-              {isRed ? (
-                <AlertOctagon className="w-4 h-4 relative z-10" />
-              ) : isOrange || isYellow ? (
-                <AlertTriangle className="w-4 h-4 relative z-10" />
-              ) : (
-                <ShieldCheck className="w-4 h-4 relative z-10" />
-              )}
+                {isRed ? (
+                  <AlertOctagon className="w-4 h-4 relative z-10" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 relative z-10" />
+                )}
+              </button>
+            )}
+            <span aria-hidden="true" className="text-slate-400 dark:text-slate-500 text-xs font-bold">·</span>
+            <span
+              className={`text-xs font-bold ${
+                isRed
+                  ? 'text-red-700 dark:text-red-300 font-black'
+                  : isOrange
+                    ? 'text-orange-700 dark:text-orange-300 font-black'
+                    : isYellow
+                      ? 'text-amber-700 dark:text-amber-300 font-black'
+                      : 'text-emerald-700 dark:text-emerald-300 font-bold'
+              }`}
+            >
+              {statusLabel}
             </span>
-            <span>{currentReport.alertTitle}</span>
+          </div>
+
+          <h3 className="text-lg sm:text-2xl font-black font-heading text-slate-900 dark:text-white leading-tight text-balance">
+            {currentReport.alertTitle}
           </h3>
         </div>
       </div>
@@ -310,6 +297,7 @@ export const WeatherAlertCard: React.FC = () => {
           type="button"
           onClick={handleToggleExpanded}
           aria-expanded={expanded}
+          aria-controls="weather-event-details"
           className="min-h-[44px] py-2.5 px-5 rounded-xl bg-sky-100 hover:bg-sky-200/80 dark:bg-[#0d2454] dark:hover:bg-[#133273] border border-sky-300 dark:border-cyan-400/50 text-sky-900 dark:text-cyan-200 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-xs transition active:scale-95 whitespace-nowrap"
         >
           <span>{expanded ? 'Ocultar información detallada' : 'Desplegar más información'}</span>
@@ -319,10 +307,28 @@ export const WeatherAlertCard: React.FC = () => {
 
       {/* Hidden-by-default Secondary Weather Info, Recommendations, Emergency Calls & SMN Link */}
       {expanded && (
-        <div className="mt-5 pt-5 border-t border-slate-200 dark:border-white/15 max-w-4xl mx-auto space-y-4 animate-fade-in">
-          <p className="text-sm text-slate-700 dark:text-[#cfe1fa] leading-relaxed text-center max-w-2xl mx-auto">
-            {currentReport.alertDetail}
-          </p>
+        <div
+          id="weather-event-details"
+          className="mt-5 pt-5 border-t border-slate-200 dark:border-white/15 max-w-4xl mx-auto space-y-4 animate-fade-in"
+        >
+          <div
+            className={`p-3.5 sm:p-4 rounded-2xl border text-center max-w-2xl mx-auto space-y-1 ${
+              isRed
+                ? 'bg-red-100/70 dark:bg-red-950/40 border-red-300 dark:border-red-500/40'
+                : isOrange
+                  ? 'bg-orange-100/70 dark:bg-orange-950/40 border-orange-300 dark:border-orange-500/40'
+                  : isYellow
+                    ? 'bg-amber-100/70 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40'
+                    : 'bg-slate-50 dark:bg-black/25 border-slate-200 dark:border-white/10'
+            }`}
+          >
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-200 block">
+              {isGreen ? 'Resumen del estado actual' : 'Explicación del evento climático'}
+            </span>
+            <p className="text-sm text-slate-800 dark:text-[#cfe1fa] leading-relaxed">
+              {currentReport.alertDetail}
+            </p>
+          </div>
 
           {/* Emergency Immediate Action Buttons when Yellow, Orange, or Red Alert */}
           {!isGreen && (

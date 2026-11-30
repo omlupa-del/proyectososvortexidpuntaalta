@@ -296,27 +296,25 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
 
   return (
     <section id="ficha-medica" className="my-5 rounded-3xl bg-gradient-to-b from-white dark:from-[#0b1d46] to-slate-50 dark:to-[#07122c] border border-blue-500 dark:border-[#1e5bff] p-4 sm:p-5 shadow-2xl shadow-blue-950/60 scroll-mt-20">
-      {/* Title */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-300 dark:border-[#1e3f8f]/60">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-600/30 border border-blue-500 flex items-center justify-center text-xl">
-            🪪
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold font-heading tracking-wide text-slate-900 dark:text-white">
-              FICHA DE ASISTENCIA PERSONAL
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-[#9db6dd]">
-              Tus datos en este dispositivo · Protegidos bajo clave
-            </p>
-          </div>
+      {/* Centered Title Header */}
+      <div className="flex flex-col items-center text-center gap-2 pb-3 border-b border-slate-300 dark:border-[#1e3f8f]/60">
+        <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-600/30 border border-blue-500 flex items-center justify-center text-xl shadow-xs">
+          🪪
+        </div>
+        <div>
+          <h2 className="text-xl sm:text-2xl font-black font-heading tracking-wide text-slate-900 dark:text-white">
+            FICHA DE ASISTENCIA PERSONAL
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-[#9db6dd] mt-0.5">
+            Tus datos en este dispositivo · Protegidos bajo clave
+          </p>
         </div>
 
         {hasData && isUnlocked && (
           <button
             type="button"
             onClick={handleLock}
-            className="flex items-center gap-1.5 py-1.5 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-xs font-semibold text-slate-900 dark:text-white transition active:scale-95"
+            className="flex items-center justify-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-xs font-semibold text-slate-900 dark:text-white transition active:scale-95"
           >
             <Lock className="w-3.5 h-3.5 text-sky-700 dark:text-[#37c8ff]" />
             <span>Bloquear ahora</span>

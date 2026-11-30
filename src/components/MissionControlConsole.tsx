@@ -50,12 +50,12 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
       <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-sky-500/70 dark:border-cyan-400/70 rounded-br-sm" />
 
       {/* Top Telemetry Header: Guardia Activa + Section Title */}
-      <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-[#08132c] border-b border-slate-200 dark:border-[#162d59] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-[#08132c] border-b border-slate-200 dark:border-[#162d59] flex flex-col items-center text-center gap-1">
         <span className="text-[11px] font-heading font-bold tracking-[0.14em] uppercase text-slate-600 dark:text-[#8db4f0]">
           Consola de Módulos · Punta Alta
         </span>
 
-        <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-sky-700 dark:text-cyan-300">
+        <div className="flex items-center justify-center gap-1.5 text-[11px] font-mono tabular-nums text-sky-700 dark:text-cyan-300">
           <Clock className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400 shrink-0" aria-hidden="true" />
           <span className="font-semibold tracking-wide">{shiftLabel}</span>
         </div>

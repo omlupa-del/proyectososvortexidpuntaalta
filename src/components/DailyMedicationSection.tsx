@@ -210,22 +210,22 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
         compact ? 'p-3' : 'p-4'
       }`}
     >
-      {/* Header / Summary Row */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
+      {/* Centered Header / Summary Row */}
+      <div className="flex flex-col items-center text-center gap-2.5">
         <button
           type="button"
           onClick={() => {
             playChirp('click');
             setIsExpanded((v) => !v);
           }}
-          className="flex-1 min-w-[200px] flex items-center gap-2.5 text-left group"
+          className="w-full flex flex-col items-center text-center gap-1.5 group focus:outline-none"
         >
-          <div className="w-8 h-8 rounded-xl bg-sky-100 dark:bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center text-sky-700 dark:text-cyan-300 shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center text-sky-700 dark:text-cyan-300 shrink-0">
             <Pill className="w-4 h-4" />
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white group-hover:text-cyan-200 transition">
+          <div className="min-w-0 max-w-lg">
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <span className="text-xs sm:text-sm font-black uppercase tracking-wide text-slate-900 dark:text-white group-hover:text-sky-700 dark:group-hover:text-cyan-200 transition">
                 Medicación Diaria y Recordatorios
               </span>
               {medications.length > 0 && (
@@ -240,7 +240,7 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] truncate">
+            <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] mt-0.5">
               {medications.length === 0
                 ? 'Registrá tus medicamentos diarios y horarios para recibir avisos simples.'
                 : nextPending
@@ -252,11 +252,11 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
           </div>
         </button>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center justify-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleOpenAddForm}
-            className="px-2.5 py-1.5 rounded-xl bg-sky-100 dark:bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-sky-800 dark:text-cyan-200 hover:text-white text-[11px] font-bold flex items-center gap-1 transition active:scale-95"
+            className="px-3 py-1.5 rounded-xl bg-sky-100 dark:bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white text-[11px] font-bold flex items-center gap-1 transition active:scale-95"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Agregar</span>
@@ -267,10 +267,11 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
               playChirp('click');
               setIsExpanded((v) => !v);
             }}
-            className="p-1.5 rounded-xl bg-sky-50 dark:bg-[#0b1d46] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-slate-300 dark:border-[#1e3f8f] text-sky-700 dark:text-cyan-300 transition"
+            className="px-2.5 py-1.5 rounded-xl bg-sky-50 dark:bg-[#0b1d46] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-slate-300 dark:border-[#1e3f8f] text-sky-700 dark:text-cyan-300 text-[11px] font-bold flex items-center gap-1 transition"
             aria-label={isExpanded ? 'Contraer medicación diaria' : 'Expandir medicación diaria'}
           >
-            {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            <span>{isExpanded ? 'Ocultar' : 'Ver lista'}</span>
+            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
       </div>

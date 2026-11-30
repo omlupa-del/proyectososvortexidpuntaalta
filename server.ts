@@ -920,6 +920,67 @@ async function startServer() {
     res.json({ success: true, alert: newAlert });
   });
 
+  // Citizen Questions & Suggestions Inbox
+  const FEEDBACK_FILE = path.join(__dirname, '.feedback_db.json');
+  interface FeedbackEntry {
+    id: string;
+    topic: string;
+    name: string;
+    contact: string;
+    message: string;
+    createdAt: string;
+  }
+  let feedbackList: FeedbackEntry[] = [];
+  try {
+    if (fs.existsSync(FEEDBACK_FILE)) {
+      const rawFb = fs.readFileSync(FEEDBACK_FILE, 'utf-8');
+      const parsedFb = JSON.parse(rawFb);
+      if (Array.isArray(parsedFb)) feedbackList = parsedFb;
+    }
+  } catch (err) {
+    console.error('Error loading feedback file:', err);
+  }
+  const persistFeedback = () => {
+    try {
+      fs.writeFileSync(FEEDBACK_FILE, JSON.stringify(feedbackList, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('Error saving feedback file:', err);
+    }
+  };
+
+  app.post('/api/feedback', (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
+    if (rawMessage.length < 5 || rawMessage.length > 1200) {
+      return res.status(400).json({ error: 'Escribí un mensaje entre 5 y 1200 caracteres.' });
+    }
+    const rawTopic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 40) : 'Consulta';
+    const rawName = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
+    const rawContact = typeof body.contact === 'string' ? body.contact.trim().slice(0, 100) : '';
+
+    const entry: FeedbackEntry = {
+      id: `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      topic: rawTopic || 'Consulta',
+      name: rawName || 'Anónimo',
+      contact: rawContact,
+      message: rawMessage,
+      createdAt: new Date().toISOString()
+    };
+
+    feedbackList.unshift(entry);
+    if (feedbackList.length > 150) feedbackList = feedbackList.slice(0, 150);
+    persistFeedback();
+
+    res.json({ success: true, id: entry.id, createdAt: entry.createdAt });
+  });
+
+  app.get('/api/feedback', (req: Request, res: Response) => {
+    if (!isValidAdminPin(req)) {
+      return res.status(401).json({ error: 'PIN de administrador requerido.' });
+    }
+    res.json({ success: true, count: feedbackList.length, items: feedbackList });
+  });
+
   // Vite Integration
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {

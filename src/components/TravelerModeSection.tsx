@@ -195,15 +195,15 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
           : 'bg-slate-50 dark:bg-[#060d20] border-slate-200 dark:border-[#1a3366] hover:border-sky-500 dark:hover:border-cyan-400/60'
       }`}
     >
-      {/* Compact Header / Toggle Bar (minimal footprint when collapsed) */}
-      <div className="px-4 py-3 flex items-center justify-between gap-3">
+      {/* Centered Header / Toggle Bar */}
+      <div className="px-4 py-3.5 flex flex-col items-center text-center gap-2.5">
         <button
           type="button"
           onClick={handleToggleTravelerMode}
-          className="flex items-center gap-3 min-w-0 text-left flex-1 focus:outline-none"
+          className="flex flex-col items-center text-center gap-1.5 w-full focus:outline-none"
         >
           <div
-            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
               isExpanded
                 ? 'bg-sky-100 dark:bg-cyan-500/20 border-cyan-400 text-sky-700 dark:text-cyan-300'
                 : 'bg-white dark:bg-[#0a1a3d] border-slate-300 dark:border-[#25498a] text-sky-700 dark:text-cyan-300'
@@ -211,9 +211,9 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
           >
             <Compass className={`w-5 h-5 ${isExpanded ? 'animate-pulse' : ''}`} aria-hidden="true" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm sm:text-base font-bold font-heading tracking-wide text-slate-900 dark:text-white">
+          <div className="min-w-0 max-w-xl">
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <h2 className="text-sm sm:text-base font-black font-heading tracking-wide text-slate-900 dark:text-white">
                 MODO VIAJERO · RUTA Y VACACIONES
               </h2>
               {isOutsidePuntaAlta && (
@@ -227,7 +227,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] truncate">
+            <p className="text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] mt-0.5">
               Guardias cercanas, emergencias nacionales (911/107/149) y aviso GPS en ruta
             </p>
           </div>
@@ -236,7 +236,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
         <button
           type="button"
           onClick={handleToggleTravelerMode}
-          className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1 shrink-0 transition active:scale-95 ${
+          className={`min-h-[38px] px-4 py-1.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 ${
             isExpanded
               ? 'bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-sky-300 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200'
               : 'bg-sky-100 dark:bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/60 text-sky-800 dark:text-cyan-200'

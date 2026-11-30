@@ -57,6 +57,7 @@ import { PUNTA_ALTA_PHARMACIES, getDutyPharmaciesForDate, syncDutyScheduleFromSe
 import { ClinicalHistorySection } from './ClinicalHistorySection';
 import { DonorAndBloodStatusCard, getMedicalValidationStatus } from './BloodAndDonorFields';
 import { FirstAidSection } from './FirstAidSection';
+import { SmartTriagePanel } from './SmartTriagePanel';
 import {
   speakNaturalSpanish,
   stopVoiceAssistant,
@@ -640,8 +641,8 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
         <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-emerald-300 dark:border-emerald-400/80 rounded-tl-sm" />
         <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-emerald-300 dark:border-emerald-400/80 rounded-br-sm" />
 
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col items-center text-center gap-1 pb-1 border-b border-emerald-200/80 dark:border-emerald-500/30">
+          <div className="flex items-center justify-center gap-2">
             <Phone className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
             <h2 className="text-xs sm:text-sm font-black font-heading uppercase text-slate-900 dark:text-white tracking-wider">
               Auxilio Inmediato · 1 Toque
@@ -888,6 +889,9 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
         </div>
       )}
 
+      {/* 4B. ASISTENTE DE TRIAGE INTELIGENTE (Top 3 prioridades por nivel de urgencia) */}
+      <SmartTriagePanel record={record} />
+
       {/* 5. DATOS CLÍNICOS VITALES (Alergias, Medicación, Cobertura) */}
       <div className="space-y-3">
         {/* Alergias y Patologías Previas */}
@@ -974,128 +978,90 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
         isRescuerView={true}
       />
 
-      {/* 7. Todos los Contactos Registrados */}
-      <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] space-y-2.5">
-        <h3 className="text-[11px] font-mono font-bold text-sky-700 dark:text-[#8db4f0] uppercase tracking-wider">
-          Contactos de Auxilio Registrados
-        </h3>
-        <div className="space-y-2">
-          {record.tel && (
-            <div className="flex items-center justify-between p-2.5 px-3 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] gap-2">
-              <div className="min-w-0">
-                <span className="text-[10px] font-mono text-slate-600 dark:text-[#8ba6d6] uppercase font-bold block">Teléfono de Emergencia</span>
-                <span className="text-base font-mono tabular-nums font-bold text-slate-900 dark:text-white">{record.tel}</span>
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => triggerDirectCall(record.tel!, 'Teléfono de Auxilio')}
-                  className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow active:scale-95 transition"
-                  title="Llamar"
-                >
-                  <Phone className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSendWhatsAppTo(record.tel!)}
-                  className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow active:scale-95 transition"
-                  title="WhatsApp"
-                >
-                  <Send className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
+      {/* 7. Todos los Contactos Registrados (Adaptativo Automático: centrado si es 1, grilla si son más) */}
+      {(() => {
+        const registeredContacts = [
+          record.tel ? { label: 'Teléfono de Emergencia', shortName: 'Teléfono de Auxilio', phone: record.tel } : null,
+          record.cfam ? { label: 'Familiar Directo', shortName: 'Familiar', phone: record.cfam } : null,
+          record.cami ? { label: 'Amigo / Allegado', shortName: 'Amigo', phone: record.cami } : null,
+          record.cmed ? { label: 'Médico de cabecera', shortName: 'Médico', phone: record.cmed } : null
+        ].filter((item): item is { label: string; shortName: string; phone: string } => Boolean(item));
 
-          {record.cfam && (
-            <div className="flex items-center justify-between p-2.5 px-3 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] gap-2">
-              <div className="min-w-0">
-                <span className="text-[10px] font-mono text-slate-600 dark:text-[#8ba6d6] uppercase font-bold block">Familiar Directo</span>
-                <span className="text-base font-mono tabular-nums font-bold text-slate-900 dark:text-white">{record.cfam}</span>
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => triggerDirectCall(record.cfam!, 'Familiar')}
-                  className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow active:scale-95 transition"
-                  title="Llamar"
-                >
-                  <Phone className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSendWhatsAppTo(record.cfam!)}
-                  className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow active:scale-95 transition"
-                  title="WhatsApp"
-                >
-                  <Send className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
+        if (registeredContacts.length === 0) return null;
 
-          {record.cami && (
-            <div className="flex items-center justify-between p-2.5 px-3 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] gap-2">
-              <div className="min-w-0">
-                <span className="text-[10px] font-mono text-slate-600 dark:text-[#8ba6d6] uppercase font-bold block">Amigo / Allegado</span>
-                <span className="text-base font-mono tabular-nums font-bold text-slate-900 dark:text-white">{record.cami}</span>
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => triggerDirectCall(record.cami!, 'Amigo')}
-                  className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow active:scale-95 transition"
-                  title="Llamar"
-                >
-                  <Phone className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSendWhatsAppTo(record.cami!)}
-                  className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow active:scale-95 transition"
-                  title="WhatsApp"
-                >
-                  <Send className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
+        const count = registeredContacts.length;
+        const isSingle = count === 1;
+        const gridClass = isSingle
+          ? 'max-w-md mx-auto w-full'
+          : count === 2
+            ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'
+            : count === 3
+              ? 'grid grid-cols-1 sm:grid-cols-3 gap-2.5'
+              : 'grid grid-cols-1 sm:grid-cols-2 gap-2.5';
 
-          {record.cmed && (
-            <div className="flex items-center justify-between p-2.5 px-3 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] gap-2">
-              <div className="min-w-0">
-                <span className="text-[10px] font-mono text-slate-600 dark:text-[#8ba6d6] uppercase font-bold block">Médico de cabecera</span>
-                <span className="text-base font-mono tabular-nums font-bold text-slate-900 dark:text-white">{record.cmed}</span>
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => triggerDirectCall(record.cmed!, 'Médico')}
-                  className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow active:scale-95 transition"
-                  title="Llamar"
-                >
-                  <Phone className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSendWhatsAppTo(record.cmed!)}
-                  className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow active:scale-95 transition"
-                  title="WhatsApp"
-                >
-                  <Send className="w-4 h-4" />
-                </button>
-              </div>
+        return (
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] space-y-3">
+            <div className="flex flex-col items-center text-center gap-0.5 pb-2 border-b border-slate-200 dark:border-[#162d59]">
+              <h3 className="text-xs sm:text-sm font-black font-heading text-sky-700 dark:text-[#8db4f0] uppercase tracking-wider inline-flex items-center justify-center gap-1.5">
+                <Phone className="w-3.5 h-3.5 shrink-0" />
+                <span>Contactos de Auxilio Registrados</span>
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
+                {isSingle
+                  ? '1 contacto registrado listo para avisar'
+                  : `${count} contactos registrados listos para avisar`}
+              </p>
             </div>
-          )}
-        </div>
-      </div>
+
+            <div className={gridClass}>
+              {registeredContacts.map((c, idx) => (
+                <div
+                  key={idx}
+                  className={`p-3 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] flex flex-col items-center text-center justify-between gap-2.5 ${
+                    isSingle ? 'shadow-md' : 'shadow-xs'
+                  }`}
+                >
+                  <div className="min-w-0 w-full space-y-0.5">
+                    <span className="text-[10px] font-mono text-sky-700 dark:text-[#8ba6d6] uppercase font-bold block">
+                      {c.label}
+                    </span>
+                    <span className="text-base sm:text-lg font-mono tabular-nums font-black text-slate-900 dark:text-white block truncate">
+                      {c.phone}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 w-full">
+                    <button
+                      type="button"
+                      onClick={() => triggerDirectCall(c.phone, c.shortName)}
+                      className="min-h-[40px] py-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
+                      title="Llamar"
+                    >
+                      <Phone className="w-3.5 h-3.5 shrink-0" />
+                      <span>Llamar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSendWhatsAppTo(c.phone)}
+                      className="min-h-[40px] py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
+                      title="WhatsApp"
+                    >
+                      <Send className="w-3.5 h-3.5 shrink-0" />
+                      <span>WhatsApp</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 8. Guardias Hospitalarias Locales (1 Toque) */}
       <div className="print:hidden p-4 rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-sky-700 dark:text-cyan-400" />
-            <h3 className="text-[11px] font-mono font-bold uppercase text-sky-700 dark:text-[#8db4f0] tracking-wider">
+        <div className="flex flex-col items-center text-center gap-1 pb-1 border-b border-slate-200 dark:border-[#162d59]">
+          <div className="flex items-center justify-center gap-2">
+            <Building2 className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
+            <h3 className="text-xs sm:text-sm font-black font-heading uppercase text-sky-700 dark:text-[#8db4f0] tracking-wider">
               {isTravelerOutsidePuntaAlta
                 ? 'Hospitales y Guardias Cercanas (En Viaje)'
                 : 'Guardias Hospitalarias 24hs · Punta Alta'}
@@ -1405,7 +1371,13 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
             </button>
 
             {showAllDuty && (
-              <div className="mt-2 space-y-2 animate-fade-in">
+              <div
+                className={`mt-2 animate-fade-in ${
+                  otherDuty.length === 1
+                    ? 'max-w-lg mx-auto'
+                    : 'grid grid-cols-1 sm:grid-cols-2 gap-2'
+                }`}
+              >
                 {otherDuty.map((pharmacy) => {
                   const dirUrl = getDirectionsUrl(
                     {
@@ -1417,14 +1389,17 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
                     effectiveCoords
                   );
                   const mapUrl = getMapSearchUrl(pharmacy.address, pharmacy.name);
+                  const isSingle = otherDuty.length === 1;
 
                   return (
                     <div
                       key={pharmacy.id}
-                      className="p-3 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                      className={`p-3 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] flex flex-col justify-between gap-2 text-xs ${
+                        isSingle ? 'items-center text-center' : 'items-stretch'
+                      }`}
                     >
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className={isSingle ? 'flex flex-col items-center text-center' : ''}>
+                        <div className={`flex items-center gap-2 flex-wrap ${isSingle ? 'justify-center' : ''}`}>
                           <strong className="text-slate-900 dark:text-white text-sm font-bold">{pharmacy.name}</strong>
                           {pharmacy.distMeters != null && (
                             <span className="text-emerald-700 dark:text-emerald-400 font-mono tabular-nums font-bold">
@@ -1436,20 +1411,22 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
                           href={mapUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-slate-600 dark:text-[#9db6dd] hover:text-slate-950 dark:hover:text-white inline-flex items-center gap-1 underline decoration-dotted mt-0.5"
+                          className={`text-slate-600 dark:text-[#9db6dd] hover:text-slate-950 dark:hover:text-white inline-flex items-center gap-1 underline decoration-dotted mt-0.5 ${
+                            isSingle ? 'justify-center' : ''
+                          }`}
                         >
-                          <MapPin className="w-3 h-3 text-sky-700 dark:text-cyan-400" />
+                          <MapPin className="w-3 h-3 text-sky-700 dark:text-cyan-400 shrink-0" />
                           <span>{pharmacy.address}</span>
                         </a>
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                      <div className={`flex items-center gap-1.5 flex-wrap ${isSingle ? 'justify-center' : ''}`}>
                         {pharmacy.phones.map((phone, pIdx) => (
                           <button
                             key={pIdx}
                             type="button"
                             onClick={() => triggerDirectCall(phone, pharmacy.name, 'pharmacy')}
-                            className="py-1 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1"
+                            className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1"
                           >
                             <Phone className="w-3 h-3" />
                             <span>Llamar</span>
@@ -1459,7 +1436,7 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
                           href={dirUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="py-1 px-2.5 rounded-lg bg-sky-50 dark:bg-[#0a1f55] border border-sky-300 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white font-bold flex items-center gap-1"
+                          className="py-1.5 px-3 rounded-lg bg-sky-50 dark:bg-[#0a1f55] border border-sky-300 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white font-bold flex items-center gap-1"
                         >
                           <Navigation className="w-3 h-3" />
                           <span>Ruta</span>

@@ -516,33 +516,53 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
   return (
     <div className="space-y-4 my-5">
       {/* Section Header */}
-      <div className="flex items-center justify-between px-1">
-        <span className="text-[11px] font-mono uppercase tracking-[0.16em] text-sky-700 dark:text-[#8db4f0] font-semibold">
+      <div className="flex flex-col items-center text-center gap-0.5 px-1">
+        <span className="text-xs sm:text-sm font-black font-heading uppercase tracking-[0.14em] text-sky-700 dark:text-[#8db4f0]">
           Sponsors Esenciales · Punta Alta
         </span>
-        <span className="text-[10px] font-mono text-sky-700 dark:text-cyan-400/80 uppercase">
+        <span className="text-[10px] font-mono text-sky-700 dark:text-cyan-400/80 uppercase tracking-wider">
           Comercios Adheridos
         </span>
       </div>
 
-      {/* 1. FARMACIA DESTACADA (Compact Aerospace Card) */}
+      {/* 1. FARMACIA DESTACADA (Centered Professional Card) */}
       <section
         id="salud"
         className="relative rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] shadow-xl overflow-hidden transition-colors"
       >
         {/* Top Accent Bar & Precision Corner Reticles */}
-        <div className="h-0.5 w-full bg-gradient-to-r from-emerald-400/80 via-[#37c8ff]/80 to-transparent" />
+        <div className="h-0.5 w-full bg-gradient-to-r from-emerald-400/80 via-[#37c8ff]/80 to-emerald-400/80" />
         <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-sky-300 dark:border-cyan-400/70 rounded-tl-sm" />
         <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-sky-300 dark:border-cyan-400/70 rounded-br-sm" />
 
-        <div className="p-3.5 sm:p-4 space-y-3">
-          {/* Compact Top Split Header: Thumbnail + Business Identity */}
-          <div className="flex items-start gap-3">
+        {showSponsorAdminTrigger && (
+          <button
+            type="button"
+            onClick={() => handleToggleSecretTrigger('pharmacy')}
+            aria-label="Administrar publicidad farmacia"
+            title="Administrar sponsor"
+            className={`absolute top-3 right-3 z-10 p-1.5 rounded-lg transition-all duration-200 ${
+              isAdAdminUnlocked && editingTarget === 'pharmacy'
+                ? 'bg-sky-100 dark:bg-cyan-500/20 border border-cyan-400/70 opacity-100 text-sky-700 dark:text-cyan-300'
+                : 'bg-transparent opacity-60 hover:opacity-100 focus:opacity-100 text-sky-700 dark:text-[#7ca4e8]'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="currentColor" strokeWidth="1.5" />
+              <circle cx="12" cy="12" r="2.3" stroke="currentColor" strokeWidth="1.4" />
+              <circle cx="12" cy="12" r="0.9" fill="currentColor" />
+            </svg>
+          </button>
+        )}
+
+        <div className="p-4 sm:p-5 space-y-3 text-center">
+          {/* Centered Top Identity: Thumbnail + Business Identity */}
+          <div className="flex flex-col items-center text-center gap-2.5">
             <a
               href={activePharmacy.streetViewUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="relative w-20 h-20 sm:w-28 sm:h-24 rounded-xl overflow-hidden border border-slate-300 dark:border-[#24478a] bg-black shrink-0 group"
+              className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-xl overflow-hidden border border-slate-300 dark:border-[#24478a] bg-black shrink-0 group shadow-sm"
               title="Ver fachada en Google Maps"
             >
               <img
@@ -551,51 +571,29 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
               />
-              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/65 dark:bg-black/80 border border-white/30 text-[9px] font-mono text-cyan-300 flex items-center gap-0.5">
+              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/70 dark:bg-black/80 border border-white/30 text-[9px] font-mono text-cyan-300 flex items-center gap-0.5">
                 <ExternalLink className="w-2.5 h-2.5" />
                 Maps
               </span>
             </a>
 
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-400/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-mono font-bold uppercase tracking-wider truncate">
-                  <Pill className="w-3 h-3 shrink-0" />
-                  <span className="truncate">Farmacia Destacada</span>
-                </span>
-
-                {showSponsorAdminTrigger && (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSecretTrigger('pharmacy')}
-                    aria-label="Administrar publicidad farmacia"
-                    title="Administrar sponsor"
-                    className={`p-1 rounded-lg transition-all duration-200 shrink-0 ${
-                      isAdAdminUnlocked && editingTarget === 'pharmacy'
-                        ? 'bg-sky-100 dark:bg-cyan-500/20 border border-cyan-400/70 opacity-100 text-sky-700 dark:text-cyan-300'
-                        : 'bg-transparent opacity-60 hover:opacity-100 focus:opacity-100 text-sky-700 dark:text-[#7ca4e8]'
-                    }`}
-                  >
-                    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="currentColor" strokeWidth="1.5" />
-                      <circle cx="12" cy="12" r="2.3" stroke="currentColor" strokeWidth="1.4" />
-                      <circle cx="12" cy="12" r="0.9" fill="currentColor" />
-                    </svg>
-                  </button>
-                )}
+            <div className="min-w-0 max-w-xl mx-auto space-y-1">
+              <div className="inline-flex items-center justify-center gap-1.5 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold uppercase tracking-wider">
+                <Pill className="w-3.5 h-3.5 shrink-0" />
+                <span>Farmacia Destacada</span>
               </div>
 
-              <h2 className="text-xl sm:text-2xl font-black font-heading tracking-wide text-slate-900 dark:text-white leading-tight mt-1 truncate">
+              <h2 className="text-xl sm:text-2xl font-black font-heading tracking-wide text-slate-900 dark:text-white leading-tight text-balance">
                 {activePharmacy.name}
               </h2>
-              <p className="text-xs text-sky-700 dark:text-[#37c8ff] font-medium truncate">
+              <p className="text-xs text-sky-700 dark:text-[#37c8ff] font-semibold">
                 {activePharmacy.tagline}
               </p>
 
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1.5 text-[11px] text-slate-700 dark:text-[#b4c8ea]">
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 pt-0.5 text-[11px] text-slate-700 dark:text-[#b4c8ea]">
                 <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white">
-                  <MapPin className="w-3 h-3 text-sky-700 dark:text-cyan-400 shrink-0" />
-                  <span className="truncate">{activePharmacy.address}</span>
+                  <MapPin className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-400 shrink-0" />
+                  <span>{activePharmacy.address}</span>
                 </span>
                 {pharmacyDistKm != null && (
                   <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-bold">
@@ -606,24 +604,24 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
             </div>
           </div>
 
-          {/* Concise Description + Compact Highlights */}
-          <p className="text-xs text-slate-600 dark:text-[#9db6dd] leading-relaxed line-clamp-2">
+          {/* Concise Description + Centered Highlights */}
+          <p className="text-xs text-slate-600 dark:text-[#9db6dd] leading-relaxed max-w-xl mx-auto line-clamp-2">
             {activePharmacy.description}
           </p>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] text-[11px] text-slate-600 dark:text-[#9db6dd]">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-2 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] text-[11px] text-slate-600 dark:text-[#9db6dd] max-w-xl mx-auto">
             <span className="inline-flex items-center gap-1 text-slate-900 dark:text-white font-mono tabular-nums font-bold">
               <Phone className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
               {activePharmacy.phone}
             </span>
-            <span className="text-slate-500 dark:text-[#35538f]" aria-hidden="true">|</span>
-            <span className="inline-flex items-center gap-1 truncate flex-1 min-w-[160px]">
+            <span className="text-slate-400 dark:text-[#35538f]" aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1">
               <Clock className="w-3 h-3 text-sky-700 dark:text-cyan-400 shrink-0" />
-              <span className="truncate">{activePharmacy.hours}</span>
+              <span>{activePharmacy.hours}</span>
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-[#8ba6d6]">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-[#8ba6d6]">
             {activePharmacy.highlights.slice(0, 3).map((h, i) => (
               <span key={i} className="inline-flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
@@ -633,11 +631,11 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
           </div>
 
           {/* Compact Action Bar with Redes Sociales Button */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 pt-0.5">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-2 pt-0.5 max-w-2xl mx-auto">
             <button
               type="button"
               onClick={() => triggerDirectCall(activePharmacy.directDial || activePharmacy.phone, activePharmacy.name, 'pharmacy')}
-              className="sm:flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
+              className="sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
             >
               <Phone className="w-3.5 h-3.5" />
               <span>Llamar</span>
@@ -648,7 +646,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 href={`https://wa.me/${activePharmacy.whatsapp}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="sm:flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-300 dark:border-emerald-500/70 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+                className="sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-300 dark:border-emerald-500/70 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
                 <span>WhatsApp</span>
@@ -660,7 +658,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               title="Abrir redes sociales de Farmacia Verón"
-              className="min-h-[40px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#101c42] hover:bg-sky-100 dark:hover:bg-[#192c66] border border-fuchsia-300 dark:border-fuchsia-400/55 text-fuchsia-800 dark:text-fuchsia-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+              className="min-h-[42px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#101c42] hover:bg-sky-100 dark:hover:bg-[#192c66] border border-fuchsia-300 dark:border-fuchsia-400/55 text-fuchsia-800 dark:text-fuchsia-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
             >
               <Share2 className="w-3.5 h-3.5 text-fuchsia-700 dark:text-fuchsia-300" />
               <span className="truncate">{activePharmacy.socialLabel || 'Redes Sociales'}</span>
@@ -676,7 +674,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 }, coords)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                className="flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
               >
                 <Navigation className="w-3.5 h-3.5" />
                 <span>Mapa</span>
@@ -685,7 +683,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
               <button
                 type="button"
                 onClick={handleSpeakVeron}
-                className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
+                className={`min-h-[42px] min-w-[42px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
                   isSpeakingVeron
                     ? 'bg-red-600 text-white border border-red-400'
                     : 'bg-white dark:bg-[#08132c] hover:bg-sky-100 dark:hover:bg-[#10244d] border border-slate-300 dark:border-[#24478a] text-sky-700 dark:text-cyan-300 hover:text-slate-950 dark:hover:text-white'
@@ -700,23 +698,43 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
         </div>
       </section>
 
-      {/* 2. REMIS CENTRO (Compact Aerospace Card) */}
+      {/* 2. REMIS CENTRO (Centered Professional Card) */}
       <section
         id="transporte"
         className="relative rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] shadow-xl overflow-hidden transition-colors"
       >
-        <div className="h-0.5 w-full bg-gradient-to-r from-amber-400/80 via-orange-400/70 to-transparent" />
+        <div className="h-0.5 w-full bg-gradient-to-r from-amber-400/80 via-orange-400/70 to-amber-400/80" />
         <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-amber-300 dark:border-amber-400/70 rounded-tl-sm" />
         <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-amber-300 dark:border-amber-400/70 rounded-br-sm" />
 
-        <div className="p-3.5 sm:p-4 space-y-3">
-          {/* Compact Top Split Header */}
-          <div className="flex items-start gap-3">
+        {showSponsorAdminTrigger && (
+          <button
+            type="button"
+            onClick={() => handleToggleSecretTrigger('remis')}
+            aria-label="Administrar publicidad remis"
+            title="Administrar sponsor"
+            className={`absolute top-3 right-3 z-10 p-1.5 rounded-lg transition-all duration-200 ${
+              isAdAdminUnlocked && editingTarget === 'remis'
+                ? 'bg-amber-50 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-400/70 opacity-100 text-amber-700 dark:text-amber-300'
+                : 'bg-transparent opacity-60 hover:opacity-100 focus:opacity-100 text-amber-700 dark:text-amber-300/70'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="currentColor" strokeWidth="1.5" />
+              <circle cx="12" cy="12" r="2.3" stroke="currentColor" strokeWidth="1.4" />
+              <circle cx="12" cy="12" r="0.9" fill="currentColor" />
+            </svg>
+          </button>
+        )}
+
+        <div className="p-4 sm:p-5 space-y-3 text-center">
+          {/* Centered Top Identity */}
+          <div className="flex flex-col items-center text-center gap-2.5">
             <a
               href={activeRemis.streetViewUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="relative w-20 h-20 sm:w-28 sm:h-24 rounded-xl overflow-hidden border border-amber-300 dark:border-amber-500/40 bg-black shrink-0 group"
+              className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-xl overflow-hidden border border-amber-300 dark:border-amber-500/40 bg-black shrink-0 group shadow-sm"
               title="Ver fachada en Google Maps"
             >
               <img
@@ -725,73 +743,51 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
               />
-              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/65 dark:bg-black/80 border border-white/30 text-[9px] font-mono text-amber-300 flex items-center gap-0.5">
+              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/70 dark:bg-black/80 border border-white/30 text-[9px] font-mono text-amber-300 flex items-center gap-0.5">
                 <ExternalLink className="w-2.5 h-2.5" />
                 Maps
               </span>
             </a>
 
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-400/40 text-amber-700 dark:text-amber-300 text-[10px] font-mono font-bold uppercase tracking-wider truncate">
-                  <Car className="w-3 h-3 shrink-0" />
-                  <span className="truncate">Remisería 24 Hs</span>
-                </span>
-
-                {showSponsorAdminTrigger && (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSecretTrigger('remis')}
-                    aria-label="Administrar publicidad remis"
-                    title="Administrar sponsor"
-                    className={`p-1 rounded-lg transition-all duration-200 shrink-0 ${
-                      isAdAdminUnlocked && editingTarget === 'remis'
-                        ? 'bg-amber-50 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-400/70 opacity-100 text-amber-700 dark:text-amber-300'
-                        : 'bg-transparent opacity-60 hover:opacity-100 focus:opacity-100 text-amber-700 dark:text-amber-300/70'
-                    }`}
-                  >
-                    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="currentColor" strokeWidth="1.5" />
-                      <circle cx="12" cy="12" r="2.3" stroke="currentColor" strokeWidth="1.4" />
-                      <circle cx="12" cy="12" r="0.9" fill="currentColor" />
-                    </svg>
-                  </button>
-                )}
+            <div className="min-w-0 max-w-xl mx-auto space-y-1">
+              <div className="inline-flex items-center justify-center gap-1.5 text-amber-700 dark:text-amber-300 text-[11px] font-mono font-bold uppercase tracking-wider">
+                <Car className="w-3.5 h-3.5 shrink-0" />
+                <span>Remisería 24 Hs</span>
               </div>
 
-              <h2 className="text-xl sm:text-2xl font-black font-heading tracking-wide text-slate-900 dark:text-white leading-tight mt-1 truncate">
+              <h2 className="text-xl sm:text-2xl font-black font-heading tracking-wide text-slate-900 dark:text-white leading-tight text-balance">
                 {activeRemis.name}
               </h2>
-              <p className="text-xs text-amber-700 dark:text-amber-300 font-medium truncate">
+              <p className="text-xs text-amber-700 dark:text-amber-300 font-semibold">
                 {activeRemis.tagline}
               </p>
 
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1.5 text-[11px] text-slate-700 dark:text-[#b4c8ea]">
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 pt-0.5 text-[11px] text-slate-700 dark:text-[#b4c8ea]">
                 <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white">
-                  <MapPin className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
-                  <span className="truncate">{activeRemis.address}</span>
+                  <MapPin className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span>{activeRemis.address}</span>
                 </span>
               </div>
             </div>
           </div>
 
-          <p className="text-xs text-slate-600 dark:text-[#9db6dd] leading-relaxed line-clamp-2">
+          <p className="text-xs text-slate-600 dark:text-[#9db6dd] leading-relaxed max-w-xl mx-auto line-clamp-2">
             {activeRemis.description}
           </p>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] text-[11px] text-slate-600 dark:text-[#9db6dd]">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-2 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] text-[11px] text-slate-600 dark:text-[#9db6dd] max-w-xl mx-auto">
             <span className="inline-flex items-center gap-1 text-slate-900 dark:text-white font-mono tabular-nums font-bold">
               <Phone className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
               {activeRemis.phone}
             </span>
-            <span className="text-slate-500 dark:text-[#35538f]" aria-hidden="true">|</span>
-            <span className="inline-flex items-center gap-1 truncate flex-1 min-w-[160px] text-amber-800 dark:text-amber-200/90">
+            <span className="text-slate-400 dark:text-[#35538f]" aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-200/90">
               <Clock className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
-              <span className="truncate">{activeRemis.hours}</span>
+              <span>{activeRemis.hours}</span>
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-[#8ba6d6]">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-[#8ba6d6]">
             {activeRemis.highlights.slice(0, 3).map((h, i) => (
               <span key={i} className="inline-flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
@@ -801,11 +797,11 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
           </div>
 
           {/* Compact Action Bar with Redes Sociales Button */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 pt-0.5">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-2 pt-0.5 max-w-2xl mx-auto">
             <button
               type="button"
               onClick={() => triggerDirectCall(activeRemis.directDial || activeRemis.phone, activeRemis.name, 'service')}
-              className="sm:flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
+              className="sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
             >
               <Phone className="w-3.5 h-3.5" />
               <span>Pedir remis</span>
@@ -816,7 +812,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 href={`https://wa.me/${activeRemis.whatsapp}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="sm:flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-300 dark:border-emerald-500/70 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+                className="sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-300 dark:border-emerald-500/70 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
                 <span>WhatsApp</span>
@@ -828,7 +824,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               title="Abrir redes sociales de Remis Centro 24 Hs"
-              className="min-h-[40px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#101c42] hover:bg-sky-100 dark:hover:bg-[#192c66] border border-fuchsia-300 dark:border-fuchsia-400/55 text-fuchsia-800 dark:text-fuchsia-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+              className="min-h-[42px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#101c42] hover:bg-sky-100 dark:hover:bg-[#192c66] border border-fuchsia-300 dark:border-fuchsia-400/55 text-fuchsia-800 dark:text-fuchsia-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
             >
               <Share2 className="w-3.5 h-3.5 text-fuchsia-700 dark:text-fuchsia-300" />
               <span className="truncate">{activeRemis.socialLabel || 'Redes Sociales'}</span>
@@ -843,7 +839,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
               }, coords)}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[40px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+              className="min-h-[42px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
             >
               <Navigation className="w-3.5 h-3.5" />
               <span>Mapa</span>
@@ -852,14 +848,14 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
         </div>
       </section>
 
-      {/* 3. COMPACT BUSINESS SPONSORSHIP INVITATION BAR */}
-      <div className="px-4 py-3.5 rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-0.5 min-w-0">
-          <div className="inline-flex items-center gap-1.5 text-sky-700 dark:text-[#37c8ff] text-[10px] font-mono font-bold uppercase tracking-wider">
+      {/* 3. COMPACT BUSINESS SPONSORSHIP INVITATION BAR (Centered) */}
+      <div className="px-4 py-4 rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] flex flex-col items-center text-center gap-2.5">
+        <div className="space-y-0.5 min-w-0 max-w-xl">
+          <div className="inline-flex items-center justify-center gap-1.5 text-sky-700 dark:text-[#37c8ff] text-[10px] font-mono font-bold uppercase tracking-wider">
             <Megaphone className="w-3.5 h-3.5 shrink-0" />
             <span>Espacio Comercial · Punta Alta</span>
           </div>
-          <h3 className="text-sm font-bold font-heading text-slate-900 dark:text-white leading-snug">
+          <h3 className="text-sm sm:text-base font-bold font-heading text-slate-900 dark:text-white leading-snug text-balance">
             {SPONSOR_CONTACT.title}
           </h3>
         </div>
@@ -867,7 +863,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
           href={sponsorWhatsappHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="shrink-0 inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/70 text-slate-900 dark:text-white font-bold text-xs transition active:scale-95"
+          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/70 text-slate-900 dark:text-white font-bold text-xs transition active:scale-95"
         >
           <MessageSquare className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
           <span>Publicitar comercio</span>

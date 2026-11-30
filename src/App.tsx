@@ -25,6 +25,7 @@ import { PushAlertsModal } from './components/PushAlertsModal';
 import { WelcomeOnboardingModal } from './components/WelcomeOnboardingModal';
 import { WelcomeContext } from './utils/welcomeVoice';
 import { OfflineStatusBanner } from './components/OfflineStatusBanner';
+import { FeedbackSection } from './components/FeedbackSection';
 import { syncEmergencyRecordToWorker } from './utils/offlineManager';
 import { BottomNav } from './components/BottomNav';
 import {
@@ -1375,49 +1376,47 @@ export default function App() {
           Solo se muestra el acceso directo a la Credencial QR y botón para abrir con PIN. */}
       {hasData ? (
         <section className="my-5 p-4 rounded-3xl bg-gradient-to-r from-white via-sky-50/60 to-white dark:from-[#0a1f55] dark:via-[#0b1d46] dark:to-[#07122c] border border-sky-400/70 dark:border-[#37c8ff]/60 shadow-md dark:shadow-xl dark:shadow-blue-950/70">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="relative shrink-0">
-                <div
-                  className="w-20 h-20 rounded-2xl overflow-hidden border-2 border-sky-500 dark:border-[#37c8ff] bg-gradient-to-tr from-blue-600 to-[#37c8ff] text-white flex items-center justify-center shadow-md dark:shadow-blue-900/50 shrink-0"
-                  style={{ width: '80px', height: '80px', minWidth: '80px', minHeight: '80px' }}
-                >
-                  {medicalRecord?.foto ? (
-                    <img
-                      src={medicalRecord.foto}
-                      alt="Foto titular"
-                      className="w-full h-full object-cover block"
-                      loading="eager"
-                    />
-                  ) : (
-                    <span className="text-3xl">🪪</span>
-                  )}
-                </div>
-                {medicalRecord?.foto && (
-                  <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow text-[10px] font-bold">
-                    ✓
+          <div className="flex flex-col items-center text-center gap-2.5">
+            <div className="relative shrink-0">
+              <div
+                className="w-20 h-20 rounded-2xl overflow-hidden border-2 border-sky-500 dark:border-[#37c8ff] bg-gradient-to-tr from-blue-600 to-[#37c8ff] text-white flex items-center justify-center shadow-md dark:shadow-blue-900/50 shrink-0"
+                style={{ width: '80px', height: '80px', minWidth: '80px', minHeight: '80px' }}
+              >
+                {medicalRecord?.foto ? (
+                  <img
+                    src={medicalRecord.foto}
+                    alt="Foto titular"
+                    className="w-full h-full object-cover block"
+                    loading="eager"
+                  />
+                ) : (
+                  <span className="text-3xl">🪪</span>
+                )}
+              </div>
+              {medicalRecord?.foto && (
+                <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow text-[10px] font-bold">
+                  ✓
+                </span>
+              )}
+            </div>
+            <div>
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
+                  Ficha protegida con PIN
+                </span>
+                {medicalRecord?.sangre && (
+                  <span className="text-[10px] font-black bg-red-600 text-white px-2 py-0.5 rounded-full">
+                    {medicalRecord.sangre}
                   </span>
                 )}
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
-                    Ficha protegida con PIN
-                  </span>
-                  {medicalRecord?.sangre && (
-                    <span className="text-[10px] font-black bg-red-600 text-white px-2 py-0.5 rounded-full">
-                      {medicalRecord.sangre}
-                    </span>
-                  )}
-                </div>
-                <h3 className="text-lg font-bold font-heading text-slate-900 dark:text-white">
-                  MI CREDENCIAL Y QR PARA LLAVERO
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-[#9db6dd]">
-                  {medicalRecord?.nombre ? `Titular: ${medicalRecord.nombre}` : 'Datos listos para auxilio'} · Ocultos al público
-                </p>
-              </div>
+              <h3 className="text-lg sm:text-xl font-black font-heading text-slate-900 dark:text-white mt-0.5">
+                MI CREDENCIAL Y QR PARA LLAVERO
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-[#9db6dd]">
+                {medicalRecord?.nombre ? `Titular: ${medicalRecord.nombre}` : 'Datos listos para auxilio'} · Ocultos al público
+              </p>
             </div>
           </div>
 
@@ -1563,7 +1562,7 @@ export default function App() {
 
         return (
           <section className="my-5 p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-sky-50 via-white to-blue-50 dark:from-[#071739] dark:via-[#07243b] dark:to-[#0a1f55] border-2 border-sky-400/80 dark:border-cyan-400/80 shadow-md dark:shadow-2xl">
-            <div className="flex items-center gap-3.5 w-full">
+            <div className="flex flex-col items-center text-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => {
@@ -1580,8 +1579,8 @@ export default function App() {
                   referrerPolicy="no-referrer"
                 />
               </button>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white uppercase tracking-wide">
+              <div className="min-w-0 w-full max-w-lg">
+                <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white uppercase tracking-wide">
                   QR Oficial & Instalar App
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-[#9db6dd] mt-0.5 leading-snug">
@@ -1590,7 +1589,7 @@ export default function App() {
                     {activeTargetBase.replace(/^https?:\/\//, '')}
                   </span>
                 </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -1615,6 +1614,12 @@ export default function App() {
           </section>
         );
       })()}
+
+      {/* Dudas, Consultas y Sugerencias */}
+      <FeedbackSection
+        adminPhone={systemConfig.adminPhone}
+        defaultUserName={medicalRecord?.nombre || ''}
+      />
 
       {/* Footer */}
       <footer className="mt-8 mb-6 text-center text-xs text-slate-600 dark:text-[#9db6dd] space-y-1">

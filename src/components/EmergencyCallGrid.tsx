@@ -77,7 +77,11 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
     const encoded = encodeURIComponent(message);
 
     const waUrl = waNum ? `https://wa.me/${waNum}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    const link = document.createElement('a');
+    link.href = waUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.click();
   };
 
   // Check if user has personal emergency contacts saved
@@ -90,21 +94,19 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
 
   return (
     <section id="emergencias" className="my-5 rounded-2xl bg-gradient-to-b from-rose-50 via-white to-slate-50 dark:from-[#140814] dark:via-[#0b1736] dark:to-[#07122c] border-2 border-red-400/80 dark:border-red-500/70 p-4 sm:p-5 shadow-md dark:shadow-2xl dark:shadow-red-950/40 transition-colors duration-200">
-      {/* Title */}
-      <div className="flex items-center justify-between pb-3 border-b border-red-300/60 dark:border-red-500/30">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-600/30 border border-red-500 flex items-center justify-center text-xl">
+      {/* Centered Title */}
+      <div className="flex flex-col items-center text-center pb-3.5 border-b border-red-300/60 dark:border-red-500/30 gap-1.5">
+        <div className="flex items-center justify-center gap-2.5 flex-wrap">
+          <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-600/30 border border-red-500 flex items-center justify-center text-xl shrink-0">
             🚨
           </div>
-          <div>
-            <h2 className="text-2xl font-bold font-heading tracking-wide text-slate-900 dark:text-white flex items-center gap-2">
-              EMERGENCIAS PUNTA ALTA
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-[#9db6dd]">
-              Llamada directa en 1 toque · Asistencia médica, policial y rescate
-            </p>
-          </div>
+          <h2 className="text-xl sm:text-2xl font-bold font-heading tracking-wide text-slate-900 dark:text-white text-balance">
+            EMERGENCIAS PUNTA ALTA
+          </h2>
         </div>
+        <p className="text-xs text-slate-600 dark:text-[#9db6dd]">
+          Llamada directa en 1 toque · Asistencia médica, policial y rescate
+        </p>
       </div>
 
       {/* Emergency Grid — Compact 2-column mobile / 3-column desktop cards */}
@@ -154,57 +156,85 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
         ))}
       </div>
 
-      {/* Personal Emergency Contacts (If configured in medical record) */}
-      {personalContacts.length > 0 && (
-        <div className="mt-3 p-3 rounded-xl bg-sky-50/70 dark:bg-[#0a1738] border border-sky-300 dark:border-[#1e5bff]/60">
-          <h3 className="text-xs sm:text-sm font-bold font-heading uppercase tracking-wider text-sky-700 dark:text-[#37c8ff] flex items-center gap-1.5 mb-2">
-            <Phone className="w-3.5 h-3.5" />
-            Tus contactos personales de auxilio
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {personalContacts.map((c, idx) => (
-              <div
-                key={idx}
-                className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f]"
-              >
-                <div>
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-[#9db6dd]">{c.label}</span>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{c.phone}</div>
+      {/* Personal Emergency Contacts (Adaptive Automatic Layout: centered if 1, responsive grid if 2+) */}
+      {personalContacts.length > 0 && (() => {
+        const contactCount = personalContacts.length;
+        const isSingleContact = contactCount === 1;
+        const contactsContainerClass = isSingleContact
+          ? 'max-w-md mx-auto w-full'
+          : contactCount === 2
+            ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'
+            : contactCount === 3
+              ? 'grid grid-cols-1 sm:grid-cols-3 gap-2.5'
+              : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5';
+
+        return (
+          <div className="mt-3.5 p-3.5 sm:p-4 rounded-xl bg-sky-50/70 dark:bg-[#0a1738] border border-sky-300 dark:border-[#1e5bff]/60 space-y-3">
+            <div className="flex flex-col items-center text-center gap-0.5 pb-2 border-b border-sky-200/80 dark:border-[#1e5bff]/35">
+              <h3 className="text-xs sm:text-sm font-black font-heading uppercase tracking-wider text-sky-800 dark:text-[#37c8ff] inline-flex items-center justify-center gap-1.5">
+                <Phone className="w-3.5 h-3.5 shrink-0" />
+                <span>Tus contactos personales de auxilio</span>
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
+                {isSingleContact
+                  ? '1 contacto prioritario listo para llamar o enviar GPS en 1 toque'
+                  : `${contactCount} contactos prioritarios listos para llamar o enviar GPS en 1 toque`}
+              </p>
+            </div>
+
+            <div className={contactsContainerClass}>
+              {personalContacts.map((c, idx) => (
+                <div
+                  key={idx}
+                  className={`p-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f] flex flex-col items-center text-center justify-between gap-2.5 ${
+                    isSingleContact ? 'shadow-md' : 'shadow-xs'
+                  }`}
+                >
+                  <div className="min-w-0 w-full space-y-0.5">
+                    <span className="inline-block text-[10px] font-mono font-bold uppercase tracking-wider text-sky-700 dark:text-cyan-300">
+                      {c.label}
+                    </span>
+                    <div className="text-base sm:text-lg font-black font-mono tabular-nums text-slate-900 dark:text-white tracking-tight truncate">
+                      {c.phone}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 w-full">
+                    <button
+                      type="button"
+                      onClick={() => triggerDirectCall(c.phone!, `Contacto: ${c.label}`, 'contact')}
+                      className="min-h-[40px] py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 shadow-xs"
+                    >
+                      <Phone className="w-3.5 h-3.5 shrink-0" />
+                      <span>Llamar</span>
+                    </button>
+                    <a
+                      href={`https://wa.me/${formatWhatsAppNumber(c.phone!)}?text=${encodeURIComponent(
+                        buildSosMessage(medicalRecord, activeEmergencyCoords, ipFallback)
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] py-1.5 px-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-500/75 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition hover:bg-emerald-100 dark:hover:bg-emerald-900 flex items-center justify-center gap-1 active:scale-95"
+                      title="Avisar por WhatsApp con GPS"
+                    >
+                      <Send className="w-3.5 h-3.5 shrink-0" />
+                      <span>WhatsApp</span>
+                    </a>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => triggerDirectCall(c.phone!, `Contacto: ${c.label}`, 'contact')}
-                    className="py-1.5 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1"
-                  >
-                    <Phone className="w-3 h-3" />
-                    <span>Llamar</span>
-                  </button>
-                  <a
-                    href={`https://wa.me/${formatWhatsAppNumber(c.phone!)}?text=${encodeURIComponent(
-                      buildSosMessage(medicalRecord, activeEmergencyCoords, ipFallback)
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="py-1.5 px-2 rounded-md bg-emerald-50 dark:bg-emerald-950 border border-emerald-500/80 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition hover:bg-emerald-100 dark:hover:bg-emerald-900"
-                    title="Avisar por WhatsApp con GPS"
-                  >
-                    <Send className="w-3 h-3" />
-                  </a>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Share GPS Location by WhatsApp */}
-      <div className="mt-3 p-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f]">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div>
-            <h3 className="text-base font-bold font-heading text-slate-900 dark:text-white flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-sky-600 dark:text-[#37c8ff]" />
-              Compartir ubicación exacta del incidente
+      <div className="mt-3 p-3.5 rounded-xl bg-white dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f]">
+        <div className="flex flex-col items-center text-center gap-2.5">
+          <div className="max-w-xl">
+            <h3 className="text-sm sm:text-base font-black font-heading text-slate-900 dark:text-white inline-flex items-center justify-center gap-1.5">
+              <MapPin className="w-4 h-4 text-sky-600 dark:text-[#37c8ff] shrink-0" />
+              <span>Compartir ubicación exacta del incidente</span>
             </h3>
             {manualAccidentCoords ? (
               <p className="text-xs text-sky-700 dark:text-cyan-300 font-semibold mt-0.5">
@@ -223,13 +253,13 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
               </p>
             )}
           </div>
-          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+          <div className="flex items-center justify-center gap-1.5 shrink-0 flex-wrap">
             {activeEmergencyCoords && (
               <a
                 href={`https://www.google.com/maps?q=${activeEmergencyCoords.lat},${activeEmergencyCoords.lng}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="py-1 px-2.5 rounded-md bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/70 dark:hover:bg-emerald-800 border border-emerald-500/60 text-xs text-emerald-800 dark:text-emerald-200 font-semibold flex items-center gap-1 transition"
+                className="py-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/70 dark:hover:bg-emerald-800 border border-emerald-500/60 text-xs text-emerald-800 dark:text-emerald-200 font-semibold flex items-center gap-1 transition"
               >
                 <ExternalLink className="w-3 h-3" />
                 <span>Ver mi punto</span>
@@ -242,7 +272,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                   setManualAccidentCoords(null);
                   onRequestCoords();
                 }}
-                className="py-1 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-bold flex items-center gap-1 transition"
+                className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-bold flex items-center gap-1 transition"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>Volver a GPS</span>
@@ -251,7 +281,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
               <button
                 type="button"
                 onClick={onRequestCoords}
-                className="py-1 px-2.5 rounded-md bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-400/70 dark:border-[#37c8ff]/60 text-xs text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white font-medium flex items-center gap-1 transition"
+                className="py-1.5 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-400/70 dark:border-[#37c8ff]/60 text-xs text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white font-medium flex items-center gap-1 transition"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>{activeEmergencyCoords ? 'Actualizar GPS' : 'Activar GPS'}</span>
@@ -263,7 +293,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                 setShowCornerPicker((v) => !v);
                 setCornerError('');
               }}
-              className="py-1 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border border-sky-400/60 dark:border-cyan-500/50 text-xs text-sky-800 dark:text-cyan-200 font-semibold flex items-center gap-1 transition"
+              className="py-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border border-sky-400/60 dark:border-cyan-500/50 text-xs text-sky-800 dark:text-cyan-200 font-semibold flex items-center gap-1 transition"
               title="Indicar esquina exacta si el GPS está bloqueado o en vía pública"
             >
               {showCornerPicker ? <X className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}

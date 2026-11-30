@@ -167,9 +167,9 @@ export const GpsRadarHud: React.FC<GpsRadarHudProps> = ({
         </div>
       )}
 
-      {/* Barra de Ubicación Honesta y Clara */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Barra de Ubicación Honesta y Clara (Centrada) */}
+      <div className="flex flex-col items-center text-center gap-3">
+        <div className="flex flex-col items-center text-center gap-1.5 min-w-0 max-w-xl">
           <div
             className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
               hasLiveGpsInCity
@@ -186,7 +186,7 @@ export const GpsRadarHud: React.FC<GpsRadarHudProps> = ({
             )}
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center justify-center gap-2 flex-wrap">
               <span className="text-[10px] font-black uppercase tracking-wider text-sky-700 dark:text-cyan-300">
                 Punto de Origen
               </span>
@@ -216,7 +216,7 @@ export const GpsRadarHud: React.FC<GpsRadarHudProps> = ({
                 </span>
               )}
             </div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white leading-tight mt-0.5 truncate">
+            <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight mt-0.5">
               {headingTitle}
             </h3>
             <p className={`text-[11px] leading-snug mt-0.5 ${isUsingCenterFallback ? 'text-amber-800 dark:text-amber-200' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
@@ -226,7 +226,7 @@ export const GpsRadarHud: React.FC<GpsRadarHudProps> = ({
         </div>
 
         {/* Acciones Rápidas */}
-        <div className="flex items-center gap-2 flex-wrap shrink-0">
+        <div className="flex items-center justify-center gap-2 flex-wrap shrink-0">
           <button
             type="button"
             onClick={handleGpsSyncClick}

@@ -127,15 +127,15 @@ export const SosBanner: React.FC<SosBannerProps> = ({
                   ? 'Detener locución de farmacias de turno'
                   : 'Escuchar por voz las farmacias de turno de hoy'
               }
-              className={`flex-1 min-w-0 min-h-[54px] py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-between gap-2.5 transition-all duration-150 active:scale-[0.99] border shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+              className={`flex-1 min-w-0 min-h-[58px] py-2.5 px-3.5 rounded-xl font-bold text-xs sm:text-sm flex flex-col items-center justify-center text-center gap-1 transition-all duration-150 active:scale-[0.99] border shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
                 isSpeakingPharmacies
                   ? 'bg-red-700 hover:bg-red-600 border-red-300 text-white'
                   : 'bg-white hover:bg-sky-50 dark:bg-[#07142b] dark:hover:bg-[#0b1e40] border-sky-400/70 dark:border-cyan-500/50 text-slate-900 dark:text-cyan-100'
               }`}
             >
-              <div className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+              <div className="flex items-center justify-center gap-2 flex-wrap">
                 <span
-                  className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
                     isSpeakingPharmacies
                       ? 'bg-white/20 border-white/40 text-white'
                       : 'bg-sky-500/10 border-sky-500/40 dark:border-cyan-400/45 text-sky-700 dark:text-cyan-300'
@@ -147,38 +147,30 @@ export const SosBanner: React.FC<SosBannerProps> = ({
                     <Volume2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                   )}
                 </span>
-                <div className="min-w-0 flex-1">
-                  <span
-                    className={`block font-heading uppercase tracking-wider leading-tight text-sm sm:text-base ${
-                      isSpeakingPharmacies ? 'text-white' : 'text-slate-900 dark:text-white'
-                    }`}
-                  >
-                    {isSpeakingPharmacies
-                      ? 'DETENER VOZ · FARMACIAS'
-                      : 'ESCUCHAR FARMACIAS DE TURNO'}
-                  </span>
-                  {closestDutySummary && (
-                    <span
-                      className={`block text-[11px] font-mono font-medium truncate mt-0.5 ${
-                        isSpeakingPharmacies
-                          ? 'text-red-100'
-                          : 'text-sky-700 dark:text-cyan-300/90'
-                      }`}
-                    >
-                      {closestDutySummary}
-                    </span>
-                  )}
-                </div>
+                <span
+                  className={`font-heading font-black uppercase tracking-wider leading-tight text-sm sm:text-base ${
+                    isSpeakingPharmacies ? 'text-white' : 'text-slate-900 dark:text-white'
+                  }`}
+                >
+                  {isSpeakingPharmacies
+                    ? 'DETENER VOZ · FARMACIAS'
+                    : 'ESCUCHAR FARMACIAS DE TURNO'}
+                </span>
               </div>
-              <span
-                className={`px-2 py-1 rounded-md text-[10px] font-mono font-bold uppercase shrink-0 border ${
+
+              <div
+                className={`flex items-center justify-center gap-1.5 text-[11px] font-mono font-medium max-w-full ${
                   isSpeakingPharmacies
-                    ? 'bg-black/35 border-white/30 text-white'
-                    : 'bg-sky-500/15 dark:bg-cyan-400/15 border-sky-500/50 dark:border-cyan-400/50 text-sky-800 dark:text-cyan-200'
+                    ? 'text-red-100'
+                    : 'text-sky-700 dark:text-cyan-300/90'
                 }`}
               >
-                {isSpeakingPharmacies ? 'Sonando' : 'Voz'}
-              </span>
+                {closestDutySummary && <span className="truncate">{closestDutySummary}</span>}
+                {closestDutySummary && <span aria-hidden="true">·</span>}
+                <span className="font-bold uppercase tracking-wide shrink-0">
+                  {isSpeakingPharmacies ? 'Sonando ahora' : 'Audio en 1 toque'}
+                </span>
+              </div>
             </button>
 
             {onScrollToPharmacies && (
@@ -186,7 +178,7 @@ export const SosBanner: React.FC<SosBannerProps> = ({
                 type="button"
                 onClick={onScrollToPharmacies}
                 aria-label="Ir a ver todas las farmacias de turno"
-                className="min-w-[54px] px-3 py-2 rounded-xl bg-white hover:bg-sky-50 dark:bg-[#07142b] dark:hover:bg-[#0b1e40] border border-sky-400/70 dark:border-cyan-500/45 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 shadow-xs transition-colors duration-150 active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                className="min-w-[58px] px-3 py-2 rounded-xl bg-white hover:bg-sky-50 dark:bg-[#07142b] dark:hover:bg-[#0b1e40] border border-sky-400/70 dark:border-cyan-500/45 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white text-[11px] font-bold flex flex-col items-center justify-center gap-0.5 shadow-xs transition-colors duration-150 active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                 title="Ver farmacias de turno en pantalla"
               >
                 <MapPin className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
@@ -196,7 +188,7 @@ export const SosBanner: React.FC<SosBannerProps> = ({
           </div>
 
           {isSpeakingPharmacies && spokenSubtitle && (
-            <div className="px-3 py-2 rounded-xl bg-sky-50 dark:bg-[#06142e] border border-sky-400/60 dark:border-cyan-400/40 text-[11px] text-emerald-900 dark:text-emerald-200 leading-snug">
+            <div className="px-3 py-2 rounded-xl bg-sky-50 dark:bg-[#06142e] border border-sky-400/60 dark:border-cyan-400/40 text-[11px] text-emerald-900 dark:text-emerald-200 leading-snug text-center">
               <strong className="text-sky-700 dark:text-cyan-300">Locución activa:</strong> {spokenSubtitle}
             </div>
           )}

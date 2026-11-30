@@ -193,24 +193,24 @@ export const ClinicalHistorySection: React.FC<ClinicalHistorySectionProps> = ({
 
   return (
     <div className="my-3.5 rounded-3xl bg-gradient-to-br from-white dark:from-[#0c1836] via-sky-50/70 dark:via-[#08122c] to-slate-50 dark:to-[#040a1c] border-2 border-blue-400 dark:border-[#1e5bff]/80 p-4 sm:p-5 shadow-2xl space-y-3.5">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-300 dark:border-[#1e3f8f]/60 pb-3">
-        <div className="flex items-center gap-2.5">
+      {/* Centered Header */}
+      <div className="flex flex-col items-center text-center gap-2 border-b border-slate-300 dark:border-[#1e3f8f]/60 pb-3">
+        <div className="flex flex-col items-center gap-1.5">
           <span className="p-2 rounded-xl bg-blue-100 dark:bg-blue-600/20 text-sky-700 dark:text-[#37c8ff] border border-blue-500/50">
             <FileText className="w-5 h-5 text-sky-700 dark:text-[#37c8ff]" />
           </span>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-center gap-2 flex-wrap">
               <h3 className="text-sm sm:text-base font-black font-heading text-slate-900 dark:text-white uppercase tracking-wider">
                 HISTORIAL CLÍNICO Y ANTECEDENTES
               </h3>
               {isProtected && (
-                <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-blue-50 dark:bg-blue-950 text-sky-700 dark:text-[#37c8ff] border border-[#37c8ff]/40 flex items-center gap-1">
+                <span className="px-2 py-0.5 rounded-md text-[9px] font-black bg-blue-50 dark:bg-blue-950 text-sky-700 dark:text-[#37c8ff] border border-[#37c8ff]/40 inline-flex items-center gap-1">
                   <Lock className="w-2.5 h-2.5" /> PIN PROTEGIDO
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
+            <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] mt-0.5">
               Internaciones previas · Cirugías importantes · Antecedentes familiares
             </p>
           </div>
@@ -221,7 +221,7 @@ export const ClinicalHistorySection: React.FC<ClinicalHistorySectionProps> = ({
           <button
             type="button"
             onClick={handleLock}
-            className="px-2.5 py-1 rounded-xl bg-white dark:bg-[#0a1838] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-slate-300 dark:border-gray-600 text-xs font-bold text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white flex items-center gap-1.5 transition active:scale-95"
+            className="px-3 py-1 rounded-xl bg-white dark:bg-[#0a1838] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-slate-300 dark:border-gray-600 text-xs font-bold text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white flex items-center gap-1.5 transition active:scale-95"
           >
             <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
             <span>Bloquear</span>

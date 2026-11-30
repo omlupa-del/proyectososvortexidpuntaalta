@@ -602,43 +602,41 @@ export const FirstAidSection: React.FC<FirstAidSectionProps> = ({
         compact ? 'my-3' : 'my-5'
       } relative rounded-3xl bg-white dark:bg-[#060f23] border-2 border-red-400/80 dark:border-red-500/60 shadow-lg dark:shadow-2xl overflow-hidden transition-colors duration-200 scroll-mt-20`}
     >
-      {/* Header Bar */}
-      <div className="p-3.5 sm:p-4 bg-gradient-to-r from-rose-50 via-white to-sky-50 dark:from-[#1b0811] dark:via-[#0b1633] dark:to-[#07132c] border-b border-rose-200 dark:border-red-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shadow-md shrink-0">
-            <Stethoscope className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-xl font-black font-heading text-slate-900 dark:text-white tracking-wide uppercase">
-                Primeros Auxilios de Emergencia
-              </h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-red-100 dark:bg-red-500/20 text-red-800 dark:text-red-200 border border-red-300 dark:border-red-400/50">
-                Mientras llega el 107
-              </span>
+      {/* Centered High-Visibility Top Header */}
+      <div className="p-4 sm:p-5 bg-gradient-to-b from-rose-50 via-white to-sky-50/40 dark:from-[#1b0811] dark:via-[#0b1633] dark:to-[#07132c] border-b border-rose-200 dark:border-red-500/35 flex flex-col items-center text-center gap-3">
+        <div className="flex flex-col items-center gap-2 max-w-2xl">
+          <div className="flex items-center justify-center gap-2.5 flex-wrap">
+            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shadow-md shrink-0">
+              <Stethoscope className="w-5 h-5" />
             </div>
-            <p className="text-xs text-slate-600 dark:text-[#9db6dd] leading-snug mt-0.5">
-              Guía interactiva paso a paso para cualquier persona sin formación médica (RCP, Heimlich, Heridas).
-            </p>
+            <h2 className="text-xl sm:text-2xl font-black font-heading text-slate-900 dark:text-white tracking-wide uppercase text-balance leading-tight">
+              Primeros Auxilios de Emergencia
+            </h2>
           </div>
+
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-[#9db6dd] leading-snug">
+            <span className="font-bold text-red-700 dark:text-red-300">Mientras llega el 107</span>
+            <span aria-hidden="true"> · </span>
+            <span>Guía interactiva paso a paso para cualquier persona sin formación médica (RCP, Heimlich, Heridas)</span>
+          </p>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+        <div className="flex items-center justify-center gap-2 flex-wrap w-full">
           <button
             type="button"
             onClick={() => triggerDirectCall('107', '107 Emergencias Médicas', 'emergency')}
-            className="py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 shadow active:scale-95 transition"
+            className="min-h-[42px] py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
           >
-            <PhoneCall className="w-3.5 h-3.5" />
+            <PhoneCall className="w-4 h-4 shrink-0" />
             <span>107 Ambulancia</span>
           </button>
           <button
             type="button"
             onClick={() => triggerDirectCall('911', '911 Policía', 'emergency')}
-            className="py-1.5 px-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black flex items-center gap-1 shadow active:scale-95 transition"
+            className="min-h-[42px] py-2 px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
           >
-            <PhoneCall className="w-3.5 h-3.5" />
-            <span>911</span>
+            <PhoneCall className="w-4 h-4 shrink-0" />
+            <span>911 Policía</span>
           </button>
           <button
             type="button"
@@ -647,10 +645,10 @@ export const FirstAidSection: React.FC<FirstAidSectionProps> = ({
               setIsExpanded((v) => !v);
             }}
             aria-expanded={isExpanded}
-            className="py-1.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1a3d] dark:hover:bg-[#122a63] border border-slate-300 dark:border-[#24478a] text-slate-700 dark:text-cyan-200 text-xs font-bold flex items-center gap-1 transition"
+            className="min-h-[42px] py-2 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1a3d] dark:hover:bg-[#122a63] border border-slate-300 dark:border-[#24478a] text-slate-800 dark:text-cyan-200 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition active:scale-95"
           >
-            <span>{isExpanded ? 'Ocultar' : 'Abrir guía'}</span>
-            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <span>{isExpanded ? 'Ocultar guía' : 'Abrir guía'}</span>
+            {isExpanded ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
           </button>
         </div>
       </div>

@@ -584,7 +584,11 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                 </h2>
               </div>
               <div className="flex items-center justify-center gap-2 flex-wrap text-xs font-bold text-emerald-700 dark:text-emerald-300/90 tabular-nums">
-                <span>Guardia 24 hs abierta</span>
+                <span>
+                  {isToday && shiftPreference === 'active_now'
+                    ? 'Guardia 24 hs abierta ahora'
+                    : dutyInfo.shiftLabel}
+                </span>
                 {closestDutyPharmacy.distMeters != null && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -616,7 +620,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                 <button
                   type="button"
                   onClick={() => triggerDirectCall(closestDutyPharmacy.phones[0], closestDutyPharmacy.name, 'pharmacy')}
-                  className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-400 hover:to-green-400 text-gray-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg active:scale-95 transition"
+                  className="min-h-[42px] py-2 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-400 hover:to-green-400 text-gray-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg active:scale-95 transition"
                 >
                   <Phone className="w-4 h-4 fill-current" />
                   <span>Llamar {closestDutyPharmacy.phones[0]}</span>
@@ -628,7 +632,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                   href={`https://wa.me/${formatWhatsAppNumber(closestDutyPharmacy.whatsapp)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="py-2.5 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-400 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5 active:scale-95 transition shadow"
+                  className="min-h-[42px] py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-400 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5 active:scale-95 transition shadow"
                 >
                   <MessageSquare className="w-4 h-4" />
                   <span>WhatsApp</span>
@@ -644,7 +648,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                 }, effectiveCoords)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="py-2.5 px-3.5 rounded-xl bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-400 dark:border-cyan-400 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center gap-1.5 active:scale-95 transition shadow"
+                className="min-h-[42px] py-2 px-3.5 rounded-xl bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-400 dark:border-cyan-400 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center gap-1.5 active:scale-95 transition shadow"
               >
                 <Navigation className="w-4 h-4" />
                 <span>Cómo llegar</span>
@@ -653,12 +657,12 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
               <button
                 type="button"
                 onClick={handleSpeakDutyPharmacies}
-                className={`py-2.5 px-3.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow ${
+                className={`min-h-[42px] py-2 px-3.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow ${
                   isSpeaking && currentlySpeakingId === 'pharmacy_section_duty'
                     ? 'bg-red-600 hover:bg-red-500 text-white border border-red-300'
                     : 'bg-sky-50 dark:bg-[#09214f] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-400 dark:border-cyan-300 text-sky-800 dark:text-cyan-100'
                 }`}
-                aria-label={isSpeaking ? 'Detener voz de farmacias de turno' : 'Escuchar farmacias de turno por voz'}
+                aria-label={isSpeaking ? 'Detener lectura por voz de farmacias de turno' : 'Escuchar farmacias de turno por voz'}
               >
                 {isSpeaking && currentlySpeakingId === 'pharmacy_section_duty' ? (
                   <VolumeX className="w-4 h-4 shrink-0" />
@@ -668,6 +672,12 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                 <span>{isSpeaking && currentlySpeakingId === 'pharmacy_section_duty' ? 'Detener voz' : 'Escuchar turno'}</span>
               </button>
             </div>
+
+            {isSpeaking && spokenSubtitle && (
+              <p className="text-xs text-emerald-800 dark:text-emerald-200 bg-emerald-100/80 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-500/40 rounded-lg px-3 py-1.5 max-w-xl">
+                “{spokenSubtitle}”
+              </p>
+            )}
           </div>
         </div>
       ) : (
@@ -677,68 +687,43 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
         </div>
       )}
 
-      {/* 3. ENCABEZADO Y CONTROL DE TURNOS (REGLA 08:30 HS A 08:30 HS) */}
-      <div className="pt-1">
-        <div className="p-3.5 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] space-y-3">
-          
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                <h4 className="text-base font-black text-slate-900 dark:text-white tracking-wide">
-                  FARMACIAS DE TURNO · PUNTA ALTA
-                </h4>
-                <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-sky-50 dark:bg-[#0c2356] text-sky-700 dark:text-cyan-300 border border-sky-300 dark:border-cyan-500/30">
-                  🕒 Hora local: {dutyInfo.currentTimeInPuntaAlta}
-                </span>
-                {dutyInfo.isCustomOverride && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40">
-                    Ajuste personalizado activo
+      {/* 3. CONTROL DE TURNO Y OTRAS FARMACIAS DE GUARDIA (SIN REDUNDANCIAS) */}
+      <div className="pt-1 space-y-3">
+        <div className="p-3.5 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] space-y-2.5">
+          {/* Información unificada de horario + fuente + acceso admin discreto */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 flex-wrap text-slate-700 dark:text-[#9db6dd] tabular-nums">
+              <span className="font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>{dutyInfo.activeWindow}</span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-sky-700 dark:text-cyan-300">
+                Hora local {dutyInfo.currentTimeInPuntaAlta}
+              </span>
+              {dutyInfo.isCustomOverride && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-bold text-amber-700 dark:text-amber-300">
+                    Ajuste manual activo
                   </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-600 dark:text-[#9db6dd] mt-1">
-                {dutyInfo.shiftLabel} <span className="text-sky-700 dark:text-cyan-300">({dutyInfo.activeWindow})</span>
-              </p>
+                </>
+              )}
             </div>
 
-            {/* Acciones públicas + Botón de voz + Ícono críptico exclusivo de administrador */}
-            <div className="flex items-center gap-2 self-start md:self-auto flex-wrap">
-              {dutyPharmaciesWithDist.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleSpeakDutyPharmacies}
-                  className={`py-1.5 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition active:scale-95 border ${
-                    isSpeaking && currentlySpeakingId === 'pharmacy_section_duty'
-                      ? 'bg-red-600 hover:bg-red-500 border-red-300 text-white shadow'
-                      : 'bg-sky-100 dark:bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/70 text-sky-800 dark:text-cyan-200 hover:text-white'
-                  }`}
-                >
-                  {isSpeaking && currentlySpeakingId === 'pharmacy_section_duty' ? (
-                    <VolumeX className="w-3.5 h-3.5" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-300" />
-                  )}
-                  <span>
-                    {isSpeaking && currentlySpeakingId === 'pharmacy_section_duty'
-                      ? 'Detener voz'
-                      : 'Escuchar farmacias de turno'}
-                  </span>
-                </button>
-              )}
-
+            <div className="flex items-center gap-1.5 shrink-0">
               <a
                 href="https://www.elrosalenio.com.ar"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="py-1.5 px-2.5 rounded-lg bg-slate-50 dark:bg-white/5 hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white text-xs flex items-center gap-1 transition"
-                title="Consultar diario local El Rosalenio"
+                className="py-1 px-2.5 rounded-lg bg-slate-50 dark:bg-white/5 hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white text-xs flex items-center gap-1 transition"
+                title="Verificar turnos oficiales en diario local El Rosalenio"
               >
                 <span>El Rosalenio</span>
                 <ExternalLink className="w-3 h-3 text-sky-700 dark:text-cyan-400" />
               </a>
 
-              {/* Ícono críptico especial (invisible en propósito para el usuario común) */}
+              {/* Ícono críptico exclusivo de administrador */}
               <button
                 type="button"
                 onClick={() => {
@@ -765,14 +750,12 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                   fill="none"
                   xmlns="http://www.w3.org/2000/svg"
                 >
-                  {/* Hexágono alquímico exterior */}
                   <polygon
                     points="16,2 28,9 28,23 16,30 4,23 4,9"
                     stroke="currentColor"
                     strokeWidth="1.2"
                     className={isAdminDutyUnlocked ? 'text-sky-700 dark:text-cyan-300' : 'text-slate-600 dark:text-[#5b7db8]'}
                   />
-                  {/* Triángulos entrelazados (astrolabio Vortex) */}
                   <polygon
                     points="16,6 24.5,21 7.5,21"
                     stroke="currentColor"
@@ -785,7 +768,6 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                     strokeWidth="1"
                     className="text-indigo-600 dark:text-indigo-400/70"
                   />
-                  {/* Órbita e iris central */}
                   <circle
                     cx="16"
                     cy="16"
@@ -959,8 +941,8 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                   }}
                   className="py-1.5 px-3 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-500 hover:to-blue-600 border border-cyan-400 text-white text-xs font-black flex items-center gap-1.5 active:scale-95 transition shadow-md"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-sky-800 dark:text-cyan-200" />
-                  <span>📥 Cargar Turnos Colegio</span>
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-200" />
+                  <span>Cargar Turnos Colegio</span>
                 </button>
 
                 <button
@@ -969,31 +951,29 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                   className="py-1.5 px-3 rounded-lg bg-sky-50 dark:bg-[#0c2356] hover:bg-sky-100 dark:hover:bg-[#143b91] border border-sky-300 dark:border-cyan-400/80 text-sky-800 dark:text-cyan-200 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition shadow"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
-                  <span>¿Cambió la guardia? Corregir</span>
+                  <span>Corregir guardia</span>
                 </button>
               </div>
             </div>
           )}
 
-          {/* Selector de Guardia Activa vs Próximo Turno & Fechas */}
+          {/* Selector unificado: Turno activo / Próximo turno y Fecha */}
           <div className="pt-2 border-t border-slate-200 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            
-            {/* Toggles de Turno Activo / Próximo Turno */}
-            <div className="inline-flex rounded-lg bg-slate-50 dark:bg-[#040a1b] p-0.5 border border-slate-300 dark:border-[#1e4594]">
+            <div className="grid grid-cols-2 sm:inline-flex rounded-lg bg-slate-100 dark:bg-[#040a1b] p-1 border border-slate-200 dark:border-[#1e4594] gap-1">
               <button
                 type="button"
                 onClick={() => {
                   playChirp('click');
                   setShiftPreference('active_now');
                 }}
-                className={`py-1 px-3 rounded-md text-xs font-bold flex items-center gap-1.5 transition ${
+                className={`min-h-[36px] py-1.5 px-3 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                   shiftPreference === 'active_now'
                     ? 'bg-emerald-600 text-white shadow'
                     : 'text-slate-600 dark:text-gray-400 hover:text-slate-950 dark:hover:text-white'
                 }`}
               >
-                <Moon className="w-3 h-3" />
-                <span>Guardia Activa Ahora</span>
+                <Moon className="w-3.5 h-3.5 shrink-0" />
+                <span>Guardia ahora</span>
               </button>
 
               <button
@@ -1002,23 +982,22 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                   playChirp('click');
                   setShiftPreference('next_shift');
                 }}
-                className={`py-1 px-3 rounded-md text-xs font-bold flex items-center gap-1.5 transition ${
+                className={`min-h-[36px] py-1.5 px-3 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                   shiftPreference === 'next_shift'
                     ? 'bg-[#1e5bff] text-white shadow'
                     : 'text-slate-600 dark:text-gray-400 hover:text-slate-950 dark:hover:text-white'
                 }`}
               >
-                <Sun className="w-3 h-3" />
-                <span>Próximo Turno (desde 08:30 hs)</span>
+                <Sun className="w-3.5 h-3.5 shrink-0" />
+                <span>Próximo turno</span>
               </button>
             </div>
 
-            {/* Navegación por día */}
-            <div className="flex items-center gap-1 self-start sm:self-auto">
+            <div className="flex items-center justify-center sm:justify-end gap-1 rounded-lg bg-slate-100 dark:bg-[#040a1b] p-1 border border-slate-200 dark:border-[#1e4594]">
               <button
                 type="button"
                 onClick={() => handleDayOffset(-1)}
-                className="px-2.5 py-1 text-xs rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-600 dark:text-[#9db6dd] transition"
+                className="min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md hover:bg-white dark:hover:bg-white/10 text-slate-600 dark:text-[#9db6dd] transition"
               >
                 Ayer
               </button>
@@ -1028,8 +1007,8 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                   playChirp('click');
                   setSelectedDate(new Date());
                 }}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
-                  isToday ? 'bg-[#1e5bff] text-white shadow' : 'text-slate-600 dark:text-[#9db6dd] hover:bg-slate-200/70 dark:hover:bg-white/10'
+                className={`min-h-[34px] px-3.5 py-1 text-xs font-bold rounded-md transition ${
+                  isToday ? 'bg-[#1e5bff] text-white shadow' : 'text-slate-600 dark:text-[#9db6dd] hover:bg-white dark:hover:bg-white/10'
                 }`}
               >
                 Hoy
@@ -1037,7 +1016,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
               <button
                 type="button"
                 onClick={() => handleDayOffset(1)}
-                className="px-2.5 py-1 text-xs rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-600 dark:text-[#9db6dd] transition"
+                className="min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md hover:bg-white dark:hover:bg-white/10 text-slate-600 dark:text-[#9db6dd] transition"
               >
                 Mañana
               </button>
@@ -1047,7 +1026,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
 
         {/* MODAL / PANEL DE EDICIÓN RÁPIDA DE GUARDIA */}
         {isEditingDuty && (
-          <div className="mt-3 p-4 rounded-xl bg-slate-50 dark:bg-[#030919] border-2 border-sky-400 dark:border-cyan-400 shadow-2xl space-y-3 animate-fade-in">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#030919] border-2 border-sky-400 dark:border-cyan-400 shadow-2xl space-y-3 animate-fade-in">
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-white/10 pb-2">
               <div>
                 <h5 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-1.5">
@@ -1067,7 +1046,6 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
               </button>
             </div>
 
-            {/* Buscador de farmacias en el editor */}
             <input
               type="text"
               placeholder="Filtrar por nombre o calle (ej: Garcia, Maciel, Argentina, Espora)..."
@@ -1076,7 +1054,6 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
               className="w-full py-1.5 px-3 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 text-xs focus:outline-none"
             />
 
-            {/* Lista seleccionable de las 20 farmacias */}
             <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1 divide-y divide-slate-200 dark:divide-white/5">
               {PUNTA_ALTA_PHARMACIES.filter(
                 (p) =>
@@ -1118,7 +1095,6 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
               </div>
             )}
 
-            {/* Botones de acción del editor */}
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-white/10 flex-wrap">
               <button
                 type="button"
@@ -1150,183 +1126,163 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
           </div>
         )}
 
-        {/* LISTA DE OTRAS FARMACIAS DE GUARDIA HOY (sin duplicar la más cercana ya destacada arriba) */}
-        {dutyPharmaciesWithDist.length > 1 && (
-          <div className="mt-3 space-y-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-cyan-300/90 px-1">
-              Otras farmacias también de turno hoy ({dutyPharmaciesWithDist.length - 1}):
-            </p>
-            {dutyPharmaciesWithDist.slice(1).map((pharmacy) => {
-              const dirUrl = getDirectionsUrl(
-                {
-                  name: pharmacy.name,
-                  address: pharmacy.address,
-                  lat: pharmacy.lat,
-                  lng: pharmacy.lng
-                },
-                effectiveCoords
-              );
-              const mapUrl = getMapSearchUrl(pharmacy.address, pharmacy.name);
-              const waNumber = pharmacy.whatsapp ? formatWhatsAppNumber(pharmacy.whatsapp) : '';
+        {/* OTRAS FARMACIAS DE GUARDIA (ADAPTATIVO AUTOMÁTICO: CENTRADO SI ES 1, GRILLA SI SON MÁS) */}
+        {dutyPharmaciesWithDist.length > 1 && (() => {
+          const otherDutyPharmacies = dutyPharmaciesWithDist.slice(1);
+          const otherCount = otherDutyPharmacies.length;
+          const isSingleOther = otherCount === 1;
+          const containerLayoutClass = isSingleOther
+            ? 'max-w-xl mx-auto w-full'
+            : otherCount % 3 === 0
+              ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5'
+              : 'grid grid-cols-1 md:grid-cols-2 gap-2.5';
 
-              return (
-                <div
-                  key={pharmacy.id}
-                  className="p-3.5 sm:p-4 rounded-xl transition bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] hover:border-sky-500 dark:hover:border-cyan-400/50"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h4 className="text-lg font-black text-slate-900 dark:text-white">
-                          {pharmacy.name}
-                        </h4>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 dark:bg-cyan-950 text-sky-700 dark:text-cyan-300 border border-sky-300 dark:border-cyan-500/40 uppercase">
-                          De guardia 24 hs
-                        </span>
-                        <span className="text-xs text-emerald-700 dark:text-emerald-300 font-bold font-mono">
-                          {formatPharmacyDistanceBadge(pharmacy.distMeters)}
-                        </span>
+          return (
+            <div className="space-y-2.5">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-sky-800 dark:text-cyan-300 text-center">
+                {isSingleOther
+                  ? 'Otra farmacia también de guardia'
+                  : `Otras ${otherCount} farmacias también de guardia`}
+              </h4>
+              <div className={containerLayoutClass}>
+                {otherDutyPharmacies.map((pharmacy) => {
+                  const dirUrl = getDirectionsUrl(
+                    {
+                      name: pharmacy.name,
+                      address: pharmacy.address,
+                      lat: pharmacy.lat,
+                      lng: pharmacy.lng
+                    },
+                    effectiveCoords
+                  );
+                  const mapUrl = getMapSearchUrl(pharmacy.address, pharmacy.name);
+                  const waNumber = pharmacy.whatsapp ? formatWhatsAppNumber(pharmacy.whatsapp) : '';
+
+                  return (
+                    <div
+                      key={pharmacy.id}
+                      className={`p-3.5 sm:p-4 rounded-xl transition bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] hover:border-sky-500 dark:hover:border-cyan-400/50 flex flex-col justify-between gap-2.5 ${
+                        isSingleOther ? 'items-center text-center shadow-md' : ''
+                      }`}
+                    >
+                      <div className={`space-y-1 ${isSingleOther ? 'flex flex-col items-center text-center' : ''}`}>
+                        <div className={`flex items-baseline gap-2 flex-wrap ${isSingleOther ? 'justify-center' : 'justify-between'}`}>
+                          <h5 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-snug">
+                            {pharmacy.name}
+                          </h5>
+                          <span className="text-xs text-emerald-700 dark:text-emerald-300 font-bold font-mono tabular-nums shrink-0">
+                            {formatPharmacyDistanceBadge(pharmacy.distMeters)}
+                          </span>
+                        </div>
+
+                        <div className={`flex items-center gap-1.5 flex-wrap text-xs text-sky-800 dark:text-[#b8d6ff] ${isSingleOther ? 'justify-center' : ''}`}>
+                          <a
+                            href={mapUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="hover:text-sky-900 dark:hover:text-cyan-300 underline decoration-dotted inline-flex items-center gap-1"
+                          >
+                            <MapPin className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-400 shrink-0" />
+                            <span>{pharmacy.address}</span>
+                          </a>
+                          {pharmacy.notes && (
+                            <span className="text-slate-600 dark:text-gray-400">· {pharmacy.notes}</span>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2 mt-1 text-xs text-sky-800 dark:text-[#b8d6ff]">
-                        <a
-                          href={mapUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="hover:text-sky-800 dark:hover:text-cyan-300 underline decoration-dotted inline-flex items-center gap-1"
-                        >
-                          <MapPin className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-400" />
-                          <span>{pharmacy.address}</span>
-                        </a>
-                        {pharmacy.notes && (
-                          <span className="text-slate-600 dark:text-gray-400 hidden sm:inline">· {pharmacy.notes}</span>
+                      {/* Botones de acción directos */}
+                      <div className={`flex items-center gap-1.5 flex-wrap ${isSingleOther ? 'justify-center' : ''}`}>
+                        {pharmacy.phones.map((phone, pIdx) => (
+                          <button
+                            key={pIdx}
+                            type="button"
+                            onClick={() => triggerDirectCall(phone, pharmacy.name, 'pharmacy')}
+                            className="min-h-[36px] py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition"
+                          >
+                            <Phone className="w-3 h-3 shrink-0" />
+                            <span className="tabular-nums">{phone}</span>
+                          </button>
+                        ))}
+
+                        {waNumber && (
+                          <a
+                            href={`https://wa.me/${waNumber}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[36px] py-1.5 px-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-500/50 text-emerald-700 dark:text-emerald-300 hover:text-slate-950 dark:hover:text-white text-xs font-semibold flex items-center gap-1"
+                          >
+                            <MessageSquare className="w-3 h-3 shrink-0" />
+                            <span>WhatsApp</span>
+                          </a>
                         )}
-                      </div>
-                    </div>
 
-                    {/* Botones de acción directos */}
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {pharmacy.phones.map((phone, pIdx) => (
-                        <button
-                          key={pIdx}
-                          type="button"
-                          onClick={() => triggerDirectCall(phone, pharmacy.name, 'pharmacy')}
-                          className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow active:scale-95 transition"
-                        >
-                          <Phone className="w-3 h-3" />
-                          <span>{phone}</span>
-                        </button>
-                      ))}
-
-                      {waNumber && (
                         <a
-                          href={`https://wa.me/${waNumber}`}
+                          href={dirUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="py-1.5 px-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-500/50 text-emerald-700 dark:text-emerald-300 hover:text-slate-950 dark:hover:text-white text-xs font-semibold flex items-center gap-1"
+                          className="min-h-[36px] py-1.5 px-3 rounded-lg bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-300 dark:border-cyan-400/80 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white text-xs font-bold flex items-center gap-1 transition"
                         >
-                          <MessageSquare className="w-3 h-3" />
-                          <span>WhatsApp</span>
+                          <Navigation className="w-3.5 h-3.5 shrink-0" />
+                          <span>Cómo llegar</span>
                         </a>
-                      )}
-
-                      <a
-                        href={dirUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="py-1.5 px-3 rounded-lg bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-300 dark:border-cyan-400/80 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white text-xs font-bold flex items-center gap-1 transition"
-                      >
-                        <Navigation className="w-3.5 h-3.5" />
-                        <span>Cómo llegar</span>
-                      </a>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
-      {/* 4. ASISTENTE DE VOZ ACCESIBLE */}
-      <div className="py-2.5 px-3.5 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 text-slate-700 dark:text-gray-300">
-          <Volume2 className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
-          <span>Voz accesible:</span>
-          {isSpeaking && spokenSubtitle && (
-            <span className="text-emerald-700 dark:text-emerald-300 font-semibold truncate max-w-xs sm:max-w-md">
-              "{spokenSubtitle}"
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={handleSpeakDutyPharmacies}
-          className={`py-1.5 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 self-start sm:self-auto ${
-            isSpeaking && currentlySpeakingId === 'pharmacy_section_duty'
-              ? 'bg-red-600 hover:bg-red-500 text-white'
-              : 'bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-400 dark:border-cyan-400 text-sky-800 dark:text-cyan-200'
-          }`}
-        >
-          {isSpeaking && currentlySpeakingId === 'pharmacy_section_duty' ? (
-            <VolumeX className="w-3.5 h-3.5" />
-          ) : (
-            <Volume2 className="w-3.5 h-3.5" />
-          )}
-          <span>
-            {isSpeaking && currentlySpeakingId === 'pharmacy_section_duty'
-              ? 'Detener voz'
-              : 'Escuchar todas las farmacias de turno'}
-          </span>
-        </button>
-      </div>
-
-      {/* 5. ACORDEÓN: GUÍA COMPLETA DE TODAS LAS 20 FARMACIAS (HORARIO COMERCIAL) */}
+      {/* 4. DIRECTORIO COMPLETO DE LAS 20 FARMACIAS (HORARIO COMERCIAL DIURNO) */}
       <div className="pt-2 border-t border-slate-300 dark:border-[#1e4594]/40">
         <button
           type="button"
           onClick={() => setShowAllList(!showAllList)}
-          className="w-full flex items-center justify-between py-2 px-3 rounded-xl bg-white dark:bg-[#071330] hover:bg-sky-100 dark:hover:bg-[#0c1f4a] border border-slate-200 dark:border-white/10 text-xs transition"
+          aria-expanded={showAllList}
+          className="w-full min-h-[44px] flex items-center justify-between gap-2 py-2.5 px-3.5 rounded-xl bg-white dark:bg-[#071330] hover:bg-sky-50 dark:hover:bg-[#0c1f4a] border border-slate-200 dark:border-white/10 text-xs transition"
         >
-          <span className="font-bold text-slate-700 dark:text-gray-300 flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-400" />
-            <span>Guía de las 20 farmacias de Punta Alta por cercanía (horario comercial diurno)</span>
+          <span className="font-bold text-slate-700 dark:text-gray-300 flex items-center gap-2 text-left">
+            <Search className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
+            <span>Directorio completo de farmacias (20 locales · horario comercial)</span>
           </span>
-          <span className="text-sky-700 dark:text-[#37c8ff] font-semibold">
-            {showAllList ? 'Ocultar' : 'Ver lista completa'}
+          <span className="text-sky-700 dark:text-[#37c8ff] font-bold shrink-0">
+            {showAllList ? 'Ocultar' : 'Ver guía'}
           </span>
         </button>
 
         {showAllList && (
-          <div className="mt-2.5 p-3 rounded-xl bg-slate-50 dark:bg-[#030919] border border-slate-300 dark:border-[#1e4594] space-y-2 text-xs animate-fade-in">
+          <div className="mt-2.5 p-3 rounded-xl bg-slate-50 dark:bg-[#030919] border border-slate-300 dark:border-[#1e4594] space-y-2.5 text-xs animate-fade-in">
             <p className="text-[11px] text-slate-600 dark:text-gray-400">
-              * Nota: Durante la noche y madrugadas sólo atienden las de turno arriba indicadas. En horario de comercio habitual (08:30 a 12:30 y 16:30 a 20:30 hs) atienden todas.
+              Durante la noche y madrugadas sólo atienden las de turno arriba indicadas. En horario comercial habitual (08:30–12:30 y 16:30–20:30 hs) atienden todas.
             </p>
             <input
               type="text"
               placeholder="Buscar por nombre o calle (ej: Garcia, Argentina, Brown, Mitre)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full py-1.5 px-3 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 text-xs focus:outline-none"
+              className="w-full min-h-[38px] py-1.5 px-3 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 text-xs focus:outline-none"
             />
-            <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1 divide-y divide-slate-200 dark:divide-white/5">
+            <div className="max-h-64 overflow-y-auto space-y-2 pr-1 divide-y divide-slate-200 dark:divide-white/5">
               {filteredAllPharmacies.map((p) => (
-                <div key={p.id} className="pt-1.5 first:pt-0 flex items-center justify-between gap-2">
-                  <div>
+                <div key={p.id} className="pt-2 first:pt-0 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
                     <span className="font-bold text-slate-900 dark:text-white mr-2">{p.name}</span>
                     <span className="text-slate-600 dark:text-gray-400">{p.address}</span>
                     {p.distMeters != null && (
-                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold ml-2">
+                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold font-mono tabular-nums ml-2">
                         · {formatPharmacyDistanceBadge(p.distMeters)}
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {p.phones[0] && (
                       <button
                         type="button"
                         onClick={() => triggerDirectCall(p.phones[0], p.name, 'pharmacy')}
-                        className="py-1 px-2 rounded bg-emerald-100 dark:bg-emerald-600/80 hover:bg-emerald-500 text-white font-semibold text-[11px]"
+                        className="min-h-[34px] py-1 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] transition"
                       >
                         Llamar
                       </button>
@@ -1335,7 +1291,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                       href={getDirectionsUrl({ name: p.name, address: p.address, lat: p.lat, lng: p.lng }, effectiveCoords)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="py-1 px-2 rounded bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] text-sky-800 dark:text-cyan-200 text-[11px]"
+                      className="min-h-[34px] py-1 px-2.5 rounded-lg bg-sky-100 dark:bg-[#0a235c] hover:bg-sky-200 dark:hover:bg-[#12368a] text-sky-900 dark:text-cyan-200 font-semibold text-[11px] inline-flex items-center transition"
                     >
                       Ir
                     </a>
