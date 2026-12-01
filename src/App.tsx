@@ -1350,6 +1350,15 @@ export default function App() {
         ipFallback={ipFallbackCoords}
         onRequestCoords={requestGeolocation}
         gpsStatus={gpsStatus}
+        onOpenMedicalForm={() => {
+          if (!hasData) {
+            setTimeout(() => {
+              document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
+            }, 100);
+          } else {
+            setIsSosModalOpen(true);
+          }
+        }}
       />
 
       {/* Interactive First Aid & Bystander Emergency Guides (CPR 110 BPM, Heimlich, Wounds, Seizures) */}

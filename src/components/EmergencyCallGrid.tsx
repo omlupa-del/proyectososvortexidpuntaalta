@@ -1,5 +1,17 @@
 import React, { useState } from 'react';
-import { Phone, MapPin, Share2, Send, ExternalLink, RefreshCw, Edit3, X } from 'lucide-react';
+import {
+  Phone,
+  MapPin,
+  Share2,
+  Send,
+  ExternalLink,
+  RefreshCw,
+  Edit3,
+  X,
+  Copy,
+  Check,
+  UserPlus
+} from 'lucide-react';
 import { EMERGENCY_SERVICES, EmergencyContact } from '../data/puntaAltaData';
 import { triggerDirectCall, formatWhatsAppNumber, playChirp } from '../utils/callHandler';
 import {
@@ -19,6 +31,7 @@ interface EmergencyCallGridProps {
   ipFallback?: Coordinates | null;
   onRequestCoords: () => void;
   gpsStatus: string;
+  onOpenMedicalForm?: () => void;
 }
 
 export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
@@ -26,16 +39,21 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
   coords,
   ipFallback,
   onRequestCoords,
-  gpsStatus
+  gpsStatus,
+  onOpenMedicalForm
 }) => {
   const [manualAccidentCoords, setManualAccidentCoords] = useState<Coordinates | null>(null);
   const [showCornerPicker, setShowCornerPicker] = useState<boolean>(false);
   const [cornerInput, setCornerInput] = useState<string>('');
   const [isResolvingCorner, setIsResolvingCorner] = useState<boolean>(false);
   const [cornerError, setCornerError] = useState<string>('');
+  const [copiedAlert, setCopiedAlert] = useState<boolean>(false);
 
-  const activeEmergencyCoords = manualAccidentCoords || (isVerifiedEmergencyCoords(coords) ? coords : null);
-  const freshness = activeEmergencyCoords ? getCoordsFreshnessInfo(activeEmergencyCoords) : null;
+  const activeEmergencyCoords =
+    manualAccidentCoords || (isVerifiedEmergencyCoords(coords) ? coords : null);
+  const freshness = activeEmergencyCoords
+    ? getCoordsFreshnessInfo(activeEmergencyCoords)
+    : null;
 
   const handleApplyCorner = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,7 +69,9 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
         setShowCornerPicker(false);
         setCornerInput('');
       } else {
-        setCornerError('No encontramos esa calle o esquina en Punta Alta. Probá ej: "Brown 850" o "Paso y Mitre".');
+        setCornerError(
+          'No encontramos esa calle o esquina en Punta Alta. Probá ej: "Brown 850" o "Paso y Mitre".'
+        );
       }
     } finally {
       setIsResolvingCorner(false);
@@ -62,21 +82,13 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
     triggerDirectCall(service.directDial, service.title, 'emergency');
   };
 
-  const handleShareLocationWhatsApp = (targetType: 'Familiar' | 'Amigo' | 'Médico' | 'Cualquiera') => {
-    const rawNumber =
-      targetType === 'Familiar'
-        ? medicalRecord?.cfam
-        : targetType === 'Amigo'
-        ? medicalRecord?.cami
-        : targetType === 'Médico'
-        ? medicalRecord?.cmed
-        : '';
-
-    const waNum = rawNumber ? formatWhatsAppNumber(rawNumber) : '';
+  const openWhatsAppMessage = (rawPhone?: string) => {
+    const waNum = rawPhone ? formatWhatsAppNumber(rawPhone) : '';
     const message = buildSosMessage(medicalRecord, activeEmergencyCoords, ipFallback);
     const encoded = encodeURIComponent(message);
-
-    const waUrl = waNum ? `https://wa.me/${waNum}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+    const waUrl = waNum
+      ? `https://wa.me/${waNum}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
     const link = document.createElement('a');
     link.href = waUrl;
     link.target = '_blank';
@@ -84,16 +96,59 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
     link.click();
   };
 
-  // Check if user has personal emergency contacts saved
+  const handleCopyAlert = async () => {
+    const message = buildSosMessage(medicalRecord, activeEmergencyCoords, ipFallback);
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(message);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = message;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      playChirp('success');
+      setCopiedAlert(true);
+      window.setTimeout(() => setCopiedAlert(false), 2500);
+    } catch {
+      openWhatsAppMessage();
+    }
+  };
+
+  // Contactos personales reales cargados en la Ficha Médica (sin botones fantasma)
   const personalContacts = [
-    { label: 'Familiar', phone: medicalRecord?.cfam },
-    { label: 'Amigo', phone: medicalRecord?.cami },
-    { label: 'Médico', phone: medicalRecord?.cmed },
-    { label: 'Contacto SOS', phone: medicalRecord?.tel }
+    { label: 'Familiar', phone: medicalRecord?.cfam?.trim() || '' },
+    { label: 'Amigo', phone: medicalRecord?.cami?.trim() || '' },
+    { label: 'Médico', phone: medicalRecord?.cmed?.trim() || '' },
+    { label: 'Contacto SOS', phone: medicalRecord?.tel?.trim() || '' }
   ].filter((c) => Boolean(c.phone));
 
+  const contactCount = personalContacts.length;
+  const isSingleContact = contactCount === 1;
+  const contactsContainerClass = isSingleContact
+    ? 'max-w-md mx-auto w-full'
+    : contactCount === 2
+      ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'
+      : contactCount === 3
+        ? 'grid grid-cols-1 sm:grid-cols-3 gap-2.5'
+        : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5';
+
+  const activePointSummary = manualAccidentCoords
+    ? `Esquina fijada: ${manualAccidentCoords.label}`
+    : activeEmergencyCoords
+      ? `GPS listo (${describePuntaAltaLocation(activeEmergencyCoords)})`
+      : null;
+
   return (
-    <section id="emergencias" className="my-5 rounded-2xl bg-gradient-to-b from-rose-50 via-white to-slate-50 dark:from-[#140814] dark:via-[#0b1736] dark:to-[#07122c] border-2 border-red-400/80 dark:border-red-500/70 p-4 sm:p-5 shadow-md dark:shadow-2xl dark:shadow-red-950/40 transition-colors duration-200">
+    <section
+      id="emergencias"
+      className="my-5 rounded-2xl bg-gradient-to-b from-rose-50 via-white to-slate-50 dark:from-[#140814] dark:via-[#0b1736] dark:to-[#07122c] border-2 border-red-400/80 dark:border-red-500/70 p-4 sm:p-5 shadow-md dark:shadow-2xl dark:shadow-red-950/40 transition-colors duration-200"
+    >
       {/* Centered Title */}
       <div className="flex flex-col items-center text-center pb-3.5 border-b border-red-300/60 dark:border-red-500/30 gap-1.5">
         <div className="flex items-center justify-center gap-2.5 flex-wrap">
@@ -118,12 +173,16 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
           >
             <div className="flex items-start justify-between gap-1.5">
               <div className="flex items-start gap-1.5 min-w-0">
-                <span className="text-lg sm:text-xl shrink-0 leading-none mt-0.5">{srv.icon}</span>
+                <span className="text-lg sm:text-xl shrink-0 leading-none mt-0.5">
+                  {srv.icon}
+                </span>
                 <div className="min-w-0">
                   <h3 className="text-xs sm:text-sm font-bold font-heading text-slate-900 dark:text-white leading-tight line-clamp-2">
                     {srv.title}
                   </h3>
-                  <p className="text-[10px] sm:text-[11px] text-slate-600 dark:text-[#9db6dd] truncate mt-0.5">{srv.subtitle}</p>
+                  <p className="text-[10px] sm:text-[11px] text-slate-600 dark:text-[#9db6dd] truncate mt-0.5">
+                    {srv.subtitle}
+                  </p>
                 </div>
               </div>
               <span className="text-xs sm:text-base font-extrabold font-heading text-red-600 dark:text-red-400 tabular-nums shrink-0 leading-tight">
@@ -156,113 +215,51 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
         ))}
       </div>
 
-      {/* Personal Emergency Contacts (Adaptive Automatic Layout: centered if 1, responsive grid if 2+) */}
-      {personalContacts.length > 0 && (() => {
-        const contactCount = personalContacts.length;
-        const isSingleContact = contactCount === 1;
-        const contactsContainerClass = isSingleContact
-          ? 'max-w-md mx-auto w-full'
-          : contactCount === 2
-            ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'
-            : contactCount === 3
-              ? 'grid grid-cols-1 sm:grid-cols-3 gap-2.5'
-              : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5';
-
-        return (
-          <div className="mt-3.5 p-3.5 sm:p-4 rounded-xl bg-sky-50/70 dark:bg-[#0a1738] border border-sky-300 dark:border-[#1e5bff]/60 space-y-3">
-            <div className="flex flex-col items-center text-center gap-0.5 pb-2 border-b border-sky-200/80 dark:border-[#1e5bff]/35">
-              <h3 className="text-xs sm:text-sm font-black font-heading uppercase tracking-wider text-sky-800 dark:text-[#37c8ff] inline-flex items-center justify-center gap-1.5">
-                <Phone className="w-3.5 h-3.5 shrink-0" />
-                <span>Tus contactos personales de auxilio</span>
-              </h3>
-              <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
-                {isSingleContact
-                  ? '1 contacto prioritario listo para llamar o enviar GPS en 1 toque'
-                  : `${contactCount} contactos prioritarios listos para llamar o enviar GPS en 1 toque`}
-              </p>
-            </div>
-
-            <div className={contactsContainerClass}>
-              {personalContacts.map((c, idx) => (
-                <div
-                  key={idx}
-                  className={`p-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f] flex flex-col items-center text-center justify-between gap-2.5 ${
-                    isSingleContact ? 'shadow-md' : 'shadow-xs'
-                  }`}
-                >
-                  <div className="min-w-0 w-full space-y-0.5">
-                    <span className="inline-block text-[10px] font-mono font-bold uppercase tracking-wider text-sky-700 dark:text-cyan-300">
-                      {c.label}
-                    </span>
-                    <div className="text-base sm:text-lg font-black font-mono tabular-nums text-slate-900 dark:text-white tracking-tight truncate">
-                      {c.phone}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5 w-full">
-                    <button
-                      type="button"
-                      onClick={() => triggerDirectCall(c.phone!, `Contacto: ${c.label}`, 'contact')}
-                      className="min-h-[40px] py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 shadow-xs"
-                    >
-                      <Phone className="w-3.5 h-3.5 shrink-0" />
-                      <span>Llamar</span>
-                    </button>
-                    <a
-                      href={`https://wa.me/${formatWhatsAppNumber(c.phone!)}?text=${encodeURIComponent(
-                        buildSosMessage(medicalRecord, activeEmergencyCoords, ipFallback)
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[40px] py-1.5 px-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-500/75 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition hover:bg-emerald-100 dark:hover:bg-emerald-900 flex items-center justify-center gap-1 active:scale-95"
-                      title="Avisar por WhatsApp con GPS"
-                    >
-                      <Send className="w-3.5 h-3.5 shrink-0" />
-                      <span>WhatsApp</span>
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Share GPS Location by WhatsApp */}
-      <div className="mt-3 p-3.5 rounded-xl bg-white dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f]">
-        <div className="flex flex-col items-center text-center gap-2.5">
+      {/* 1. UBICACIÓN DEL INCIDENTE (Fuente única de verdad antes de enviar WhatsApp) */}
+      <div className="mt-3.5 p-3.5 sm:p-4 rounded-xl bg-white dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f] space-y-3">
+        <div className="flex flex-col items-center text-center gap-2">
           <div className="max-w-xl">
             <h3 className="text-sm sm:text-base font-black font-heading text-slate-900 dark:text-white inline-flex items-center justify-center gap-1.5">
               <MapPin className="w-4 h-4 text-sky-600 dark:text-[#37c8ff] shrink-0" />
-              <span>Compartir ubicación exacta del incidente</span>
+              <span>Ubicación exacta del incidente</span>
             </h3>
             {manualAccidentCoords ? (
-              <p className="text-xs text-sky-700 dark:text-cyan-300 font-semibold mt-0.5">
-                📍 Esquina confirmada: {manualAccidentCoords.label} ({manualAccidentCoords.lat.toFixed(5)}, {manualAccidentCoords.lng.toFixed(5)})
+              <p className="text-xs text-sky-700 dark:text-cyan-300 font-semibold mt-0.5 tabular-nums">
+                Esquina confirmada: {manualAccidentCoords.label} ({manualAccidentCoords.lat.toFixed(5)},{' '}
+                {manualAccidentCoords.lng.toFixed(5)})
               </p>
             ) : activeEmergencyCoords ? (
-              <p className={`text-xs font-semibold mt-0.5 ${freshness?.isStale ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
-                {freshness?.isStale ? '🕒 GPS anterior' : '✅ GPS real listo'}: {activeEmergencyCoords.lat.toFixed(5)}, {activeEmergencyCoords.lng.toFixed(5)}
+              <p
+                className={`text-xs font-semibold mt-0.5 tabular-nums ${
+                  freshness?.isStale
+                    ? 'text-amber-700 dark:text-amber-300'
+                    : 'text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {freshness?.isStale ? 'GPS anterior' : 'GPS real listo'}:{' '}
+                {activeEmergencyCoords.lat.toFixed(5)}, {activeEmergencyCoords.lng.toFixed(5)}
                 {freshness?.accuracyMeters ? ` (±${freshness.accuracyMeters}m)` : ''}
                 {freshness?.ageLabel ? ` · ${freshness.ageLabel}` : ''}
                 {` · ${describePuntaAltaLocation(activeEmergencyCoords)}`}
               </p>
             ) : (
               <p className="text-xs text-amber-700 dark:text-amber-300 font-semibold mt-0.5">
-                ⚠️ {gpsStatus || 'GPS sin señal todavía. Tocá "Activar GPS" o marcá la esquina exacta.'}
+                {gpsStatus ||
+                  'GPS sin señal todavía. Activá GPS o marcá la esquina exacta antes de avisar.'}
               </p>
             )}
           </div>
+
           <div className="flex items-center justify-center gap-1.5 shrink-0 flex-wrap">
             {activeEmergencyCoords && (
               <a
                 href={`https://www.google.com/maps?q=${activeEmergencyCoords.lat},${activeEmergencyCoords.lng}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="py-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/70 dark:hover:bg-emerald-800 border border-emerald-500/60 text-xs text-emerald-800 dark:text-emerald-200 font-semibold flex items-center gap-1 transition"
+                className="min-h-[40px] py-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/70 dark:hover:bg-emerald-800 border border-emerald-500/60 text-xs text-emerald-800 dark:text-emerald-200 font-semibold flex items-center gap-1 transition whitespace-nowrap"
               >
-                <ExternalLink className="w-3 h-3" />
-                <span>Ver mi punto</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                <span>Ver punto</span>
               </a>
             )}
             {manualAccidentCoords ? (
@@ -272,18 +269,18 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                   setManualAccidentCoords(null);
                   onRequestCoords();
                 }}
-                className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-bold flex items-center gap-1 transition"
+                className="min-h-[40px] py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-bold flex items-center gap-1 transition whitespace-nowrap"
               >
-                <RefreshCw className="w-3 h-3" />
+                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                 <span>Volver a GPS</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onRequestCoords}
-                className="py-1.5 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-400/70 dark:border-[#37c8ff]/60 text-xs text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white font-medium flex items-center gap-1 transition"
+                className="min-h-[40px] py-1.5 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-400/70 dark:border-[#37c8ff]/60 text-xs text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white font-semibold flex items-center gap-1 transition whitespace-nowrap"
               >
-                <RefreshCw className="w-3 h-3" />
+                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                 <span>{activeEmergencyCoords ? 'Actualizar GPS' : 'Activar GPS'}</span>
               </button>
             )}
@@ -293,19 +290,23 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                 setShowCornerPicker((v) => !v);
                 setCornerError('');
               }}
-              className="py-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border border-sky-400/60 dark:border-cyan-500/50 text-xs text-sky-800 dark:text-cyan-200 font-semibold flex items-center gap-1 transition"
+              className="min-h-[40px] py-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border border-sky-400/60 dark:border-cyan-500/50 text-xs text-sky-800 dark:text-cyan-200 font-semibold flex items-center gap-1 transition whitespace-nowrap"
               title="Indicar esquina exacta si el GPS está bloqueado o en vía pública"
             >
-              {showCornerPicker ? <X className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}
+              {showCornerPicker ? (
+                <X className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Edit3 className="w-3.5 h-3.5 shrink-0" />
+              )}
               <span>{showCornerPicker ? 'Cerrar' : 'Marcar esquina'}</span>
             </button>
           </div>
         </div>
 
         {showCornerPicker && (
-          <div className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-[#040a1b] border border-sky-400/60 dark:border-cyan-400/50 space-y-2 text-xs animate-fade-in">
-            <p className="text-[11px] font-bold text-sky-700 dark:text-cyan-300">
-              📍 ¿En qué calle o esquina ocurrió el incidente en vía pública?
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#040a1b] border border-sky-400/60 dark:border-cyan-400/50 space-y-2 text-xs animate-fade-in">
+            <p className="text-[11px] font-bold text-sky-700 dark:text-cyan-300 text-center">
+              ¿En qué calle o esquina ocurrió el incidente en vía pública?
             </p>
             <form onSubmit={handleApplyCorner} className="flex gap-2">
               <input
@@ -316,75 +317,156 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                   if (cornerError) setCornerError('');
                 }}
                 placeholder="Ej: Brown y Paso, Espora 428, Ruta 249..."
-                className="flex-1 py-1.5 px-2.5 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 text-xs focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                className="flex-1 min-h-[40px] py-1.5 px-2.5 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 text-xs focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
               />
               <button
                 type="submit"
                 disabled={isResolvingCorner}
-                className="py-1.5 px-3 rounded-lg bg-sky-600 dark:bg-cyan-500 hover:bg-sky-500 dark:hover:bg-cyan-400 disabled:opacity-60 text-white dark:text-black font-bold text-xs shrink-0"
+                className="min-h-[40px] py-1.5 px-3 rounded-lg bg-sky-600 dark:bg-cyan-500 hover:bg-sky-500 dark:hover:bg-cyan-400 disabled:opacity-60 text-white dark:text-black font-bold text-xs shrink-0 whitespace-nowrap"
               >
                 {isResolvingCorner ? 'Buscando…' : 'Fijar punto'}
               </button>
             </form>
             {cornerError && (
-              <p className="text-[11px] text-red-600 dark:text-red-300 font-semibold">⚠️ {cornerError}</p>
+              <p className="text-[11px] text-red-600 dark:text-red-300 font-semibold text-center">
+                {cornerError}
+              </p>
             )}
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
+            <div className="flex flex-wrap justify-center gap-1.5 pt-0.5">
               {POPULAR_PUNTA_ALTA_SPOTS.slice(0, 6).map((spot) => (
                 <button
                   key={spot.id}
                   type="button"
                   onClick={() => {
                     playChirp('click');
-                    setManualAccidentCoords({ ...spot.coords, source: 'manual', label: spot.label });
+                    setManualAccidentCoords({
+                      ...spot.coords,
+                      source: 'manual',
+                      label: spot.label
+                    });
                     setShowCornerPicker(false);
                   }}
-                  className="px-2 py-1 rounded-md bg-white hover:bg-sky-50 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border border-slate-300 dark:border-[#1e3f8f] text-[11px] text-slate-700 dark:text-gray-200"
+                  className="px-2.5 py-1.5 rounded-md bg-white hover:bg-sky-50 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border border-slate-300 dark:border-[#1e3f8f] text-[11px] text-slate-700 dark:text-gray-200 transition"
                 >
-                  📍 {spot.label}
+                  {spot.label}
                 </button>
               ))}
             </div>
           </div>
         )}
 
-        <div className="mt-3 flex flex-wrap gap-2">
+        {/* Compartir alerta con cualquier contacto o copiar para SMS/grupo (sin duplicar contactos personales) */}
+        <div className="pt-2.5 border-t border-slate-200 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-xl mx-auto">
           <button
             type="button"
-            onClick={() => handleShareLocationWhatsApp('Familiar')}
-            className="flex-1 min-w-[120px] py-2 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/60 dark:hover:bg-emerald-800/80 border border-emerald-500/70 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+            onClick={() => openWhatsAppMessage()}
+            className="min-h-[42px] py-2 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-500/70 dark:border-[#1e5bff] text-sky-800 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap"
           >
-            <Send className="w-3.5 h-3.5" />
-            <span>Familiar</span>
+            <Share2 className="w-3.5 h-3.5 text-sky-600 dark:text-[#37c8ff] shrink-0" />
+            <span>Elegir contacto en WhatsApp</span>
           </button>
 
           <button
             type="button"
-            onClick={() => handleShareLocationWhatsApp('Amigo')}
-            className="flex-1 min-w-[120px] py-2 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/60 dark:hover:bg-emerald-800/80 border border-emerald-500/70 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+            onClick={handleCopyAlert}
+            className={`min-h-[42px] py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap ${
+              copiedAlert
+                ? 'bg-emerald-600 border-emerald-500 text-white'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border-slate-300 dark:border-[#1e3f8f] text-slate-800 dark:text-slate-100'
+            }`}
           >
-            <Send className="w-3.5 h-3.5" />
-            <span>Amigo</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleShareLocationWhatsApp('Médico')}
-            className="flex-1 min-w-[120px] py-2 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/60 dark:hover:bg-emerald-800/80 border border-emerald-500/70 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>Médico</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleShareLocationWhatsApp('Cualquiera')}
-            className="py-2 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-500/70 dark:border-[#1e5bff] text-sky-800 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
-          >
-            <Share2 className="w-3.5 h-3.5 text-sky-600 dark:text-[#37c8ff]" />
-            <span>Elegir contacto</span>
+            {copiedAlert ? (
+              <Check className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{copiedAlert ? 'Alerta y mapa copiados' : 'Copiar alerta y mapa'}</span>
           </button>
         </div>
+      </div>
+
+      {/* 2. TUS CONTACTOS PERSONALES DE AUXILIO (Sincronizados con la ubicación confirmada arriba) */}
+      <div className="mt-3 p-3.5 sm:p-4 rounded-xl bg-sky-50/70 dark:bg-[#0a1738] border border-sky-300 dark:border-[#1e5bff]/60 space-y-3">
+        <div className="flex flex-col items-center text-center gap-0.5 pb-2 border-b border-sky-200/80 dark:border-[#1e5bff]/35">
+          <h3 className="text-xs sm:text-sm font-black font-heading uppercase tracking-wider text-sky-800 dark:text-[#37c8ff] inline-flex items-center justify-center gap-1.5">
+            <Phone className="w-3.5 h-3.5 shrink-0" />
+            <span>Tus contactos personales de auxilio</span>
+          </h3>
+          {personalContacts.length > 0 ? (
+            <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
+              {activePointSummary
+                ? `Cada WhatsApp adjunta tu ficha médica + ${activePointSummary}`
+                : 'Llamada directa o aviso por WhatsApp (activá GPS o marcá esquina arriba para sumar tu punto)'}
+            </p>
+          ) : (
+            <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
+              Guardá Familiar, Amigo, Médico o Teléfono SOS en tu ficha para avisar en 1 toque
+            </p>
+          )}
+        </div>
+
+        {personalContacts.length > 0 ? (
+          <div className={contactsContainerClass}>
+            {personalContacts.map((c, idx) => (
+              <div
+                key={`${c.label}-${idx}`}
+                className={`p-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f] flex flex-col items-center text-center justify-between gap-2.5 ${
+                  isSingleContact ? 'shadow-md' : 'shadow-xs'
+                }`}
+              >
+                <div className="min-w-0 w-full space-y-0.5">
+                  <span className="inline-block text-[10px] font-mono font-bold uppercase tracking-wider text-sky-700 dark:text-cyan-300">
+                    {c.label}
+                  </span>
+                  <div className="text-base sm:text-lg font-black font-mono tabular-nums text-slate-900 dark:text-white tracking-tight truncate">
+                    {c.phone}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 w-full">
+                  <button
+                    type="button"
+                    onClick={() => triggerDirectCall(c.phone, `Contacto: ${c.label}`, 'contact')}
+                    className="min-h-[42px] py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 shadow-xs whitespace-nowrap"
+                  >
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <span>Llamar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openWhatsAppMessage(c.phone)}
+                    className="min-h-[42px] py-1.5 px-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-500/75 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition hover:bg-emerald-100 dark:hover:bg-emerald-900 flex items-center justify-center gap-1 active:scale-95 whitespace-nowrap"
+                    title={
+                      activePointSummary
+                        ? `Enviar aviso por WhatsApp con ${activePointSummary}`
+                        : 'Enviar aviso por WhatsApp'
+                    }
+                  >
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    <span>WhatsApp</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="max-w-md mx-auto flex flex-col items-center text-center gap-2.5 py-1">
+            <p className="text-xs text-slate-700 dark:text-slate-200">
+              Todavía no hay contactos personales cargados en tu Ficha Médica. Mientras tanto, usá{' '}
+              <strong className="font-semibold">Elegir contacto en WhatsApp</strong> arriba.
+            </p>
+            {onOpenMedicalForm && (
+              <button
+                type="button"
+                onClick={onOpenMedicalForm}
+                className="min-h-[40px] py-1.5 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap"
+              >
+                <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                <span>Cargar mis contactos</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );
