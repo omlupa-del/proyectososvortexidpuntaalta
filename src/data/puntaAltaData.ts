@@ -600,50 +600,54 @@ export interface DutyShiftInfo {
   currentTimeInPuntaAlta: string;
 }
 
-/**
- * Returns duty pharmacy IDs for any given date and time.
- * In Punta Alta, shifts run from 08:30 hs to 08:30 hs the next day.
- */
-export function getDutyPharmaciesForDate(
-  date: Date = new Date(),
-  shiftPreference?: 'active_now' | 'next_shift'
+function formatRelativeDutyDayLabel(target: Date, calendarToday: Date): string {
+  const diffDays = Math.round((target.getTime() - calendarToday.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays === -1) return 'ayer';
+  if (diffDays === 0) return 'hoy';
+  if (diffDays === 1) return 'mañana';
+  return target.toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'numeric' });
+}
+
+function resolveDutyByShiftStart(
+  shiftStart: Date,
+  shiftOffset: number,
+  paTime: ReturnType<typeof getPuntaAltaTimeParts>
 ): DutyShiftInfo {
-  const paTime = getPuntaAltaTimeParts(date);
-
-  // Construct Punta Alta calendar date safely at local noon so TZ offsets never shift the day
-  const base = new Date(paTime.year, paTime.month - 1, paTime.day, 12, 0, 0, 0);
-
-  // Determine whether this is considered the active night shift (before 08:30 hs in Punta Alta)
-  let isNightShift = paTime.isBefore830AM;
-
-  if (shiftPreference === 'active_now') {
-    isNightShift = paTime.isBefore830AM;
-  } else if (shiftPreference === 'next_shift') {
-    isNightShift = false;
-  }
-
-  // If viewing active shift before 08:30 hs, the shift started yesterday at 08:30 hs
-  if (isNightShift) {
-    base.setDate(base.getDate() - 1);
-  }
-
-  const y = base.getFullYear();
-  const m = String(base.getMonth() + 1).padStart(2, '0');
-  const d = String(base.getDate()).padStart(2, '0');
+  const y = shiftStart.getFullYear();
+  const m = String(shiftStart.getMonth() + 1).padStart(2, '0');
+  const d = String(shiftStart.getDate()).padStart(2, '0');
   const dateKey = `${y}-${m}-${d}`;
   const monthDayKey = `2026-${m}-${d}`;
 
-  const dayName = base.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const shiftEnd = new Date(shiftStart);
+  shiftEnd.setDate(shiftEnd.getDate() + 1);
 
-  let shiftLabel = "";
-  let activeWindow = "";
+  const calendarToday = new Date(paTime.year, paTime.month - 1, paTime.day, 12, 0, 0, 0);
+  const startLabel = formatRelativeDutyDayLabel(shiftStart, calendarToday);
+  const endLabel = formatRelativeDutyDayLabel(shiftEnd, calendarToday);
+  const dayName = shiftStart.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
 
-  if (isNightShift) {
-    shiftLabel = `Guardia nocturna activa (hasta 08:30 hs de hoy) · Turno del ${dayName}`;
-    activeWindow = `De ayer 08:30 hs hasta hoy 08:30 hs`;
+  const startPrefix = startLabel === 'hoy' || startLabel === 'ayer' || startLabel === 'mañana' ? `De ${startLabel}` : `Del ${startLabel}`;
+  const endPrefix = endLabel === 'hoy' || endLabel === 'ayer' || endLabel === 'mañana' ? `a ${endLabel}` : `al ${endLabel}`;
+  const activeWindow = `${startPrefix} 08:30 hs ${endPrefix} 08:30 hs`;
+
+  const isNightShift = shiftOffset === 0 && paTime.isBefore830AM;
+
+  let shiftLabel = '';
+  if (shiftOffset === 0) {
+    shiftLabel = isNightShift
+      ? `Guardia nocturna activa (hasta 08:30 hs) · Turno del ${dayName}`
+      : `Guardia 24 hs abierta ahora · Turno del ${dayName}`;
+  } else if (shiftOffset === 1) {
+    shiftLabel = paTime.isBefore830AM
+      ? `Próximo turno (inicia hoy 08:30 hs) · ${dayName}`
+      : `Próximo turno (inicia mañana 08:30 hs) · ${dayName}`;
+  } else if (shiftOffset === -1) {
+    shiftLabel = `Turno anterior · ${dayName}`;
+  } else if (shiftOffset > 1) {
+    shiftLabel = `En ${shiftOffset} días · Turno del ${dayName}`;
   } else {
-    shiftLabel = `Guardia 24hs activa · Turno del ${dayName}`;
-    activeWindow = `De hoy 08:30 hs hasta mañana 08:30 hs`;
+    shiftLabel = `Hace ${Math.abs(shiftOffset)} días · Turno del ${dayName}`;
   }
 
   // 1. Check custom overrides from localStorage
@@ -655,7 +659,7 @@ export function getDutyPharmaciesForDate(
         isOfficial: true,
         isCustomOverride: true,
         dateKey,
-        shiftLabel: `${shiftLabel} (Confirmado por usuario)`,
+        shiftLabel: `${shiftLabel} (Confirmado)`,
         isNightShift,
         activeWindow,
         currentTimeInPuntaAlta: paTime.formattedTime
@@ -692,7 +696,7 @@ export function getDutyPharmaciesForDate(
   }
 
   // 4. Deterministic 10-pair cyclical rotation for any date
-  const dayNumber = Math.floor(base.getTime() / (1000 * 60 * 60 * 24));
+  const dayNumber = Math.floor(shiftStart.getTime() / (1000 * 60 * 60 * 24));
   const pairIndex = Math.abs(dayNumber) % PUNTA_ALTA_ROTATION_PAIRS.length;
   const pair = PUNTA_ALTA_ROTATION_PAIRS[pairIndex];
 
@@ -706,6 +710,53 @@ export function getDutyPharmaciesForDate(
     activeWindow,
     currentTimeInPuntaAlta: paTime.formattedTime
   };
+}
+
+/**
+ * Returns duty pharmacy IDs for a shift offset relative to the currently active Punta Alta shift:
+ * 0 = active shift right now, -1 = previous shift, +1 = next upcoming shift, etc.
+ */
+export function getDutyPharmaciesForShiftOffset(
+  shiftOffset: number = 0,
+  now: Date = new Date()
+): DutyShiftInfo {
+  const paTime = getPuntaAltaTimeParts(now);
+  const activeStart = new Date(paTime.year, paTime.month - 1, paTime.day, 12, 0, 0, 0);
+  if (paTime.isBefore830AM) {
+    activeStart.setDate(activeStart.getDate() - 1);
+  }
+  const targetStart = new Date(activeStart);
+  targetStart.setDate(targetStart.getDate() + shiftOffset);
+  return resolveDutyByShiftStart(targetStart, shiftOffset, paTime);
+}
+
+/**
+ * Returns duty pharmacy IDs for any given date and time.
+ * In Punta Alta, shifts run from 08:30 hs to 08:30 hs the next day.
+ */
+export function getDutyPharmaciesForDate(
+  date: Date = new Date(),
+  shiftPreference?: 'active_now' | 'next_shift'
+): DutyShiftInfo {
+  const nowPa = getPuntaAltaTimeParts(new Date());
+  const datePa = getPuntaAltaTimeParts(date);
+
+  const activeStart = new Date(nowPa.year, nowPa.month - 1, nowPa.day, 12, 0, 0, 0);
+  if (nowPa.isBefore830AM) {
+    activeStart.setDate(activeStart.getDate() - 1);
+  }
+
+  const base = new Date(datePa.year, datePa.month - 1, datePa.day, 12, 0, 0, 0);
+  if (shiftPreference === 'next_shift') {
+    if (!datePa.isBefore830AM) {
+      base.setDate(base.getDate() + 1);
+    }
+  } else if (datePa.isBefore830AM) {
+    base.setDate(base.getDate() - 1);
+  }
+
+  const offset = Math.round((base.getTime() - activeStart.getTime()) / (1000 * 60 * 60 * 24));
+  return resolveDutyByShiftStart(base, offset, nowPa);
 }
 
 // Emergency Services in Punta Alta

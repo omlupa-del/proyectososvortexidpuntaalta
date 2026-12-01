@@ -15,9 +15,9 @@ import {
   CheckCircle2,
   RotateCcw,
   ExternalLink,
-  Sun,
   Moon,
-  Calendar,
+  ChevronLeft,
+  ChevronRight,
   X,
   Check,
   Eye,
@@ -31,11 +31,10 @@ import { ColegioDutyImporterModal } from './ColegioDutyImporterModal';
 import {
   Pharmacy,
   PUNTA_ALTA_PHARMACIES,
-  getDutyPharmaciesForDate,
+  getDutyPharmaciesForShiftOffset,
   saveCustomDutyOverride,
   clearCustomDutyOverride,
   getCustomDutyOverrides,
-  getPuntaAltaTimeParts,
   syncDutyScheduleFromServer,
   DutyShiftInfo
 } from '../data/puntaAltaData';
@@ -77,8 +76,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
   gpsStatus,
   medicalRecord
 }) => {
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const [shiftPreference, setShiftPreference] = useState<'active_now' | 'next_shift'>('active_now');
+  const [shiftOffset, setShiftOffset] = useState<number>(0);
   const [dutyVersion, setDutyVersion] = useState<number>(0);
   const [clockTick, setClockTick] = useState<number>(0);
   const [isEditingDuty, setIsEditingDuty] = useState<boolean>(false);
@@ -232,17 +230,10 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
     return 'Plaza Belgrano (sin señal GPS activa)';
   }, [originMode, customLocationLabel, medicalRecord?.domicilio, coords, liveGpsStreet, isCoarseNetworkGps]);
 
-  // Get current Punta Alta time parts (auto-updates every 60s across 08:30 shift transitions)
-  const paTime = useMemo(() => {
-    return getPuntaAltaTimeParts(new Date());
-  }, [clockTick]);
-
-  // Duty pharmacies for the chosen date and shift preference
+  // Duty pharmacies strictly resolved from the active Punta Alta shift + offset (0 = active right now)
   const dutyInfo: DutyShiftInfo = useMemo(() => {
-    // dutyVersion and clockTick included to trigger reload on overrides and 08:30 shift rollovers
-    const refDate = isTodayRefDate(selectedDate, paTime) ? new Date() : selectedDate;
-    return getDutyPharmaciesForDate(refDate, shiftPreference);
-  }, [selectedDate, shiftPreference, dutyVersion, clockTick, paTime]);
+    return getDutyPharmaciesForShiftOffset(shiftOffset, new Date());
+  }, [shiftOffset, dutyVersion, clockTick]);
 
   // All 20 pharmacies directory strictly sorted by Haversine distance
   const allPharmaciesWithDist = useMemo(() => {
@@ -310,7 +301,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
     setIsSpeaking(false);
     setCurrentlySpeakingId(null);
     setSpokenSubtitle('');
-  }, [selectedDate, shiftPreference, originMode, customCoords]);
+  }, [shiftOffset, originMode, customCoords]);
 
   // Initialize edit selection when opening editor
   const handleOpenDutyEditor = () => {
@@ -521,21 +512,17 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
     );
   };
 
-  const handleDayOffset = (offset: number) => {
+  const handleShiftStep = (delta: number) => {
     playChirp('click');
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() + offset);
-    setSelectedDate(d);
+    setShiftOffset((prev) => prev + delta);
   };
 
-  function isTodayRefDate(d: Date, currentPa: ReturnType<typeof getPuntaAltaTimeParts>): boolean {
-    const dPa = getPuntaAltaTimeParts(d);
-    return dPa.day === currentPa.day && dPa.month === currentPa.month && dPa.year === currentPa.year;
-  }
+  const handleResetToActiveShift = () => {
+    playChirp('click');
+    setShiftOffset(0);
+  };
 
-  const isToday = useMemo(() => {
-    return isTodayRefDate(selectedDate, paTime);
-  }, [selectedDate, paTime]);
+  const isViewingActiveShift = shiftOffset === 0;
 
   return (
     <section id="farmacias" className="my-5 rounded-2xl bg-slate-50 dark:bg-[#050e24] border border-slate-300 dark:border-[#1e4594] p-4 sm:p-5 shadow-xl text-slate-900 dark:text-white space-y-4">
@@ -585,9 +572,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
               </div>
               <div className="flex items-center justify-center gap-2 flex-wrap text-xs font-bold text-emerald-700 dark:text-emerald-300/90 tabular-nums">
                 <span>
-                  {isToday && shiftPreference === 'active_now'
-                    ? 'Guardia 24 hs abierta ahora'
-                    : dutyInfo.shiftLabel}
+                  {dutyInfo.shiftLabel}
                 </span>
                 {closestDutyPharmacy.distMeters != null && (
                   <>
@@ -689,10 +674,10 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
 
       {/* 3. CONTROL DE TURNO Y OTRAS FARMACIAS DE GUARDIA (SIN REDUNDANCIAS) */}
       <div className="pt-1 space-y-3">
-        <div className="p-3.5 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] space-y-2.5">
-          {/* Información unificada de horario + fuente + acceso admin discreto */}
+        <div className="p-3.5 sm:p-4 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] space-y-3">
+          {/* Información unificada y centrada de horario + hora local + fuente oficial */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 flex-wrap text-slate-700 dark:text-[#9db6dd] tabular-nums">
+            <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap text-slate-700 dark:text-[#9db6dd] tabular-nums flex-1">
               <span className="font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>{dutyInfo.activeWindow}</span>
@@ -957,70 +942,69 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
             </div>
           )}
 
-          {/* Selector unificado: Turno activo / Próximo turno y Fecha */}
-          <div className="pt-2 border-t border-slate-200 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="grid grid-cols-2 sm:inline-flex rounded-lg bg-slate-100 dark:bg-[#040a1b] p-1 border border-slate-200 dark:border-[#1e4594] gap-1">
+          {/* Selector único de Turno (sin redundancia: Anterior · Guardia ahora · Próximo turno) */}
+          <div className="pt-2.5 border-t border-slate-200 dark:border-white/10 space-y-2">
+            <div className="grid grid-cols-3 rounded-xl bg-slate-100 dark:bg-[#040a1b] p-1 border border-slate-200 dark:border-[#1e4594] gap-1 max-w-xl mx-auto">
               <button
                 type="button"
-                onClick={() => {
-                  playChirp('click');
-                  setShiftPreference('active_now');
-                }}
-                className={`min-h-[36px] py-1.5 px-3 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                  shiftPreference === 'active_now'
-                    ? 'bg-emerald-600 text-white shadow'
-                    : 'text-slate-600 dark:text-gray-400 hover:text-slate-950 dark:hover:text-white'
+                onClick={() => handleShiftStep(-1)}
+                className={`min-h-[40px] py-1.5 px-2 sm:px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                  shiftOffset < 0
+                    ? 'bg-[#1e5bff] text-white shadow'
+                    : 'text-slate-700 dark:text-[#9db6dd] hover:bg-white dark:hover:bg-white/10 hover:text-slate-950 dark:hover:text-white'
                 }`}
+                title="Ver guardia de 24 hs anterior"
+              >
+                <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Anterior</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetToActiveShift}
+                className={`min-h-[40px] py-1.5 px-2 sm:px-3 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                  isViewingActiveShift
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-slate-700 dark:text-[#9db6dd] hover:bg-white dark:hover:bg-white/10 hover:text-slate-950 dark:hover:text-white'
+                }`}
+                title="Volver a la farmacia de guardia abierta en este momento"
               >
                 <Moon className="w-3.5 h-3.5 shrink-0" />
-                <span>Guardia ahora</span>
+                <span className="truncate">Guardia ahora</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => {
-                  playChirp('click');
-                  setShiftPreference('next_shift');
-                }}
-                className={`min-h-[36px] py-1.5 px-3 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                  shiftPreference === 'next_shift'
+                onClick={() => handleShiftStep(1)}
+                className={`min-h-[40px] py-1.5 px-2 sm:px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                  shiftOffset > 0
                     ? 'bg-[#1e5bff] text-white shadow'
-                    : 'text-slate-600 dark:text-gray-400 hover:text-slate-950 dark:hover:text-white'
+                    : 'text-slate-700 dark:text-[#9db6dd] hover:bg-white dark:hover:bg-white/10 hover:text-slate-950 dark:hover:text-white'
                 }`}
+                title="Ver guardia del próximo turno (desde las 08:30 hs)"
               >
-                <Sun className="w-3.5 h-3.5 shrink-0" />
-                <span>Próximo turno</span>
+                <span className="truncate">Próximo turno</span>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
               </button>
             </div>
 
-            <div className="flex items-center justify-center sm:justify-end gap-1 rounded-lg bg-slate-100 dark:bg-[#040a1b] p-1 border border-slate-200 dark:border-[#1e4594]">
-              <button
-                type="button"
-                onClick={() => handleDayOffset(-1)}
-                className="min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md hover:bg-white dark:hover:bg-white/10 text-slate-600 dark:text-[#9db6dd] transition"
-              >
-                Ayer
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playChirp('click');
-                  setSelectedDate(new Date());
-                }}
-                className={`min-h-[34px] px-3.5 py-1 text-xs font-bold rounded-md transition ${
-                  isToday ? 'bg-[#1e5bff] text-white shadow' : 'text-slate-600 dark:text-[#9db6dd] hover:bg-white dark:hover:bg-white/10'
-                }`}
-              >
-                Hoy
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDayOffset(1)}
-                className="min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md hover:bg-white dark:hover:bg-white/10 text-slate-600 dark:text-[#9db6dd] transition"
-              >
-                Mañana
-              </button>
-            </div>
+            {!isViewingActiveShift && (
+              <div className="flex items-center justify-center gap-2 flex-wrap text-[11px] text-amber-800 dark:text-amber-200 font-semibold">
+                <span>
+                  {shiftOffset < 0
+                    ? 'Mostrando turno finalizado (no es la guardia activa actual).'
+                    : 'Mostrando próximo turno programado (no está abierto todavía).'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleResetToActiveShift}
+                  className="text-sky-700 dark:text-cyan-300 underline font-bold hover:text-slate-950 dark:hover:text-white inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Volver a guardia ahora</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
