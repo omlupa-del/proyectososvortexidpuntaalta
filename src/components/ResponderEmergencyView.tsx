@@ -6,7 +6,6 @@ import {
   Send,
   MapPin,
   ShieldCheck,
-  AlertTriangle,
   Pill,
   Stethoscope,
   Building2,
@@ -889,51 +888,15 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
         </div>
       )}
 
-      {/* 4B. ASISTENTE DE TRIAGE INTELIGENTE (Top 3 prioridades por nivel de urgencia) */}
+      {/* 4B. ASISTENTE DE TRIAGE INTELIGENTE (Alergias, Condiciones y Medicación unificadas sin repetición) */}
       <SmartTriagePanel record={record} />
 
-      {/* 5. DATOS CLÍNICOS VITALES (Alergias, Medicación, Cobertura) */}
-      <div className="space-y-3">
-        {/* Alergias y Patologías Previas */}
-        <div className="relative p-4 rounded-2xl bg-amber-50 dark:bg-[#160f05] border border-amber-300 dark:border-amber-400/70 shadow-xl space-y-2">
-          <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-amber-400 dark:border-amber-400 rounded-tl-sm" />
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-black text-xs sm:text-sm uppercase tracking-wider">
-              <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
-              <span>Alergias y Enfermedades Previas</span>
-            </div>
-            <span className="text-[10px] font-mono font-bold uppercase text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/90 px-2 py-0.5 rounded border border-amber-300 dark:border-amber-500/50">
-              Crítico
-            </span>
-          </div>
-          <div className="text-lg sm:text-2xl font-black text-amber-800 dark:text-amber-50 leading-snug bg-slate-100 dark:bg-black/50 p-3.5 rounded-xl border border-amber-300 dark:border-amber-500/40">
-            {record.enf || 'Ninguna alergia ni patología previa declarada'}
-          </div>
-        </div>
-
-        {/* Medicación habitual */}
-        <div className="relative p-4 rounded-2xl bg-sky-50 dark:bg-[#051526] border border-sky-300 dark:border-cyan-400/70 shadow-xl space-y-2">
-          <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-sky-400 dark:border-cyan-400 rounded-tl-sm" />
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sky-700 dark:text-cyan-300 font-black text-xs sm:text-sm uppercase tracking-wider">
-              <Pill className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
-              <span>Medicación Habitual</span>
-            </div>
-            <span className="text-[10px] font-mono font-bold uppercase text-sky-700 dark:text-cyan-300 bg-sky-50 dark:bg-cyan-950/90 px-2 py-0.5 rounded border border-sky-300 dark:border-cyan-500/50">
-              Farmacología
-            </span>
-          </div>
-          <div className="text-lg sm:text-2xl font-black text-sky-800 dark:text-cyan-50 leading-snug bg-slate-100 dark:bg-black/50 p-3.5 rounded-xl border border-sky-300 dark:border-cyan-500/40">
-            {record.med || 'No toma medicamentos habituales'}
-          </div>
-        </div>
-
-        {/* Obra Social y Médico */}
-        {(record.obraSocial || record.doc) && (
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] shadow-xl space-y-2.5">
-            <h3 className="text-[11px] font-mono font-bold text-sky-700 dark:text-[#8db4f0] uppercase tracking-wider">
-              Cobertura Médica y Profesional
-            </h3>
+      {/* 5. COBERTURA MÉDICA Y PROFESIONAL */}
+      {(record.obraSocial || record.doc) && (
+        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] shadow-xl space-y-2.5">
+          <h3 className="text-[11px] font-mono font-bold text-sky-700 dark:text-[#8db4f0] uppercase tracking-wider text-center sm:text-left">
+            Cobertura Médica y Profesional
+          </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {record.obraSocial && (
                 <div className="p-3 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] space-y-0.5">
@@ -967,10 +930,9 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
                   )}
                 </div>
               )}
-            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* 6. Historial Clínico Confidencial */}
       <ClinicalHistorySection

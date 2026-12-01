@@ -1,11 +1,11 @@
-import { MedicalRecord, calculatePregnancyProgress } from './medicalData';
+import { MedicalRecord } from './medicalData';
 
 export type TriageUrgency = 'critico' | 'alto' | 'moderado';
 
 export interface TriagePriorityItem {
   id: string;
   title: string;
-  category: 'Alergia' | 'Condición Crítica' | 'Obstetricia' | 'Medicación de Riesgo' | 'Antecedente';
+  category: 'Alergia' | 'Condición Crítica' | 'Medicación de Riesgo' | 'Medicación Habitual' | 'Antecedente';
   urgency: TriageUrgency;
   urgencyLabel: 'CRÍTICO' | 'ALTO' | 'ATENCIÓN';
   score: number;
@@ -14,6 +14,7 @@ export interface TriagePriorityItem {
 
 export interface SmartTriageResult {
   topPriorities: TriagePriorityItem[];
+  remainingItems: TriagePriorityItem[];
   totalDetected: number;
   hasCriticalOrHigh: boolean;
 }
@@ -195,8 +196,8 @@ function classifyClause(
   if (source === 'med') {
     return {
       id: `med-${text.toLowerCase().slice(0, 28)}`,
-      title: `Medicación: ${text}`,
-      category: 'Medicación de Riesgo',
+      title: text,
+      category: 'Medicación Habitual',
       urgency: 'moderado',
       urgencyLabel: 'ATENCIÓN',
       score: 52,
@@ -221,7 +222,7 @@ function classifyClause(
  */
 export function analyzeSmartTriage(record: MedicalRecord | null | undefined): SmartTriageResult {
   if (!record) {
-    return { topPriorities: [], totalDetected: 0, hasCriticalOrHigh: false };
+    return { topPriorities: [], remainingItems: [], totalDetected: 0, hasCriticalOrHigh: false };
   }
 
   const candidates: TriagePriorityItem[] = [];
@@ -231,29 +232,12 @@ export function analyzeSmartTriage(record: MedicalRecord | null | undefined): Sm
     candidates.push(classifyClause(clause, 'enf'));
   }
 
-  // 2. Active pregnancy alert
-  const pregnancy = calculatePregnancyProgress(record);
-  if (pregnancy) {
-    const isThirdTrimester = pregnancy.trimester === 3;
-    candidates.push({
-      id: 'pregnancy-active',
-      title: `Embarazo en curso · ${pregnancy.monthLabel}`,
-      category: 'Obstetricia',
-      urgency: isThirdTrimester ? 'critico' : 'alto',
-      urgencyLabel: isThirdTrimester ? 'CRÍTICO' : 'ALTO',
-      score: isThirdTrimester ? 91 : 82,
-      guidance: isThirdTrimester
-        ? 'Prioridad obstétrica (3° trimestre). Lateralizar sobre lado izquierdo y evitar fármacos contraindicados.'
-        : 'Informar edad gestacional antes de radiografías o administración de medicamentos.'
-    });
-  }
-
-  // 3. Habitual medications (elevated if high-risk like insulin/anticoagulants)
+  // 2. Habitual medications (elevated if high-risk like insulin/anticoagulants)
   for (const medClause of splitClinicalClauses(record.med)) {
     candidates.push(classifyClause(medClause, 'med'));
   }
 
-  // 4. Unprotected / visible surgical or hospitalization highlights
+  // 3. Unprotected / visible surgical or hospitalization highlights
   if (!record.historialClinicoProtected) {
     for (const surg of splitClinicalClauses(record.cirugiasPrevias)) {
       candidates.push(classifyClause(surg, 'history'));
@@ -284,8 +268,10 @@ export function analyzeSmartTriage(record: MedicalRecord | null | undefined): Sm
   });
 
   const topPriorities = sorted.slice(0, 3);
+  const remainingItems = sorted.slice(3);
   return {
     topPriorities,
+    remainingItems,
     totalDetected: sorted.length,
     hasCriticalOrHigh: topPriorities.some((p) => p.urgency === 'critico' || p.urgency === 'alto')
   };
