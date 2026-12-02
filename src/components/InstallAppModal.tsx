@@ -17,7 +17,7 @@ import {
   Monitor
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { playChirp } from '../utils/callHandler';
+import { playChirp, openExternalUrl } from '../utils/callHandler';
 import {
   getStoredSystemConfig,
   fetchSystemConfig,
@@ -222,7 +222,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
       ? `🚨 *VORTEX ID PUNTA ALTA · FICHA DE ASISTENCIA*\nTe comparto el enlace de la Ficha Médica del Llavero #${cleanKey}:\n${effectiveShareUrl}\n\nAnte cualquier emergencia o accidente en Punta Alta, escaneá el QR o abrí este enlace para ver datos de auxilio vitales y llamar al 107 SAME.`
       : `🚨 *VORTEX ID PUNTA ALTA*\nTe comparto esta aplicación fundamental para emergencias de salud y accidentes en Punta Alta: llevás tu Ficha Médica de Emergencia en el llavero y consultás farmacias de turno 24hs en tiempo real.\n\n💎 Membresía mensual del servicio: ${feeText}/mes.\n📲 Podés instalarla en tu celular desde este enlace:\n${effectiveShareUrl}`;
     const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    openExternalUrl(url);
   };
 
   const handleDownloadQr = () => {

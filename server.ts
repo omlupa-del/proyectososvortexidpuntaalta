@@ -23,6 +23,13 @@ interface MedicalRecordPayload {
   dni?: string;
   domicilio?: string;
   sangre?: string;
+  sangreLaboratorio?: string;
+  sangreCertificado?: string;
+  sangreTieneDoc?: boolean;
+  donanteOrganos?: string;
+  donanteRegistro?: string;
+  donanteCertificado?: string;
+  donanteTieneDoc?: boolean;
   enf?: string;
   med?: string;
   obraSocial?: string;
@@ -32,11 +39,17 @@ interface MedicalRecordPayload {
   cami?: string;
   cmed?: string;
   foto?: string;
+  fotoQr?: string;
+  sexo?: string;
+  embarazada?: boolean;
+  embarazoFum?: string;
+  embarazoObstetra?: string;
   historialClinico?: ClinicalEventPayload[];
   cirugiasPrevias?: string;
   internacionesPrevias?: string;
   antecedentesFamiliares?: string;
   historialClinicoProtected?: boolean;
+  pinHash?: string;
   updatedAt?: string;
 }
 
@@ -135,9 +148,28 @@ const DEFAULT_SYSTEM_CONFIG: SystemConfigPayload = {
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
+  app.set('trust proxy', 1);
+
+  // Baseline HTTP security headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    next();
+  });
 
   // Accept up to 15mb payload for base64 photo profiles
   app.use(express.json({ limit: '15mb' }));
+
+  // Clean JSON error response when request body contains malformed JSON
+  app.use((err: unknown, req: Request, res: Response, next: express.NextFunction) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      if (req.path.startsWith('/api/')) {
+        return res.status(400).json({ success: false, error: 'Formato JSON inválido en la solicitud.' });
+      }
+    }
+    return next(err);
+  });
 
   const DB_FILE = path.join(__dirname, '.records_db.json');
   const CONFIG_FILE = path.join(__dirname, '.system_config.json');
@@ -190,6 +222,125 @@ async function startServer() {
   const hashAdminPinServer = (pin: string): string =>
     crypto.createHash('sha256').update(pin.trim()).digest('hex');
 
+  const safeStringEquals = (a: string, b: string): boolean => {
+    if (!a || !b) return false;
+    const digestA = crypto.createHash('sha256').update(a).digest();
+    const digestB = crypto.createHash('sha256').update(b).digest();
+    return crypto.timingSafeEqual(digestA, digestB);
+  };
+
+  // In-memory sliding-window rate limiter for sensitive auth & public write endpoints
+  const rateBuckets = new Map<string, number[]>();
+  const createRateLimiter = (scope: string, maxRequests: number, windowMs: number) => {
+    return (req: Request, res: Response, next: express.NextFunction) => {
+      const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+      const key = `${scope}:${ip}`;
+      const now = Date.now();
+      const recent = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+      if (recent.length >= maxRequests) {
+        return res.status(429).json({
+          success: false,
+          valid: false,
+          error: 'Demasiados intentos en poco tiempo. Esperá unos minutos e intentá nuevamente.'
+        });
+      }
+      recent.push(now);
+      rateBuckets.set(key, recent);
+      if (rateBuckets.size > 1000) {
+        for (const [k, timestamps] of rateBuckets.entries()) {
+          if (timestamps.every((ts) => now - ts >= windowMs)) rateBuckets.delete(k);
+        }
+      }
+      return next();
+    };
+  };
+
+  const verifyPinLimiter = createRateLimiter('verify_pin', 15, 10 * 60 * 1000);
+  const recoverPinLimiter = createRateLimiter('recover_pin', 6, 15 * 60 * 1000);
+  const feedbackLimiter = createRateLimiter('feedback', 12, 10 * 60 * 1000);
+
+  const sanitizeImageOrUrl = (val: unknown, maxLen = 2_500_000): string | undefined => {
+    if (typeof val !== 'string') return undefined;
+    const trimmed = val.trim();
+    if (!trimmed || trimmed.length > maxLen) return undefined;
+    if (
+      trimmed.startsWith('data:image/') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('/')
+    ) {
+      return trimmed;
+    }
+    return undefined;
+  };
+
+  const sanitizeClinicalEvents = (events: unknown): ClinicalEventPayload[] | undefined => {
+    if (!Array.isArray(events)) return undefined;
+    const allowedTypes = new Set(['internacion', 'cirugia', 'antecedente', 'otro']);
+    return events
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .slice(0, 40)
+      .map((item, idx) => ({
+        id: String(item.id || `evt-${idx}`).slice(0, 64),
+        type: (allowedTypes.has(String(item.type)) ? String(item.type) : 'otro') as ClinicalEventPayload['type'],
+        title: String(item.title || '').trim().slice(0, 160),
+        date: item.date ? String(item.date).trim().slice(0, 80) : undefined,
+        institution: item.institution ? String(item.institution).trim().slice(0, 140) : undefined,
+        details: item.details ? String(item.details).trim().slice(0, 600) : undefined
+      }))
+      .filter((e) => Boolean(e.title));
+  };
+
+  const sanitizeMedicalRecord = (raw: unknown): MedicalRecordPayload | null => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const src = raw as Record<string, unknown>;
+    const str = (key: string, maxLen = 400): string | undefined => {
+      if (typeof src[key] !== 'string') return undefined;
+      return src[key].trim().slice(0, maxLen);
+    };
+
+    const cleanKeychain = str('keychainId', 32)?.toUpperCase().replace(/^#/, '').replace(/[^A-Z0-9_-]/g, '');
+
+    const out: MedicalRecordPayload = {
+      keychainId: cleanKeychain || undefined,
+      nombre: str('nombre', 140),
+      dni: str('dni', 32),
+      domicilio: str('domicilio', 220),
+      sangre: str('sangre', 16),
+      sangreLaboratorio: str('sangreLaboratorio', 180),
+      sangreCertificado: sanitizeImageOrUrl(src.sangreCertificado),
+      sangreTieneDoc: typeof src.sangreTieneDoc === 'boolean' ? src.sangreTieneDoc : undefined,
+      donanteOrganos: str('donanteOrganos', 16),
+      donanteRegistro: str('donanteRegistro', 120),
+      donanteCertificado: sanitizeImageOrUrl(src.donanteCertificado),
+      donanteTieneDoc: typeof src.donanteTieneDoc === 'boolean' ? src.donanteTieneDoc : undefined,
+      enf: str('enf', 1200),
+      med: str('med', 1200),
+      obraSocial: str('obraSocial', 180),
+      doc: str('doc', 160),
+      tel: str('tel', 40),
+      cfam: str('cfam', 40),
+      cami: str('cami', 40),
+      cmed: str('cmed', 40),
+      foto: sanitizeImageOrUrl(src.foto),
+      fotoQr: sanitizeImageOrUrl(src.fotoQr, 8000),
+      sexo: str('sexo', 24),
+      embarazada: typeof src.embarazada === 'boolean' ? src.embarazada : undefined,
+      embarazoFum: str('embarazoFum', 24),
+      embarazoObstetra: str('embarazoObstetra', 300),
+      historialClinico: sanitizeClinicalEvents(src.historialClinico),
+      cirugiasPrevias: str('cirugiasPrevias', 800),
+      internacionesPrevias: str('internacionesPrevias', 800),
+      antecedentesFamiliares: str('antecedentesFamiliares', 800),
+      historialClinicoProtected:
+        typeof src.historialClinicoProtected === 'boolean' ? src.historialClinicoProtected : undefined,
+      pinHash: str('pinHash', 128),
+      updatedAt: new Date().toISOString()
+    };
+
+    return out;
+  };
+
   const sanitizeConfig = (cfg: SystemConfigPayload) => {
     const { adminPin, ...safe } = cfg;
     const effectivePin = String(adminPin || '1234').trim();
@@ -213,7 +364,7 @@ async function startServer() {
   const isValidAdminPin = (req: Request): boolean => {
     const provided = getProvidedPin(req);
     const expected = String(systemConfig.adminPin || '1234').trim();
-    return Boolean(provided) && provided === expected;
+    return safeStringEquals(provided, expected);
   };
 
   // --- API Endpoints ---
@@ -224,14 +375,14 @@ async function startServer() {
   });
 
   // Verify Administrator PIN without exposing it over GET
-  app.post('/api/system/verify-pin', (req: Request, res: Response) => {
+  app.post('/api/system/verify-pin', verifyPinLimiter, (req: Request, res: Response) => {
     const { pin } = (req.body || {}) as { pin?: string };
     const provided = String(pin || '').trim();
     const expected = String(systemConfig.adminPin || '1234').trim();
     if (!provided) {
       return res.status(400).json({ valid: false, error: 'PIN requerido.' });
     }
-    const valid = provided === expected;
+    const valid = safeStringEquals(provided, expected);
     if (!valid) {
       return res.status(401).json({ valid: false, error: 'PIN incorrecto.' });
     }
@@ -281,7 +432,7 @@ async function startServer() {
   });
 
   // Recover / Reset Administrator PIN after verifying owner email or registered admin phone
-  app.post('/api/system/recover-pin', (req: Request, res: Response) => {
+  app.post('/api/system/recover-pin', recoverPinLimiter, (req: Request, res: Response) => {
     const { identity, newPin } = req.body as { identity?: string; newPin?: string };
     const cleanIdentity = String(identity || '').trim().toLowerCase();
 
@@ -324,9 +475,9 @@ async function startServer() {
     res.json({ success: true, adminPin: nextPin, config: sanitizeConfig(systemConfig) });
   });
 
-  // Emergency offline bundle containing critical contacts, pharmacies directory, and sanitized config
+  // Public emergency offline bundle (zero personal PII — only emergency services, pharmacies count & public config)
   app.get('/api/emergency/offline-bundle', (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.setHeader('Cache-Control', 'public, max-age=300');
     res.json({
       success: true,
       timestamp: new Date().toISOString(),
@@ -341,8 +492,7 @@ async function startServer() {
         { id: 'hosp_muni', title: 'Hospital Municipal Eva Perón', subtitle: 'Guardia Adultos y Pediátrica · Uriburu 650', directDial: '02932421222' }
       ],
       pharmaciesCount: 20,
-      systemConfig: sanitizeConfig(systemConfig),
-      primaryRecord: db.primaryRecord
+      systemConfig: sanitizeConfig(systemConfig)
     });
   });
 
@@ -385,20 +535,44 @@ async function startServer() {
       return res.status(400).json({ error: 'Datos de turno inválidos.' });
     }
 
-    if (body.schedule && typeof body.schedule === 'object') {
+    const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const sanitizePharmacyIds = (ids: unknown): string[] | null => {
+      if (!Array.isArray(ids)) return null;
+      return ids
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim().slice(0, 32))
+        .filter((id) => /^[a-zA-Z0-9_-]+$/.test(id))
+        .slice(0, 10);
+    };
+
+    if (body.schedule && typeof body.schedule === 'object' && !Array.isArray(body.schedule)) {
+      const sanitizedEntries: Record<string, string[]> = {};
+      for (const [dateKey, ids] of Object.entries(body.schedule)) {
+        if (!DATE_KEY_RE.test(dateKey)) continue;
+        const cleanIds = sanitizePharmacyIds(ids);
+        if (cleanIds) sanitizedEntries[dateKey] = cleanIds;
+      }
+      if (Object.keys(sanitizedEntries).length === 0) {
+        return res.status(400).json({ error: 'Ninguna fecha válida encontrada (formato esperado YYYY-MM-DD).' });
+      }
       customDutySchedule = {
         ...customDutySchedule,
-        ...body.schedule
+        ...sanitizedEntries
       };
       persistDutySchedule();
-      console.log(`[Vortex ID Duty] Updated ${Object.keys(body.schedule).length} duty dates in schedule.`);
+      console.log(`[Vortex ID Duty] Updated ${Object.keys(sanitizedEntries).length} duty dates in schedule.`);
       return res.json({ success: true, schedule: customDutySchedule });
     }
 
-    if (body.dateKey && Array.isArray(body.pharmacyIds)) {
-      customDutySchedule[body.dateKey] = body.pharmacyIds;
+    if (typeof body.dateKey === 'string' && DATE_KEY_RE.test(body.dateKey.trim()) && Array.isArray(body.pharmacyIds)) {
+      const cleanDateKey = body.dateKey.trim();
+      const cleanIds = sanitizePharmacyIds(body.pharmacyIds);
+      if (!cleanIds) {
+        return res.status(400).json({ error: 'Lista de farmacias inválida.' });
+      }
+      customDutySchedule[cleanDateKey] = cleanIds;
       persistDutySchedule();
-      console.log(`[Vortex ID Duty] Set duty for ${body.dateKey}: ${body.pharmacyIds.join(', ')}`);
+      console.log(`[Vortex ID Duty] Set duty for ${cleanDateKey}: ${cleanIds.join(', ')}`);
       return res.json({ success: true, schedule: customDutySchedule });
     }
 
@@ -551,24 +725,26 @@ async function startServer() {
     persistSubscribers();
   };
 
-  // Save / Sync primary medical record (stores photo and all emergency details)
+  // Save / Sync primary medical record (sanitized, without cross-person photo leak)
   app.post('/api/records/primary', (req: Request, res: Response) => {
-    const record = req.body as MedicalRecordPayload;
-    if (!record || typeof record !== 'object') {
+    const record = sanitizeMedicalRecord(req.body);
+    if (!record) {
       return res.status(400).json({ error: 'Formato de ficha inválido' });
     }
 
-    record.updatedAt = new Date().toISOString();
-    // Guarantee photo is preserved if record had one previously
+    // Preserve previous photo only if no new photo was provided AND identity/keychain matches
     if (!record.foto && db.primaryRecord?.foto) {
-      record.foto = db.primaryRecord.foto;
+      const sameDni = !record.dni || !db.primaryRecord.dni || record.dni === db.primaryRecord.dni;
+      const sameKey = !record.keychainId || !db.primaryRecord.keychainId || record.keychainId === db.primaryRecord.keychainId;
+      if (sameDni && sameKey) {
+        record.foto = db.primaryRecord.foto;
+      }
     }
 
     db.primaryRecord = record;
 
-    if (record.keychainId && record.keychainId.trim()) {
-      const cleanKey = record.keychainId.trim().toUpperCase().replace(/^#/, '');
-      db.keychains[cleanKey] = record;
+    if (record.keychainId) {
+      db.keychains[record.keychainId] = record;
     }
 
     persistDb();
@@ -670,18 +846,311 @@ async function startServer() {
     });
   });
 
-  // Link a physical keychain number to a record
+  // Traveler Mode Geocoding & Nearby Emergency Services Proxy (avoids Nominatim browser 403)
+  const travelerCache = new Map<string, { expiresAt: number; payload: unknown }>();
+  const getTravelerCache = <T,>(key: string): T | null => {
+    const entry = travelerCache.get(key);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      travelerCache.delete(key);
+      return null;
+    }
+    return entry.payload as T;
+  };
+  const setTravelerCache = (key: string, payload: unknown, ttlMs = 10 * 60 * 1000) => {
+    travelerCache.set(key, { expiresAt: Date.now() + ttlMs, payload });
+    if (travelerCache.size > 400) {
+      const now = Date.now();
+      for (const [k, v] of travelerCache.entries()) {
+        if (now > v.expiresAt) travelerCache.delete(k);
+      }
+    }
+  };
+  const NOMINATIM_HEADERS = {
+    'User-Agent': 'VortexID-EmergencyApp/1.0 (contact@vortexid.org)',
+    Accept: 'application/json'
+  };
+
+  type TravelerCategory = 'hospital' | 'pharmacy' | 'police' | 'fuel';
+  interface TravelerServiceItem {
+    id: string;
+    name: string;
+    address: string;
+    locality: string;
+    lat: number;
+    lng: number;
+    distMeters: number;
+    distKm: number;
+  }
+  interface TravelerPlacePayload {
+    displayLabel: string;
+    searchLocality: string;
+    locality: string;
+    state: string;
+    road: string;
+  }
+
+  const haversineMetersServer = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+    const R = 6371000;
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+  };
+
+  const resolveTravelerPlace = async (lat: number, lng: number): Promise<TravelerPlacePayload | null> => {
+    const cacheKey = `rev:${lat.toFixed(3)},${lng.toFixed(3)}`;
+    const cached = getTravelerCache<{ success: boolean; place: TravelerPlacePayload | null }>(cacheKey);
+    if (cached) return cached.place;
+
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&zoom=16&lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`;
+      const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4000) });
+      if (resp.ok) {
+        const data = await resp.json();
+        const addr = data?.address || {};
+        const locality =
+          addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || addr.state_district || '';
+        const road = addr.road || '';
+        const state = addr.state || '';
+        const country = addr.country || '';
+        const displayLabel =
+          [road, locality, state].filter(Boolean).slice(0, 3).join(' · ') ||
+          (typeof data?.display_name === 'string' ? data.display_name.split(',').slice(0, 2).join(', ') : '');
+        const searchLocality = [locality, state, country].filter(Boolean).join(', ') || displayLabel;
+
+        if (displayLabel) {
+          const place: TravelerPlacePayload = { displayLabel, searchLocality, locality, state, road };
+          setTravelerCache(cacheKey, { success: true, place });
+          return place;
+        }
+      }
+    } catch {
+      // ignore timeout
+    }
+    return null;
+  };
+
+  const queryTravelerNearby = async (
+    category: TravelerCategory,
+    lat: number,
+    lng: number
+  ): Promise<TravelerServiceItem[]> => {
+    const cacheKey = `nearby:${category}:${lat.toFixed(2)},${lng.toFixed(2)}`;
+    const cached = getTravelerCache<{ success: boolean; items: TravelerServiceItem[] }>(cacheKey);
+    if (cached) return cached.items;
+
+    const fallbackName =
+      category === 'hospital'
+        ? 'Centro de Salud / Guardia'
+        : category === 'pharmacy'
+          ? 'Farmacia'
+          : category === 'police'
+            ? 'Dependencia Policial'
+            : 'Estación de Servicio';
+
+    const queryBox = async (searchTerm: string, deltaLat: number, deltaLng: number, maxDistMeters: number) => {
+      const west = (lng - deltaLng).toFixed(5);
+      const north = (lat + deltaLat).toFixed(5);
+      const east = (lng + deltaLng).toFixed(5);
+      const south = (lat - deltaLat).toFixed(5);
+      const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=12&bounded=1&viewbox=${west},${north},${east},${south}&q=${encodeURIComponent(searchTerm)}`;
+      const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4500) });
+      if (!resp.ok) return [] as TravelerServiceItem[];
+      const rows = await resp.json();
+      if (!Array.isArray(rows)) return [] as TravelerServiceItem[];
+
+      const list: TravelerServiceItem[] = [];
+      for (const row of rows) {
+        const rLat = parseFloat(row.lat);
+        const rLng = parseFloat(row.lon);
+        if (!Number.isFinite(rLat) || !Number.isFinite(rLng)) continue;
+        const distMeters = haversineMetersServer(lat, lng, rLat, rLng);
+        if (distMeters > maxDistMeters) continue;
+        const addr = row.address || {};
+        const name = String(row.name || addr.amenity || fallbackName).trim();
+        const street = [addr.road, addr.house_number].filter(Boolean).join(' ');
+        const locality = addr.city || addr.town || addr.village || addr.suburb || addr.county || '';
+        const addressText = street || (typeof row.display_name === 'string' ? row.display_name.split(',').slice(0, 2).join(', ') : locality);
+        list.push({
+          id: String(row.place_id || `${rLat}-${rLng}`),
+          name,
+          address: addressText || locality || 'Ver ubicación en mapa',
+          locality,
+          lat: rLat,
+          lng: rLng,
+          distMeters,
+          distKm: distMeters / 1000
+        });
+      }
+      return list;
+    };
+
+    const mergeUnique = (lists: TravelerServiceItem[][]) => {
+      const seen = new Set<string>();
+      const out: TravelerServiceItem[] = [];
+      for (const list of lists) {
+        for (const item of list) {
+          const dedup = `${item.name.toLowerCase()}|${item.address.toLowerCase()}`;
+          if (seen.has(dedup)) continue;
+          seen.add(dedup);
+          out.push(item);
+        }
+      }
+      return out.sort((a, b) => a.distMeters - b.distMeters).slice(0, 5);
+    };
+
+    try {
+      let results = await queryBox(category, 0.1, 0.12, 35000);
+      if (results.length === 0) {
+        results = await queryBox(category, 0.25, 0.3, 45000);
+      }
+      if (category === 'hospital' && results.length < 2) {
+        const clinics = await queryBox('clinic', 0.18, 0.22, 35000);
+        results = mergeUnique([results, clinics]);
+      } else {
+        results = mergeUnique([results]);
+      }
+
+      if (results.length === 0) {
+        const altTerm =
+          category === 'hospital'
+            ? 'centro de salud'
+            : category === 'pharmacy'
+              ? 'farmacia'
+              : category === 'police'
+                ? 'comisaria'
+                : 'estacion de servicio';
+        const widePrimary = await queryBox(category, 0.45, 0.55, 55000);
+        const wideAlt = widePrimary.length === 0 ? await queryBox(altTerm, 0.45, 0.55, 55000) : [];
+        results = mergeUnique([widePrimary, wideAlt]);
+      }
+
+      if (results.length > 0) {
+        setTravelerCache(cacheKey, { success: true, items: results });
+      }
+      return results;
+    } catch {
+      return [];
+    }
+  };
+
+  app.get('/api/traveler/reverse', async (req: Request, res: Response) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return res.status(400).json({ success: false, error: 'Coordenadas inválidas.' });
+    }
+    const place = await resolveTravelerPlace(lat, lng);
+    return res.json({ success: Boolean(place), place });
+  });
+
+  app.get('/api/traveler/place', async (req: Request, res: Response) => {
+    const q = String(req.query.q || '').trim().slice(0, 120);
+    if (q.length < 2) {
+      return res.status(400).json({ success: false, error: 'Ingresá una localidad válida.' });
+    }
+    const cacheKey = `place:${q.toLowerCase()}`;
+    const cached = getTravelerCache(cacheKey);
+    if (cached) return res.json(cached);
+
+    try {
+      const fullQuery = /argentina/i.test(q) ? q : `${q}, Argentina`;
+      const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&countrycodes=ar&q=${encodeURIComponent(fullQuery)}`;
+      const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4200) });
+      if (resp.ok) {
+        const results = await resp.json();
+        if (Array.isArray(results) && results.length > 0) {
+          const hit = results[0];
+          const lat = parseFloat(hit.lat);
+          const lng = parseFloat(hit.lon);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            const addr = hit.address || {};
+            const locality = addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || q;
+            const state = addr.state || '';
+            const road = addr.road || '';
+            const displayLabel = [locality, state].filter(Boolean).join(', ') || q;
+            const searchLocality = [locality, state, addr.country || 'Argentina'].filter(Boolean).join(', ');
+            const payload = {
+              success: true,
+              coords: { lat, lng, source: 'manual', timestamp: Date.now(), label: displayLabel },
+              place: { displayLabel, searchLocality, locality, state, road }
+            };
+            setTravelerCache(cacheKey, payload);
+            return res.json(payload);
+          }
+        }
+      }
+    } catch {
+      // ignore timeout
+    }
+    return res.json({ success: false, error: 'No se encontró esa localidad.' });
+  });
+
+  app.get('/api/traveler/nearby', async (req: Request, res: Response) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    const category = String(req.query.category || 'hospital').trim() as TravelerCategory;
+    const allowedCats = new Set(['hospital', 'pharmacy', 'police', 'fuel']);
+    if (!allowedCats.has(category) || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return res.status(400).json({ success: false, error: 'Parámetros de búsqueda inválidos.' });
+    }
+    const items = await queryTravelerNearby(category, lat, lng);
+    return res.json({ success: true, items });
+  });
+
+  app.get('/api/traveler/overview', async (req: Request, res: Response) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return res.status(400).json({ success: false, error: 'Coordenadas inválidas.' });
+    }
+    const cacheKey = `overview:${lat.toFixed(2)},${lng.toFixed(2)}`;
+    const cached = getTravelerCache(cacheKey);
+    if (cached) return res.json(cached);
+
+    const [place, hospital, pharmacy, police, fuel] = await Promise.all([
+      resolveTravelerPlace(lat, lng),
+      queryTravelerNearby('hospital', lat, lng),
+      queryTravelerNearby('pharmacy', lat, lng),
+      queryTravelerNearby('police', lat, lng),
+      queryTravelerNearby('fuel', lat, lng)
+    ]);
+
+    const payload = {
+      success: true,
+      place,
+      services: { hospital, pharmacy, police, fuel }
+    };
+    setTravelerCache(cacheKey, payload);
+    return res.json(payload);
+  });
+
+  // Link a physical keychain number to a record (never inherits another person's photo or cartoon SVG)
   app.post('/api/records/link', (req: Request, res: Response) => {
-    const { keychainId, record } = req.body as { keychainId?: string; record?: MedicalRecordPayload };
-    if (!keychainId || !record) {
-      return res.status(400).json({ error: 'Faltan parámetros requeridos.' });
+    const { keychainId, record } = (req.body || {}) as { keychainId?: string; record?: unknown };
+    const cleanId = typeof keychainId === 'string'
+      ? keychainId.trim().toUpperCase().replace(/^#/, '').replace(/[^A-Z0-9_-]/g, '').slice(0, 32)
+      : '';
+    const sanitized = sanitizeMedicalRecord(record);
+    if (!cleanId || !sanitized) {
+      return res.status(400).json({ error: 'Faltan parámetros requeridos o el formato del llavero/ficha es inválido.' });
     }
 
-    const cleanId = String(keychainId).trim().toUpperCase().replace(/^#/, '');
+    const existingSameKeychain = db.keychains[cleanId];
+    const resolvedPhoto =
+      sanitized.foto ||
+      (existingSameKeychain && existingSameKeychain.foto !== DEFAULT_VERIFIED_PHOTO
+        ? existingSameKeychain.foto
+        : undefined);
+
     const updatedRecord: MedicalRecordPayload = {
-      ...record,
+      ...sanitized,
       keychainId: cleanId,
-      foto: record.foto || db.primaryRecord?.foto || DEFAULT_VERIFIED_PHOTO,
+      foto: resolvedPhoto,
       updatedAt: new Date().toISOString()
     };
 
@@ -690,7 +1159,7 @@ async function startServer() {
     persistDb();
     autoUpsertSubscriberFromMedicalRecord(updatedRecord);
 
-    console.log(`[Vortex ID Link] Keychain #${cleanId} linked to ${record.nombre || 'titular'}`);
+    console.log(`[Vortex ID Link] Keychain #${cleanId} linked to ${updatedRecord.nombre || 'titular'}`);
     res.json({ success: true, record: updatedRecord });
   });
 
@@ -892,23 +1361,30 @@ async function startServer() {
 
   // Broadcast push alert to users and store (emergency SOS allowed; admin broadcasts require PIN)
   app.post('/api/push/broadcast', (req: Request, res: Response) => {
-    const alert = req.body;
-    if (!alert || !alert.title || !alert.body) {
-      return res.status(400).json({ error: 'Título y mensaje requeridos.' });
+    const alert = (req.body || {}) as Record<string, unknown>;
+    const rawTitle = typeof alert.title === 'string' ? alert.title.trim().slice(0, 140) : '';
+    const rawBody = typeof alert.body === 'string' ? alert.body.trim().slice(0, 600) : '';
+    if (rawTitle.length < 3 || rawBody.length < 3) {
+      return res.status(400).json({ error: 'Título y mensaje requeridos (mínimo 3 caracteres).' });
     }
 
-    const isEmergencyAlert = alert.type === 'emergency' || alert.urgent === true;
+    const allowedTypes = new Set(['emergency', 'pharmacy', 'weather', 'general']);
+    const normalizedType = allowedTypes.has(String(alert.type)) ? String(alert.type) : 'general';
+    const isEmergencyAlert = normalizedType === 'emergency' || alert.urgent === true;
     if (!isEmergencyAlert && !isValidAdminPin(req)) {
       return res.status(401).json({ error: 'PIN de administrador requerido para emitir comunicados generales.' });
     }
 
+    const rawDataUrl = typeof alert.dataUrl === 'string' ? alert.dataUrl.trim() : '/';
+    const safeDataUrl = rawDataUrl.startsWith('/') && !rawDataUrl.startsWith('//') ? rawDataUrl.slice(0, 200) : '/';
+
     const newAlert = {
-      id: alert.id || `alert-${Date.now()}`,
-      type: alert.type || 'general',
-      title: alert.title,
-      body: alert.body,
-      timestamp: alert.timestamp || new Date().toISOString(),
-      dataUrl: alert.dataUrl || '/',
+      id: typeof alert.id === 'string' ? alert.id.slice(0, 64) : `alert-${Date.now()}`,
+      type: normalizedType,
+      title: rawTitle,
+      body: rawBody,
+      timestamp: new Date().toISOString(),
+      dataUrl: safeDataUrl,
       urgent: Boolean(alert.urgent)
     };
 
@@ -948,7 +1424,7 @@ async function startServer() {
     }
   };
 
-  app.post('/api/feedback', (req: Request, res: Response) => {
+  app.post('/api/feedback', feedbackLimiter, (req: Request, res: Response) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
     if (rawMessage.length < 5 || rawMessage.length > 1200) {

@@ -21,7 +21,7 @@ import {
   verifyActivationCode,
   unlockMembershipLocally
 } from '../utils/systemConfig';
-import { playChirp } from '../utils/callHandler';
+import { playChirp, openExternalUrl } from '../utils/callHandler';
 
 interface MembershipGateCardProps {
   systemConfig: SystemConfig;
@@ -81,7 +81,7 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
       nombre: applicantName,
       dni: applicantDni
     });
-    window.open(url, '_blank', 'noopener,noreferrer');
+    openExternalUrl(url);
   };
 
   const handleVerifyCode = async (e: React.FormEvent) => {

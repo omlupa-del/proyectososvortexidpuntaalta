@@ -12,19 +12,31 @@ import {
   ChevronDown,
   ChevronUp,
   CheckSquare,
-  Square
+  Square,
+  AlertTriangle,
+  Search,
+  Loader2,
+  X
 } from 'lucide-react';
 import {
   Coordinates,
   isVerifiedEmergencyCoords,
+  isCoarseLocation,
   isWithinPuntaAltaArea,
-  describePuntaAltaLocation,
   getNearbyMapSearchUrl,
+  getDirectionsUrl,
   getCoordsFreshnessInfo,
-  reverseGeocodeAnyLocation
+  reverseGeocodeDetailedLocation,
+  geocodeAnyCityOrPlace,
+  fetchNearbyTravelerServices,
+  fetchTravelerOverview,
+  formatPharmacyDistanceBadge,
+  ResolvedPlaceInfo,
+  TravelerServiceCategory,
+  NearbyServiceResult
 } from '../utils/geo';
 import { MedicalRecord, buildSosMessage, hasMedicalData } from '../utils/medicalData';
-import { triggerDirectCall, formatWhatsAppNumber, playChirp } from '../utils/callHandler';
+import { triggerDirectCall, formatWhatsAppNumber, playChirp, openExternalUrl } from '../utils/callHandler';
 
 const TRAVELER_STORAGE_KEY = 'vortex_traveler_mode_v1';
 const TRAVELER_CHECKLIST_KEY = 'vortex_traveler_checklist_v1';
@@ -47,6 +59,54 @@ const NATIONAL_ROUTE_NUMBERS = [
   { id: '149', number: '149', title: 'Asistencia Vial', subtitle: 'Ayuda en rutas arg.', icon: '🛣️' }
 ];
 
+const SERVICE_CATEGORIES: Array<{
+  id: TravelerServiceCategory;
+  icon: string;
+  label: string;
+  mapsQuery: string;
+  tileClasses: string;
+}> = [
+  {
+    id: 'hospital',
+    icon: '🏥',
+    label: 'Hospital / Guardia',
+    mapsQuery: 'hospital guardia medica emergencias',
+    tileClasses:
+      'bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border-rose-300 dark:border-rose-500/60'
+  },
+  {
+    id: 'pharmacy',
+    icon: '💊',
+    label: 'Farmacia',
+    mapsQuery: 'farmacia de turno abierta',
+    tileClasses:
+      'bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border-emerald-300 dark:border-emerald-500/60'
+  },
+  {
+    id: 'police',
+    icon: '🚓',
+    label: 'Comisaría',
+    mapsQuery: 'comisaria policia',
+    tileClasses:
+      'bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border-blue-300 dark:border-blue-500/60'
+  },
+  {
+    id: 'fuel',
+    icon: '⛽',
+    label: 'Estación de Servicio',
+    mapsQuery: 'estacion de servicio combustible',
+    tileClasses:
+      'bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border-amber-300 dark:border-amber-500/60'
+  }
+];
+
+const EMPTY_OVERVIEW: Record<TravelerServiceCategory, NearbyServiceResult[]> = {
+  hospital: [],
+  pharmacy: [],
+  police: [],
+  fuel: []
+};
+
 const DEFAULT_CHECKLIST = [
   { id: 'qr', label: 'Credencial QR / Llavero Vortex ID visible y offline', checked: false },
   { id: 'docs', label: 'DNI, carnet de Obra Social y seguro automotor', checked: false },
@@ -61,8 +121,15 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   medicalRecord,
   onOpenQrModal
 }) => {
-  const verifiedCoords = isVerifiedEmergencyCoords(coords) ? coords : null;
-  const isOutsidePuntaAlta = Boolean(verifiedCoords && !isWithinPuntaAltaArea(verifiedCoords));
+  // Only accept device coords that are genuinely accurate (reject coarse >1500m ISP/IP guesses automatically)
+  const accurateDeviceCoords =
+    coords && isVerifiedEmergencyCoords(coords) && !isCoarseLocation(coords) ? coords : null;
+  const coarseHintCoords =
+    coords && isCoarseLocation(coords) ? coords : ipFallback && isCoarseLocation(ipFallback) ? ipFallback : null;
+
+  const isOutsidePuntaAlta = Boolean(
+    accurateDeviceCoords && !isWithinPuntaAltaArea(accurateDeviceCoords)
+  );
 
   const [manualEnabled, setManualEnabled] = useState<boolean>(() => {
     try {
@@ -73,7 +140,26 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   });
   const [dismissedAutoExpand, setDismissedAutoExpand] = useState<boolean>(false);
   const [customCityQuery, setCustomCityQuery] = useState<string>('');
-  const [resolvedRouteLabel, setResolvedRouteLabel] = useState<string | null>(null);
+  const [manualOrigin, setManualOrigin] = useState<{
+    coords: Coordinates;
+    place: ResolvedPlaceInfo;
+  } | null>(null);
+  const [isLocatingCity, setIsLocatingCity] = useState<boolean>(false);
+  const [citySearchError, setCitySearchError] = useState<string>('');
+
+  const [resolvedPlace, setResolvedPlace] = useState<ResolvedPlaceInfo | null>(null);
+  const [coarseResolvedPlace, setCoarseResolvedPlace] = useState<ResolvedPlaceInfo | null>(null);
+
+  const [overviewServices, setOverviewServices] =
+    useState<Record<TravelerServiceCategory, NearbyServiceResult[]>>(EMPTY_OVERVIEW);
+  const [isLoadingOverview, setIsLoadingOverview] = useState<boolean>(false);
+  const [overviewDone, setOverviewDone] = useState<boolean>(false);
+
+  const [selectedCategory, setSelectedCategory] = useState<TravelerServiceCategory | null>('hospital');
+  const [nearbyServices, setNearbyServices] = useState<NearbyServiceResult[]>([]);
+  const [isSearchingServices, setIsSearchingServices] = useState<boolean>(false);
+  const [serviceSearchDone, setServiceSearchDone] = useState<boolean>(false);
+
   const [showChecklist, setShowChecklist] = useState<boolean>(false);
   const [checklist, setChecklist] = useState<Array<{ id: string; label: string; checked: boolean }>>(() => {
     try {
@@ -90,22 +176,99 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
   const isExpanded = manualEnabled || (isOutsidePuntaAlta && !dismissedAutoExpand);
   const hasRecord = hasMedicalData(medicalRecord);
-  const freshness = verifiedCoords ? getCoordsFreshnessInfo(verifiedCoords) : null;
 
+  // Active reference coordinate: user's explicit city/zone selection takes precedence if active, otherwise accurate device GPS
+  const activeCoords = manualOrigin?.coords || accurateDeviceCoords;
+  const activePlace = manualOrigin?.place || resolvedPlace;
+  const freshness = !manualOrigin && accurateDeviceCoords ? getCoordsFreshnessInfo(accurateDeviceCoords) : null;
+
+  // Resolve city/province for coarse hint so desktop/indoor users can optionally use it in 1 click
   useEffect(() => {
-    if (!isExpanded || !verifiedCoords || isWithinPuntaAltaArea(verifiedCoords)) {
+    if (!isExpanded || !coarseHintCoords || accurateDeviceCoords || manualOrigin) {
+      setCoarseResolvedPlace(null);
       return;
     }
     let active = true;
-    reverseGeocodeAnyLocation(verifiedCoords).then((label) => {
-      if (active && label) {
-        setResolvedRouteLabel(label);
-      }
+    reverseGeocodeDetailedLocation(coarseHintCoords).then((info) => {
+      if (active) setCoarseResolvedPlace(info);
     });
     return () => {
       active = false;
     };
-  }, [isExpanded, verifiedCoords]);
+  }, [isExpanded, coarseHintCoords?.lat, coarseHintCoords?.lng, Boolean(accurateDeviceCoords), Boolean(manualOrigin)]);
+
+  // Automatically resolve locality/province AND load all 4 service categories whenever activeCoords updates
+  useEffect(() => {
+    if (!isExpanded || !activeCoords) {
+      if (!manualOrigin) setResolvedPlace(null);
+      setOverviewServices(EMPTY_OVERVIEW);
+      setOverviewDone(false);
+      return;
+    }
+
+    let active = true;
+    setIsLoadingOverview(true);
+    setOverviewDone(false);
+    if (!manualOrigin) setResolvedPlace(null);
+
+    fetchTravelerOverview(activeCoords)
+      .then((res) => {
+        if (!active) return;
+        if (!manualOrigin && res.place) {
+          setResolvedPlace(res.place);
+        }
+        setOverviewServices(res.services);
+        setOverviewDone(true);
+      })
+      .finally(() => {
+        if (active) setIsLoadingOverview(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isExpanded, Boolean(manualOrigin), activeCoords?.lat, activeCoords?.lng]);
+
+  // Keep expanded category list synced with overview or refresh if missing
+  useEffect(() => {
+    if (!isExpanded || !selectedCategory || !activeCoords) {
+      setNearbyServices([]);
+      setServiceSearchDone(false);
+      return;
+    }
+
+    const fromOverview = overviewServices[selectedCategory];
+    if (overviewDone) {
+      if (fromOverview && fromOverview.length > 0) {
+        setNearbyServices(fromOverview);
+        setServiceSearchDone(true);
+        setIsSearchingServices(false);
+        return;
+      }
+    }
+
+    if (isLoadingOverview) {
+      setIsSearchingServices(true);
+      return;
+    }
+
+    let active = true;
+    setIsSearchingServices(true);
+    setServiceSearchDone(false);
+    fetchNearbyTravelerServices(selectedCategory, activeCoords)
+      .then((results) => {
+        if (active) {
+          setNearbyServices(results);
+          setServiceSearchDone(true);
+        }
+      })
+      .finally(() => {
+        if (active) setIsSearchingServices(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isExpanded, selectedCategory, activeCoords?.lat, activeCoords?.lng, overviewDone, isLoadingOverview, overviewServices]);
 
   const handleToggleTravelerMode = () => {
     playChirp('click');
@@ -123,6 +286,71 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     }
   };
 
+  const handleManualCitySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = customCityQuery.trim();
+    if (!q) return;
+
+    playChirp('click');
+    setCitySearchError('');
+    setIsLocatingCity(true);
+    try {
+      const hit = await geocodeAnyCityOrPlace(q);
+      if (hit) {
+        playChirp('success');
+        setManualOrigin(hit);
+        setResolvedPlace(hit.place);
+        if (!selectedCategory) setSelectedCategory('hospital');
+      } else {
+        setCitySearchError('No pudimos ubicar esa localidad. Probá con nombre y provincia (ej: "Villa Carlos Paz, Córdoba").');
+      }
+    } finally {
+      setIsLocatingCity(false);
+    }
+  };
+
+  const handleUseCoarseArea = () => {
+    if (!coarseHintCoords) return;
+    playChirp('click');
+    const fallbackLabel =
+      coarseResolvedPlace?.displayLabel ||
+      coarseHintCoords.label ||
+      `${coarseHintCoords.lat.toFixed(3)}, ${coarseHintCoords.lng.toFixed(3)}`;
+    const fallbackLocality =
+      coarseResolvedPlace?.locality || coarseHintCoords.label || 'Tu zona actual';
+    const fallbackPlace: ResolvedPlaceInfo = coarseResolvedPlace || {
+      displayLabel: fallbackLabel,
+      searchLocality: `${fallbackLocality}, Argentina`,
+      locality: fallbackLocality,
+      state: '',
+      road: ''
+    };
+    setManualOrigin({
+      coords: { ...coarseHintCoords, source: 'manual', timestamp: Date.now(), label: fallbackLabel },
+      place: fallbackPlace
+    });
+    setResolvedPlace(fallbackPlace);
+    if (!selectedCategory) setSelectedCategory('hospital');
+  };
+
+  const handleClearManualOrigin = () => {
+    playChirp('click');
+    setManualOrigin(null);
+    setCustomCityQuery('');
+    setCitySearchError('');
+  };
+
+  const handleSelectCategory = (catId: TravelerServiceCategory) => {
+    playChirp('click');
+    if (selectedCategory === catId) {
+      setSelectedCategory(null);
+      setNearbyServices([]);
+      setServiceSearchDone(false);
+      return;
+    }
+    setSelectedCategory(catId);
+  };
+
   const toggleChecklistItem = (id: string) => {
     playChirp('click');
     setChecklist((prev) => {
@@ -136,15 +364,16 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     });
   };
 
-  const buildNearbySearchLink = (term: string): string => {
-    const cleanCity = customCityQuery.trim();
-    if (cleanCity) {
-      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${term} cerca de ${cleanCity}`)}`;
+  const buildAnchoredMapsLink = (mapsQuery: string): string => {
+    const typedCity = customCityQuery.trim();
+    const context = activePlace?.searchLocality || (typedCity ? `${typedCity}, Argentina` : null);
+    if (context) {
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${mapsQuery} cerca de ${context}`)}`;
     }
-    if (verifiedCoords) {
-      return getNearbyMapSearchUrl(term, verifiedCoords);
+    if (activeCoords) {
+      return getNearbyMapSearchUrl(mapsQuery, activeCoords, null);
     }
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${term} cerca de mi ubicacion`)}`;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`;
   };
 
   const handleWhatsAppCheckIn = (mode: 'checkin' | 'sos', target: 'Familiar' | 'Amigo' | 'Cualquiera') => {
@@ -159,18 +388,21 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
     let text = '';
     if (mode === 'sos') {
-      text = buildSosMessage(medicalRecord, verifiedCoords, ipFallback);
+      text = buildSosMessage(medicalRecord, activeCoords, coarseHintCoords);
     } else {
       const travelerName = medicalRecord?.nombre ? ` (${medicalRecord.nombre})` : '';
-      const placeNote = resolvedRouteLabel || (verifiedCoords ? describePuntaAltaLocation(verifiedCoords) : customCityQuery.trim() || 'en viaje');
+      const placeNote =
+        activePlace?.displayLabel ||
+        customCityQuery.trim() ||
+        'en ruta';
       const lines = [
         `🧭 *AVISO DE VIAJE · VORTEX ID${travelerName}*`,
-        `✅ Te comparto mi ubicación actual en ruta (${placeNote}):`
+        `✅ Te comparto mi ubicación actual (${placeNote}):`
       ];
-      if (verifiedCoords) {
-        lines.push(`https://www.google.com/maps?q=${verifiedCoords.lat},${verifiedCoords.lng}`);
+      if (activeCoords) {
+        lines.push(`https://www.google.com/maps?q=${activeCoords.lat},${activeCoords.lng}`);
       } else {
-        lines.push('📍 GPS sin señal en este momento (aviso enviado desde la app).');
+        lines.push('📍 GPS exacto sin señal en este momento (aviso enviado desde la app).');
       }
       const now = new Date();
       lines.push(`🕒 ${now.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} hs`);
@@ -180,15 +412,21 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     const url = waNum
       ? `https://wa.me/${waNum}?text=${encodeURIComponent(text)}`
       : `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    openExternalUrl(url);
   };
 
   const completedChecklistCount = checklist.filter((c) => c.checked).length;
+  const activeCategoryMeta = SERVICE_CATEGORIES.find((c) => c.id === selectedCategory) || null;
+  const locationHeadline = activePlace
+    ? [activePlace.locality, activePlace.state].filter(Boolean).join(', ') || activePlace.displayLabel
+    : '';
+  const coarseCityLabel =
+    coarseResolvedPlace?.locality || coarseHintCoords?.label || '';
 
   return (
     <section
       id="modo-viajero"
-      aria-label="Modo Viajero y Asistencia en Ruta"
+      aria-label="Modo Viajero y Asistencia en Todo el País"
       className={`my-5 rounded-2xl border transition-all shadow-xl overflow-hidden ${
         isExpanded
           ? 'bg-gradient-to-b from-white dark:from-[#071936] via-sky-50/70 dark:via-[#07132c] to-slate-50 dark:to-[#050b1f] border-2 border-sky-300 dark:border-cyan-400/80 shadow-cyan-950/40'
@@ -209,41 +447,38 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 : 'bg-white dark:bg-[#0a1a3d] border-slate-300 dark:border-[#25498a] text-sky-700 dark:text-cyan-300'
             }`}
           >
-            <Compass className={`w-5 h-5 ${isExpanded ? 'animate-pulse' : ''}`} aria-hidden="true" />
+            <Compass className="w-5 h-5" aria-hidden="true" />
           </div>
           <div className="min-w-0 max-w-xl">
-            <div className="flex items-center justify-center gap-2 flex-wrap">
-              <h2 className="text-sm sm:text-base font-black font-heading tracking-wide text-slate-900 dark:text-white">
-                MODO VIAJERO · RUTA Y VACACIONES
-              </h2>
-              {isOutsidePuntaAlta && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-400/60">
-                  Fuera de Punta Alta
-                </span>
-              )}
-              {isExpanded && !isOutsidePuntaAlta && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 dark:bg-cyan-500/20 text-sky-800 dark:text-cyan-200 border border-cyan-400/50">
-                  Activo
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] mt-0.5">
-              Guardias cercanas, emergencias nacionales (911/107/149) y aviso GPS en ruta
+            <h2 className="text-sm sm:text-base font-black font-heading tracking-wide text-slate-900 dark:text-white text-balance">
+              MODO VIAJERO · ASISTENCIA EN TODO EL PAÍS
+            </h2>
+            <p className="text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] mt-0.5 leading-snug">
+              Detecta hospitales, farmacias, comisarías y estaciones de servicio reales en cualquier ciudad o provincia según tu ubicación
             </p>
+            {(isOutsidePuntaAlta || isExpanded) && (
+              <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 mt-1">
+                {locationHeadline
+                  ? `Zona activa: ${locationHeadline}`
+                  : isOutsidePuntaAlta
+                    ? 'En viaje · Radar nacional activo'
+                    : 'Cobertura nacional en rutas y provincias'}
+              </p>
+            )}
           </div>
         </button>
 
         <button
           type="button"
           onClick={handleToggleTravelerMode}
-          className={`min-h-[38px] px-4 py-1.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 ${
+          className={`min-h-[44px] px-5 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 ${
             isExpanded
               ? 'bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-sky-300 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200'
               : 'bg-sky-100 dark:bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/60 text-sky-800 dark:text-cyan-200'
           }`}
           aria-expanded={isExpanded}
         >
-          <span>{isExpanded ? 'Ocultar' : 'Activar'}</span>
+          <span>{isExpanded ? 'Ocultar' : 'Activar Modo Viajero'}</span>
           {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         </button>
       </div>
@@ -254,32 +489,73 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
           {/* 1. Live Location & Destination Search */}
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-cyan-300 block">
-                  Posición actual en viaje
+              <div className="min-w-0 flex-1">
+                <span className="text-[11px] font-bold text-sky-700 dark:text-cyan-300 block">
+                  {manualOrigin ? 'Localidad fijada para tu búsqueda' : 'Tu ubicación detectada'}
                 </span>
-                {verifiedCoords ? (
-                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
-                    ✅ {resolvedRouteLabel || describePuntaAltaLocation(verifiedCoords)} ·{' '}
-                    <span className="font-mono text-[11px] text-sky-800 dark:text-cyan-200">
-                      {verifiedCoords.lat.toFixed(4)}, {verifiedCoords.lng.toFixed(4)}
+                {manualOrigin ? (
+                  <p className="text-xs font-semibold text-sky-800 dark:text-cyan-200 mt-0.5">
+                    {manualOrigin.place.displayLabel} ·{' '}
+                    <span className="font-mono tabular-nums text-[11px]">
+                      {manualOrigin.coords.lat.toFixed(4)}, {manualOrigin.coords.lng.toFixed(4)}
                     </span>
-                    {freshness?.ageLabel ? ` (${freshness.ageLabel})` : ''}
                   </p>
+                ) : accurateDeviceCoords ? (
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                    {activePlace?.displayLabel || 'Detectando ciudad y provincia…'} ·{' '}
+                    <span className="font-mono tabular-nums text-[11px] text-sky-800 dark:text-cyan-200">
+                      {accurateDeviceCoords.lat.toFixed(4)}, {accurateDeviceCoords.lng.toFixed(4)}
+                    </span>
+                    {freshness?.accuracyMeters ? ` (±${freshness.accuracyMeters}m` : ' ('}
+                    {freshness?.ageLabel ? ` · ${freshness.ageLabel})` : ')'}
+                  </p>
+                ) : coarseHintCoords ? (
+                  <div className="mt-0.5 space-y-1.5">
+                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-start gap-1.5 leading-snug">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                      <span>
+                        Señal aproximada de red
+                        {typeof coarseHintCoords.accuracy === 'number'
+                          ? ` (±${Math.max(1, Math.round(coarseHintCoords.accuracy / 1000))} km)`
+                          : ''}
+                        {coarseCityLabel ? ` cerca de ${coarseCityLabel}` : ''}. Activá el GPS del teléfono o elegí tu ciudad para ver servicios exactos.
+                      </span>
+                    </p>
+                    {coarseCityLabel && (
+                      <button
+                        type="button"
+                        onClick={handleUseCoarseArea}
+                        className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/70 dark:hover:bg-amber-900/70 border border-amber-400/60 text-amber-900 dark:text-amber-200 text-xs font-bold transition"
+                      >
+                        Buscar servicios cerca de {coarseCityLabel}
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 mt-0.5">
-                    ⚠️ {gpsStatus || 'Activá el GPS o escribí la ciudad/ruta donde estás.'}
+                    {gpsStatus || 'Activá el GPS o escribí la ciudad o provincia donde estás.'}
                   </p>
                 )}
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {verifiedCoords && (
+                {manualOrigin && (
+                  <button
+                    type="button"
+                    onClick={handleClearManualOrigin}
+                    className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-[#0d1d45] dark:hover:bg-[#152d68] text-slate-800 dark:text-slate-200 text-xs font-bold flex items-center gap-1 transition"
+                    title="Volver a usar el GPS del teléfono"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Usar GPS</span>
+                  </button>
+                )}
+                {activeCoords && (
                   <a
-                    href={`https://www.google.com/maps?q=${verifiedCoords.lat},${verifiedCoords.lng}`}
+                    href={`https://www.google.com/maps?q=${activeCoords.lat},${activeCoords.lng}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/70 hover:bg-emerald-800 border border-emerald-300 dark:border-emerald-500/60 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-1 transition"
+                    className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/70 hover:bg-emerald-100 dark:hover:bg-emerald-800 border border-emerald-300 dark:border-emerald-500/60 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-1 transition"
                   >
                     <ExternalLink className="w-3 h-3" />
                     <span>Mi punto</span>
@@ -287,80 +563,214 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={onRequestCoords}
-                  className="px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] text-xs font-bold flex items-center gap-1 transition"
+                  onClick={() => {
+                    playChirp('click');
+                    if (manualOrigin) setManualOrigin(null);
+                    onRequestCoords();
+                  }}
+                  className="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] text-xs font-bold flex items-center gap-1 transition"
                 >
                   <RefreshCw className="w-3 h-3" />
-                  <span>{verifiedCoords ? 'Actualizar GPS' : 'Activar GPS'}</span>
+                  <span>{accurateDeviceCoords ? 'Actualizar GPS' : 'Activar GPS'}</span>
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
-              <input
-                type="text"
-                value={customCityQuery}
-                onChange={(e) => setCustomCityQuery(e.target.value)}
-                placeholder="Ciudad, balneario o ruta manual (ej: Pehuen Co, Bahía Blanca, Ruta 3)"
-                className="w-full py-1.5 px-3 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-400 focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-              />
-            </div>
+            <form onSubmit={handleManualCitySubmit} className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <MapPin className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={customCityQuery}
+                  onChange={(e) => {
+                    setCustomCityQuery(e.target.value);
+                    if (citySearchError) setCitySearchError('');
+                  }}
+                  placeholder="Localidad, provincia o ruta (ej: Villa Carlos Paz, Córdoba)"
+                  className="min-h-[44px] w-full py-1.5 pl-8 pr-3 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-400 focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isLocatingCity || !customCityQuery.trim()}
+                className="min-h-[44px] px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
+              >
+                {isLocatingCity ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                <span>{isLocatingCity ? 'Ubicando…' : 'Fijar lugar'}</span>
+              </button>
+            </form>
+
+            {citySearchError && (
+              <p className="text-[11px] font-semibold text-red-700 dark:text-red-400">
+                {citySearchError}
+              </p>
+            )}
           </div>
 
-          {/* 2. 1-Tap Radar for Hospitals, Pharmacies, Police & Fuel Anywhere */}
-          <div className="space-y-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-cyan-300 flex items-center gap-1.5">
-              <Navigation className="w-3.5 h-3.5" />
-              <span>Buscar cerca tuyo en Google Maps {customCityQuery.trim() ? `(${customCityQuery.trim()})` : ''}</span>
-            </span>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <a
-                href={buildNearbySearchLink('hospital guardia medica emergencias')}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-300 dark:border-rose-500/60 text-slate-900 dark:text-white flex flex-col items-center text-center gap-1 transition active:scale-95"
-              >
-                <span className="text-lg">🏥</span>
-                <span className="text-xs font-bold leading-tight">Guardia / Hospital</span>
-              </a>
-
-              <a
-                href={buildNearbySearchLink('farmacia de turno abierta')}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-500/60 text-slate-900 dark:text-white flex flex-col items-center text-center gap-1 transition active:scale-95"
-              >
-                <span className="text-lg">💊</span>
-                <span className="text-xs font-bold leading-tight">Farmacia Abierta</span>
-              </a>
-
-              <a
-                href={buildNearbySearchLink('comisaria policia')}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-300 dark:border-blue-500/60 text-slate-900 dark:text-white flex flex-col items-center text-center gap-1 transition active:scale-95"
-              >
-                <span className="text-lg">🚓</span>
-                <span className="text-xs font-bold leading-tight">Comisaría</span>
-              </a>
-
-              <a
-                href={buildNearbySearchLink('estacion de servicio gomería auxilio')}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-300 dark:border-amber-500/60 text-slate-900 dark:text-white flex flex-col items-center text-center gap-1 transition active:scale-95"
-              >
-                <span className="text-lg">⛽</span>
-                <span className="text-xs font-bold leading-tight">Combustible / Auxilio</span>
-              </a>
+          {/* 2. Automatic Nearby Services Radar (Hospital, Pharmacy, Police, Fuel anywhere in the country) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-bold text-sky-700 dark:text-cyan-300 flex items-center gap-1.5">
+                <Navigation className="w-3.5 h-3.5" />
+                <span>
+                  Servicios cercanos{' '}
+                  {locationHeadline
+                    ? `en ${locationHeadline}`
+                    : activeCoords
+                      ? 'a tu ubicación actual'
+                      : '(activá GPS o fijá tu localidad)'}
+                </span>
+              </span>
+              {isLoadingOverview && activeCoords && (
+                <span className="text-[11px] text-sky-700 dark:text-cyan-300 flex items-center gap-1">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>Escaneando zona…</span>
+                </span>
+              )}
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {SERVICE_CATEGORIES.map((cat) => {
+                const isSelected = selectedCategory === cat.id;
+                const items = overviewServices[cat.id] || [];
+                const topHit = items[0];
+
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleSelectCategory(cat.id)}
+                    aria-pressed={isSelected}
+                    className={`min-h-[72px] p-3 rounded-xl border text-left text-slate-900 dark:text-white flex items-center justify-between gap-2.5 transition active:scale-[0.98] ${
+                      cat.tileClasses
+                    } ${isSelected ? 'ring-2 ring-sky-500 dark:ring-cyan-400 shadow-md' : ''}`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="text-xl shrink-0 mt-0.5">{cat.icon}</span>
+                      <div className="min-w-0">
+                        <span className="text-xs font-black block leading-tight">{cat.label}</span>
+                        {!activeCoords ? (
+                          <span className="text-[11px] text-slate-600 dark:text-[#9db6dd] block mt-0.5">
+                            Esperando ubicación…
+                          </span>
+                        ) : isLoadingOverview && !overviewDone ? (
+                          <span className="text-[11px] text-slate-600 dark:text-[#9db6dd] block mt-0.5">
+                            Buscando el más cercano…
+                          </span>
+                        ) : topHit ? (
+                          <span className="text-[11px] text-slate-700 dark:text-slate-200 block truncate mt-0.5">
+                            <strong className="font-bold">{topHit.name}</strong> ·{' '}
+                            <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-bold">
+                              {formatPharmacyDistanceBadge(topHit.distMeters)}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-600 dark:text-[#9db6dd] block mt-0.5">
+                            Tocá para buscar en Maps
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold text-sky-700 dark:text-cyan-300 shrink-0">
+                      {isSelected ? 'Ocultar' : topHit ? `${items.length} ver` : 'Abrir'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeCategoryMeta && (
+              <div className="p-3 rounded-xl bg-white dark:bg-[#050b1f] border border-sky-300 dark:border-[#1e4594] space-y-2.5 animate-fade-in">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span>{activeCategoryMeta.icon}</span>
+                    <span>
+                      {activeCategoryMeta.label}{' '}
+                      {activePlace?.locality ? `en ${activePlace.locality}` : 'más cercanos'}
+                    </span>
+                  </span>
+                  {activeCoords && (
+                    <a
+                      href={buildAnchoredMapsLink(activeCategoryMeta.mapsQuery)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-bold text-sky-700 dark:text-cyan-300 hover:underline flex items-center gap-1 shrink-0"
+                    >
+                      <span>Abrir todo en Google Maps</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+
+                {!activeCoords ? (
+                  <p className="text-xs text-amber-700 dark:text-amber-300 leading-snug">
+                    Activá el <strong>GPS</strong> o escribí arriba tu ciudad o provincia y tocá <strong>Fijar lugar</strong> para listar los servicios reales más cercanos a donde estás.
+                  </p>
+                ) : isSearchingServices ? (
+                  <div className="py-3 flex items-center justify-center gap-2 text-xs text-sky-700 dark:text-cyan-300">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Buscando {activeCategoryMeta.label.toLowerCase()} cercanos…</span>
+                  </div>
+                ) : nearbyServices.length > 0 ? (
+                  <div className="space-y-2">
+                    {nearbyServices.map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#081534] border border-slate-200 dark:border-[#1b3675] flex items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                              {item.name}
+                            </span>
+                            <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                              {formatPharmacyDistanceBadge(item.distMeters)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] truncate mt-0.5">
+                            {item.address}
+                            {item.locality && !item.address.toLowerCase().includes(item.locality.toLowerCase())
+                              ? ` · ${item.locality}`
+                              : ''}
+                          </p>
+                        </div>
+
+                        <a
+                          href={getDirectionsUrl(
+                            { name: item.name, address: item.address, lat: item.lat, lng: item.lng },
+                            activeCoords
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition active:scale-95"
+                        >
+                          <Navigation className="w-3 h-3" />
+                          <span>Ir</span>
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                ) : serviceSearchDone ? (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600 dark:text-[#9db6dd]">
+                    <span>No encontramos registros directos en el mapa local para esa categoría dentro de 55 km.</span>
+                    <a
+                      href={buildAnchoredMapsLink(activeCategoryMeta.mapsQuery)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+                    >
+                      <span>Ver en Google Maps</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                ) : null}
+              </div>
+            )}
           </div>
 
           {/* 3. National & Highway Emergency Direct Dial */}
           <div className="space-y-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+            <span className="text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
               <Phone className="w-3.5 h-3.5" />
               <span>Emergencias Nacionales, Ruta y Costa (1 toque)</span>
             </span>
@@ -371,7 +781,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => triggerDirectCall(item.number, item.title, 'emergency')}
-                  className="p-2.5 rounded-xl bg-white dark:bg-[#07122c] hover:bg-sky-100 dark:hover:bg-[#10234f] border border-slate-300 dark:border-[#1e3f8f] hover:border-emerald-500 dark:hover:border-emerald-400/70 text-left flex items-center justify-between gap-2 transition active:scale-95"
+                  className="min-h-[52px] p-2.5 rounded-xl bg-white dark:bg-[#07122c] hover:bg-sky-100 dark:hover:bg-[#10234f] border border-slate-300 dark:border-[#1e3f8f] hover:border-emerald-500 dark:hover:border-emerald-400/70 text-left flex items-center justify-between gap-2 transition active:scale-95"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -380,7 +790,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     </div>
                     <span className="text-[10px] text-slate-600 dark:text-[#9db6dd] block truncate">{item.subtitle}</span>
                   </div>
-                  <span className="text-sm font-black font-mono text-emerald-700 dark:text-emerald-400 shrink-0">
+                  <span className="text-sm font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
                     {item.number}
                   </span>
                 </button>
@@ -390,15 +800,15 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
           {/* 4. Traveler Check-in & Route SOS via WhatsApp */}
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-emerald-300 dark:border-emerald-500/40 space-y-2.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 block">
-              📲 Avisar ubicación en viaje por WhatsApp
+            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 block">
+              Avisar ubicación en viaje por WhatsApp
             </span>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => handleWhatsAppCheckIn('checkin', medicalRecord?.cfam ? 'Familiar' : 'Cualquiera')}
-                className="py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow transition active:scale-95"
+                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow transition active:scale-95"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Avisar «Estoy bien en viaje» + GPS</span>
@@ -407,10 +817,10 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
               <button
                 type="button"
                 onClick={() => handleWhatsAppCheckIn('sos', medicalRecord?.cfam ? 'Familiar' : 'Cualquiera')}
-                className="py-2.5 px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow transition active:scale-95"
+                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow transition active:scale-95"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>🚨 SOS en Ruta + Ficha Médica</span>
+                <span>SOS en Ruta + Ficha Médica</span>
               </button>
             </div>
           </div>
@@ -420,7 +830,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
             <button
               type="button"
               onClick={onOpenQrModal}
-              className="py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-sky-300 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+              className="min-h-[44px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-sky-300 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
             >
               <QrCode className="w-4 h-4" />
               <span>
@@ -433,7 +843,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
             <button
               type="button"
               onClick={() => setShowChecklist((v) => !v)}
-              className="py-2 px-3 rounded-xl bg-white dark:bg-[#071330] hover:bg-sky-100 dark:hover:bg-[#0c2050] border border-slate-300 dark:border-[#1e3f8f] text-slate-600 dark:text-[#9db6dd] hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition"
+              className="min-h-[44px] py-2 px-3 rounded-xl bg-white dark:bg-[#071330] hover:bg-sky-100 dark:hover:bg-[#0c2050] border border-slate-300 dark:border-[#1e3f8f] text-slate-600 dark:text-[#9db6dd] hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition"
             >
               <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
               <span>Checklist de ruta ({completedChecklistCount}/{checklist.length})</span>

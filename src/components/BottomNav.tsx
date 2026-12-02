@@ -21,7 +21,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <a
           href="#farmacias"
           aria-label="Ir a Farmacias de turno"
-          className="flex flex-col items-center justify-center p-1 text-slate-600 dark:text-[#9db6dd] hover:text-sky-600 dark:hover:text-[#37c8ff] transition text-center group flex-1"
+          className="min-h-[44px] flex flex-col items-center justify-center p-1 text-slate-600 dark:text-[#9db6dd] hover:text-sky-600 dark:hover:text-[#37c8ff] transition text-center group flex-1"
         >
           <span className="text-xl group-hover:scale-110 transition" aria-hidden="true">➕</span>
           <span className="text-[11px] font-semibold tracking-tight mt-0.5">Farmacias</span>
@@ -30,7 +30,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <a
           href="#emergencias"
           aria-label="Ir a Teléfonos de Emergencias"
-          className="flex flex-col items-center justify-center p-1 text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 transition text-center group flex-1"
+          className="min-h-[44px] flex flex-col items-center justify-center p-1 text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 transition text-center group flex-1"
         >
           <span className="text-xl group-hover:scale-110 transition" aria-hidden="true">🚨</span>
           <span className="text-[11px] font-bold tracking-tight mt-0.5">Emergencias</span>
@@ -40,10 +40,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <button
           type="button"
           onClick={onOpenSos}
-          className="relative -top-3 flex flex-col items-center justify-center mx-1 group"
+          className="relative -top-3 min-h-[44px] flex flex-col items-center justify-center mx-1 group"
           aria-label="Abrir Ficha de Emergencia SOS"
         >
-          <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-red-600 via-rose-500 to-red-600 border-2 border-white shadow-lg shadow-red-900/40 dark:shadow-red-950 flex items-center justify-center text-white text-xl active:scale-90 transition transform animate-pulse" aria-hidden="true">
+          <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-red-600 via-rose-500 to-red-600 border-2 border-white shadow-lg shadow-red-900/40 dark:shadow-red-950 flex items-center justify-center text-white text-xl active:scale-90 transition transform" aria-hidden="true">
             🆘
           </div>
           <span className="text-[10px] font-extrabold text-red-600 dark:text-red-400 uppercase tracking-widest mt-0.5">
@@ -54,7 +54,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <a
           href="#transporte"
           aria-label="Ir a Remis 24 horas"
-          className="flex flex-col items-center justify-center p-1 text-slate-600 dark:text-[#9db6dd] hover:text-sky-600 dark:hover:text-[#37c8ff] transition text-center group flex-1"
+          className="min-h-[44px] flex flex-col items-center justify-center p-1 text-slate-600 dark:text-[#9db6dd] hover:text-sky-600 dark:hover:text-[#37c8ff] transition text-center group flex-1"
         >
           <span className="text-xl group-hover:scale-110 transition" aria-hidden="true">🚖</span>
           <span className="text-[11px] font-semibold tracking-tight mt-0.5">Remis 24h</span>
@@ -64,13 +64,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <button
           type="button"
           onClick={onOpenQrModal}
-          className="flex flex-col items-center justify-center p-1 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white transition text-center group flex-1 relative"
+          className="min-h-[44px] flex flex-col items-center justify-center p-1 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white transition text-center group flex-1 relative"
           aria-label="Abrir mi QR y Credencial de Llavero"
         >
           <div className="relative" aria-hidden="true">
             <span className="text-xl group-hover:scale-110 transition">🪪</span>
             {hasMedicalData && (
-              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-ping" />
+              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 ring-2 ring-white dark:ring-[#050b1f]" />
             )}
           </div>
           <span className="text-[11px] font-bold tracking-tight mt-0.5">Mi QR</span>

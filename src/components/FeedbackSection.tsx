@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   MessageSquareHeart,
   Send,
@@ -10,7 +10,7 @@ import {
   ChevronUp
 } from 'lucide-react';
 import { SPONSOR_CONTACT } from '../data/featuredSponsors';
-import { formatWhatsAppNumber, playChirp } from '../utils/callHandler';
+import { formatWhatsAppNumber, playChirp, openExternalUrl } from '../utils/callHandler';
 
 type FeedbackTopic = 'duda' | 'sugerencia' | 'farmacia' | 'otro';
 
@@ -33,6 +33,12 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [topic, setTopic] = useState<FeedbackTopic>('sugerencia');
   const [name, setName] = useState<string>(defaultUserName);
+
+  useEffect(() => {
+    if (defaultUserName && !name.trim()) {
+      setName(defaultUserName);
+    }
+  }, [defaultUserName, name]);
   const [contact, setContact] = useState<string>('');
   const [message, setMessage] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -103,11 +109,7 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
     playChirp('success');
     const text = `Hola equipo Vortex ID Punta Alta,\n${buildFormattedBody()}`;
     const url = `https://wa.me/${targetWhatsapp}?text=${encodeURIComponent(text)}`;
-    const link = document.createElement('a');
-    link.href = url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.click();
+    openExternalUrl(url);
     setSentInfo({ channel: 'whatsapp', senderName: name.trim() });
   };
 

@@ -41,7 +41,8 @@ import {
   DEFAULT_PUNTA_ALTA_COORDS,
   isWithinPuntaAltaArea,
   fetchIpFallbackCoordinates,
-  sortByHaversineDistance
+  sortByHaversineDistance,
+  reverseGeocodeDetailedLocation
 } from './utils/geo';
 import {
   loadMedicalRecord,
@@ -92,7 +93,7 @@ import {
   snoozeMedicationReminder,
   startMedicationReminderLoop
 } from './utils/medicationReminders';
-import { HeartHandshake, QrCode, Link2, Tag, Settings, Download, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock } from 'lucide-react';
+import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock } from 'lucide-react';
 
 export default function App() {
   const { user, isAdmin } = useAuth();
@@ -104,25 +105,11 @@ export default function App() {
   const [isKeychainModalOpen, setIsKeychainModalOpen] = useState<boolean>(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(false);
   const [installModalTab, setInstallModalTab] = useState<'qr' | 'android' | 'iphone' | 'pc' | 'marca'>('qr');
-  const [dismissedPwaBanner, setDismissedPwaBanner] = useState<boolean>(false);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const isInIframe =
-    typeof window !== 'undefined' &&
-    (() => {
-      try {
-        return window.self !== window.top;
-      } catch {
-        return true;
-      }
-    })();
   const isMobileUa =
     typeof navigator !== 'undefined' &&
     /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
   const defaultInstallTab: 'android' | 'iphone' | 'pc' = isIOS ? 'iphone' : isMobileUa ? 'android' : 'pc';
-  const directInstallUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/?instalar=1`
-      : 'https://proyectososvortexid.netlify.app/?instalar=1';
   const handleQuickInstallOrOpenModal = async () => {
     if (isInstallable) {
       const accepted = await install();
@@ -255,7 +242,8 @@ export default function App() {
         ? `a ${closest.distMeters}m`
         : `a ${(closest.distMeters / 1000).toFixed(1).replace('.', ',')} km`;
     if (pharmacyOrigin.mode === 'gps' && !isWithinPuntaAltaArea(effectivePharmacyOrigin.coords)) {
-      return `GPS ${describePuntaAltaLocation(effectivePharmacyOrigin.coords)} · Turno más cercana: ${closest.name} (${distLabel})`;
+      const travelerWhere = describePuntaAltaLocation(effectivePharmacyOrigin.coords);
+      return `En viaje (${travelerWhere}) · Guardias y servicios locales en Modo Viajero`;
     }
     return `Turno más cercana (${effectivePharmacyOrigin.tag}): ${closest.name} (${distLabel})`;
   }, [effectivePharmacyOrigin, pharmacyOrigin.mode, currentDutyInfo.pharmacyIds]);
@@ -689,9 +677,10 @@ export default function App() {
   }, []);
 
   // Multi-Stage Geolocation Watcher (fast GPS + network triangulation + honest IP diagnostic)
-  const requestGeolocation = () => {
+  const requestGeolocation = (forceFresh = false) => {
+    const isForced = forceFresh === true;
     if (!('geolocation' in navigator)) {
-      setGpsStatus('⚠️ Este navegador no soporta GPS. Indicá tu esquina manualmente.');
+      setGpsStatus('⚠️ Este navegador no soporta GPS. Indicá tu esquina o localidad manualmente.');
       fetchIpFallbackCoordinates().then((ipCoords) => {
         if (ipCoords) {
           setIpFallbackCoords(ipCoords);
@@ -703,24 +692,78 @@ export default function App() {
       return;
     }
 
-    setGpsStatus('Buscando señal GPS real del dispositivo…');
+    setGpsStatus(isForced ? 'Actualizando GPS en vivo…' : 'Buscando señal GPS real del dispositivo…');
+
+    const handleCoarseBrowserFix = (lat: number, lng: number, acc: number) => {
+      const coarseHint: Coordinates = {
+        lat,
+        lng,
+        accuracy: acc,
+        source: 'ip',
+        timestamp: Date.now()
+      };
+      setIpFallbackCoords(coarseHint);
+      const kmApprox = Math.max(1, Math.round(acc / 1000));
+      setGpsStatus(
+        `⚠️ Señal de red muy aproximada (±${kmApprox} km · no exacta). Activá GPS preciso o escribí tu localidad.`
+      );
+    };
+
+    const applyVerifiedDeviceCoords = (
+      rawLat: number,
+      rawLng: number,
+      acc: number,
+      source: 'gps' | 'network',
+      statusPrefix: string
+    ) => {
+      const nextCoords: Coordinates = {
+        lat: rawLat,
+        lng: rawLng,
+        accuracy: acc,
+        source,
+        timestamp: Date.now()
+      };
+      if (isForced) {
+        setEmergencyCoords(nextCoords);
+        setCoords(nextCoords);
+        saveLastRealGpsCoords(nextCoords);
+      } else {
+        applyEmergencyCoords(nextCoords);
+        setCoords((prev) => (shouldReplaceEmergencyCoords(prev, nextCoords) ? nextCoords : prev));
+      }
+      saveStoredCoords(nextCoords);
+      const zone = describePuntaAltaLocation(nextCoords);
+      setGpsStatus(`${statusPrefix} (±${acc}m · ${zone})`);
+
+      if (!isWithinPuntaAltaArea(nextCoords)) {
+        reverseGeocodeDetailedLocation(nextCoords).then((place) => {
+          if (!place) return;
+          const cityLabel = [place.locality, place.state].filter(Boolean).join(', ') || place.displayLabel;
+          setCoords((prev) =>
+            prev && Math.abs(prev.lat - rawLat) < 0.005 && Math.abs(prev.lng - rawLng) < 0.005
+              ? { ...prev, label: cityLabel }
+              : prev
+          );
+          setGpsStatus(`${statusPrefix} (±${acc}m · ${cityLabel})`);
+        });
+      }
+    };
 
     // Stage 1: High accuracy GPS hardware
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const acc = Math.round(pos.coords.accuracy || 15);
-        const nextCoords: Coordinates = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: acc,
-          source: acc > 250 ? 'network' : 'gps',
-          timestamp: Date.now()
-        };
-        applyEmergencyCoords(nextCoords);
-        setCoords((prev) => (shouldReplaceEmergencyCoords(prev, nextCoords) ? nextCoords : prev));
-        saveStoredCoords(nextCoords);
-        const zone = describePuntaAltaLocation(nextCoords);
-        setGpsStatus(`📍 GPS en vivo (±${acc}m · ${zone})`);
+        if (acc > 1500) {
+          handleCoarseBrowserFix(pos.coords.latitude, pos.coords.longitude, acc);
+          return;
+        }
+        applyVerifiedDeviceCoords(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          acc,
+          acc > 250 ? 'network' : 'gps',
+          '📍 GPS en vivo'
+        );
       },
       (err) => {
         // Stage 2: If timeout or unavailable, fallback to device WiFi/cell network geolocation
@@ -738,18 +781,17 @@ export default function App() {
           navigator.geolocation.getCurrentPosition(
             (pos) => {
               const acc = Math.round(pos.coords.accuracy || 120);
-              const nextCoords: Coordinates = {
-                lat: pos.coords.latitude,
-                lng: pos.coords.longitude,
-                accuracy: acc,
-                source: 'network',
-                timestamp: Date.now()
-              };
-              applyEmergencyCoords(nextCoords);
-              setCoords((prev) => (shouldReplaceEmergencyCoords(prev, nextCoords) ? nextCoords : prev));
-              saveStoredCoords(nextCoords);
-              const zone = describePuntaAltaLocation(nextCoords);
-              setGpsStatus(`📍 Ubicación por red móvil/WiFi (±${acc}m · ${zone})`);
+              if (acc > 1500) {
+                handleCoarseBrowserFix(pos.coords.latitude, pos.coords.longitude, acc);
+                return;
+              }
+              applyVerifiedDeviceCoords(
+                pos.coords.latitude,
+                pos.coords.longitude,
+                acc,
+                'network',
+                '📍 Ubicación por red móvil/WiFi'
+              );
             },
             (fallbackErr) => {
               logSystemEvent({
@@ -767,18 +809,18 @@ export default function App() {
                     setGpsStatus('⚠️ Sin GPS satelital · Red aproximada en Punta Alta (no exacta).');
                   } else {
                     setGpsStatus(
-                      `⚠️ Sin GPS satelital (${ipCoords.label ? `red detectada en ${ipCoords.label}` : 'ubicación no exacta'}). Activá Ubicación o elegí tu calle.`
+                      `⚠️ Sin GPS satelital (${ipCoords.label ? `red detectada en ${ipCoords.label}` : 'ubicación no exacta'}). Activá Ubicación o elegí tu localidad.`
                     );
                   }
                 } else {
-                  setGpsStatus('⚠️ Sin señal GPS en este momento. Verificá tener Ubicación activa o elegí tu calle.');
+                  setGpsStatus('⚠️ Sin señal GPS en este momento. Verificá tener Ubicación activa o elegí tu localidad.');
                 }
               });
             },
             {
               enableHighAccuracy: false,
               timeout: 5000,
-              maximumAge: 30000
+              maximumAge: isForced ? 0 : 30000
             }
           );
         } else if (err.code === 1) {
@@ -794,14 +836,14 @@ export default function App() {
             if (ipCoords) {
               setIpFallbackCoords(ipCoords);
             }
-            setGpsStatus('⚠️ Permiso GPS bloqueado. Activá Ubicación en tu navegador o elegí tu calle manualmente.');
+            setGpsStatus('⚠️ Permiso GPS bloqueado. Activá Ubicación en tu navegador o elegí tu localidad manualmente.');
           });
         }
       },
       {
         enableHighAccuracy: true,
         timeout: 8000,
-        maximumAge: 10000
+        maximumAge: isForced ? 0 : 10000
       }
     );
   };
@@ -818,6 +860,16 @@ export default function App() {
         watchId = navigator.geolocation.watchPosition(
           (pos) => {
             const acc = Math.round(pos.coords.accuracy || 15);
+            if (acc > 1500) {
+              setIpFallbackCoords({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                accuracy: acc,
+                source: 'ip',
+                timestamp: Date.now()
+              });
+              return;
+            }
             const nextCoords: Coordinates = {
               lat: pos.coords.latitude,
               lng: pos.coords.longitude,
@@ -830,6 +882,13 @@ export default function App() {
             saveStoredCoords(nextCoords);
             const zone = describePuntaAltaLocation(nextCoords);
             setGpsStatus(`📍 GPS en vivo (±${acc}m · ${zone})`);
+            if (!isWithinPuntaAltaArea(nextCoords)) {
+              reverseGeocodeDetailedLocation(nextCoords).then((place) => {
+                if (!place) return;
+                const cityLabel = [place.locality, place.state].filter(Boolean).join(', ') || place.displayLabel;
+                setGpsStatus(`📍 GPS en vivo (±${acc}m · ${cityLabel})`);
+              });
+            }
           },
           () => {
             // Keep existing coords if watch temporarily loses signal
@@ -981,65 +1040,6 @@ export default function App() {
         </>
       ) : (
         <>
-          {/* Automatic PWA Install Banner (visible on PC, Android & iPhone whenever not installed) */}
-          {!isInstalled && !dismissedPwaBanner && (
-            <div className="my-2.5 p-3 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-sky-50 dark:from-emerald-950 dark:via-[#0a2d29] dark:to-[#0a1f55] border-2 border-emerald-500/80 dark:border-emerald-400/90 shadow-md dark:shadow-xl flex items-center justify-between gap-2.5 animate-fade-in">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500 dark:border-emerald-400 shrink-0">
-                  <Download className="w-4 h-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-slate-900 dark:text-white truncate">
-                    {isMobileUa
-                      ? 'Instalá Vortex ID en tu celular'
-                      : 'Instalá Vortex ID en tu PC / Laptop'}
-                  </p>
-                  <p className="text-[11px] text-emerald-800 dark:text-emerald-200/90 truncate">
-                    {isInIframe
-                      ? 'Vista previa: abrí el sitio directo para instalar en 1 clic'
-                      : isInstallable
-                        ? 'Descarga directa offline 24hs en 1 clic'
-                        : isIOS
-                          ? 'Agregala a tu pantalla principal de iPhone / iPad'
-                          : 'Instalala desde el ícono (↓) arriba en tu navegador o menú ⋮'}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {isInIframe && !isInstallable ? (
-                  <a
-                    href={directInstallUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 dark:from-emerald-400 dark:to-green-400 hover:brightness-110 text-white dark:text-gray-950 font-black text-xs shadow-sm dark:shadow-md active:scale-95 transition whitespace-nowrap"
-                  >
-                    Instalar en 1 clic
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleQuickInstallOrOpenModal}
-                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 dark:from-emerald-400 dark:to-green-400 hover:brightness-110 text-white dark:text-gray-950 font-black text-xs shadow-sm dark:shadow-md active:scale-95 transition whitespace-nowrap"
-                  >
-                    {isInstallable
-                      ? 'Instalar en 1 clic'
-                      : isMobileUa
-                        ? 'Cómo instalar'
-                        : 'Cómo instalar (↓)'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setDismissedPwaBanner(true)}
-                  className="p-1.5 rounded-lg text-emerald-700 dark:text-emerald-200/70 hover:text-slate-950 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
-                  aria-label="Ocultar aviso de instalación"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* Compact Top Command Bar */}
           <Header
             onOpenCommand={() => setIsSystemControlOpen(true)}
@@ -1112,9 +1112,9 @@ export default function App() {
 
           {/* Sticky Return Bar for Responders who temporarily switched to Portal View */}
           {isFromLink && medicalRecord && (
-            <div className="sticky top-2 z-40 my-3 p-3 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white flex items-center justify-between shadow-2xl border-2 border-white/90 animate-pulse">
+            <div className="sticky top-2 z-40 my-3 p-3 rounded-2xl bg-gradient-to-r from-red-700 via-rose-600 to-red-700 text-white flex items-center justify-between shadow-2xl border-2 border-white/90">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-yellow-300 animate-ping shrink-0" />
+                <span className="w-2.5 h-2.5 rounded-full bg-yellow-300 shrink-0" />
                 <span className="text-xs font-black uppercase tracking-wide truncate">
                   Asistiendo a: {medicalRecord.nombre}
                 </span>
@@ -1292,9 +1292,8 @@ export default function App() {
                 document.getElementById('emergencias')?.scrollIntoView({ behavior: 'smooth' });
               }}
               onOpenPushModal={() => setIsPushModalOpen(true)}
-              onOpenInstallModal={() => {
-                setInstallModalTab(defaultInstallTab);
-                setIsInstallModalOpen(true);
+              onScrollToFirstAid={() => {
+                document.getElementById('primeros-auxilios')?.scrollIntoView({ behavior: 'smooth' });
               }}
               onOpenWelcome={() => {
                 setIsTriggeredByScan(false);
@@ -1368,7 +1367,7 @@ export default function App() {
       <TravelerModeSection
         coords={emergencyCoords}
         ipFallback={ipFallbackCoords}
-        onRequestCoords={requestGeolocation}
+        onRequestCoords={() => requestGeolocation(true)}
         gpsStatus={gpsStatus}
         medicalRecord={medicalRecord}
         onOpenQrModal={() => setIsQrModalOpen(true)}
@@ -1411,7 +1410,7 @@ export default function App() {
             <div>
               <div className="flex items-center justify-center gap-2 flex-wrap">
                 <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0" />
                   Ficha protegida con PIN
                 </span>
                 {medicalRecord?.sangre && (

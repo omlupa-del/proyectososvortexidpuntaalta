@@ -38,14 +38,14 @@ export const OfflineStatusBanner: React.FC<OfflineStatusBannerProps> = ({
     <>
       {/* 1. Critical Banner when user is completely OFFLINE */}
       {!isOnline && (
-        <div className="sticky top-2 z-50 my-2.5 p-3 rounded-2xl bg-gradient-to-r from-emerald-950 via-[#072418] to-[#0a1f55] border-2 border-emerald-400 shadow-2xl text-white flex items-center justify-between gap-3 animate-pulse">
+        <div className="sticky top-2 z-50 my-2.5 p-3 rounded-2xl bg-gradient-to-r from-emerald-950 via-[#072418] to-[#0a1f55] border-2 border-emerald-400 shadow-2xl text-white flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-400">
               <WifiOff className="w-4 h-4 text-emerald-400" />
             </span>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                 <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
                   Modo Offline Seguro Activo
                 </span>

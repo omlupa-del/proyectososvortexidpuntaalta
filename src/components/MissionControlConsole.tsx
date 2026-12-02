@@ -6,7 +6,7 @@ import {
   Link2,
   PhoneCall,
   Bell,
-  Smartphone,
+  Stethoscope,
   Volume2,
   ChevronRight
 } from 'lucide-react';
@@ -19,7 +19,7 @@ interface MissionControlConsoleProps {
   onOpenKeychainModal?: () => void;
   onScrollToEmergencies?: () => void;
   onOpenPushModal?: () => void;
-  onOpenInstallModal?: () => void;
+  onScrollToFirstAid?: () => void;
   onOpenWelcome?: () => void;
   keychainId?: string;
   hasMedicalData: boolean;
@@ -33,7 +33,7 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
   onOpenKeychainModal,
   onScrollToEmergencies,
   onOpenPushModal,
-  onOpenInstallModal,
+  onScrollToFirstAid,
   onOpenWelcome,
   keychainId,
   hasMedicalData
@@ -175,22 +175,22 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
           </button>
         )}
 
-        {onOpenInstallModal && (
+        {onScrollToFirstAid && (
           <button
             type="button"
-            onClick={onOpenInstallModal}
+            onClick={onScrollToFirstAid}
             className="min-h-[64px] p-3 bg-white hover:bg-emerald-50 active:bg-emerald-100 dark:bg-[#060f23] dark:hover:bg-[#0c1b3b] dark:active:bg-[#10244d] text-left transition-colors duration-150 flex items-start gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
-            title="Ver y descargar el QR Oficial con logo para compartir o instalar la app"
+            title="Abrir guías interactivas de RCP, Heimlich y control de hemorragias"
           >
             <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-500/40 dark:border-emerald-400/40 flex items-center justify-center shrink-0 mt-0.5">
-              <Smartphone className="w-4 h-4 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+              <Stethoscope className="w-4 h-4 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <span className="block text-xs font-bold text-slate-900 dark:text-white leading-tight truncate">
-                Instalar App
+                Primeros Auxilios
               </span>
               <span className="block text-[11px] text-emerald-700 dark:text-emerald-300/90 mt-0.5 truncate">
-                QR Oficial · PWA
+                RCP 110 BPM · Heimlich
               </span>
             </div>
           </button>

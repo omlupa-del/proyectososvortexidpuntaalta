@@ -50,7 +50,7 @@ import {
   POPULAR_PUNTA_ALTA_SPOTS,
   fetchGeocodedLocation
 } from '../utils/geo';
-import { triggerDirectCall, formatWhatsAppNumber, playChirp } from '../utils/callHandler';
+import { triggerDirectCall, formatWhatsAppNumber, playChirp, openExternalUrl } from '../utils/callHandler';
 import { generateVortexQrDataUrl } from '../utils/vortexQrGenerator';
 import { getEffectiveOrigin } from '../utils/systemConfig';
 import { PhotoUploader } from './PhotoUploader';
@@ -218,7 +218,7 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
     const url = wa
       ? `https://wa.me/${wa}?text=${encodeURIComponent(message)}`
       : `https://wa.me/?text=${encodeURIComponent(message)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    openExternalUrl(url);
   };
 
   const handleUnlockEdit = async () => {

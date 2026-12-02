@@ -94,6 +94,16 @@ export function isCoarseIpCoords(coords?: Coordinates | null): coords is Coordin
   return coords.source === 'ip';
 }
 
+/**
+ * Checks whether coordinates are too coarse (> 800m radius or IP-based) to pinpoint the user's town/services accurately.
+ */
+export function isCoarseLocation(coords?: Coordinates | null): boolean {
+  if (!coords) return true;
+  if (coords.source === 'ip' || coords.source === 'fallback') return true;
+  if (coords.source === 'manual') return false;
+  return typeof coords.accuracy === 'number' && coords.accuracy > 1500;
+}
+
 export interface CoordsFreshnessInfo {
   ageMs: number;
   ageSeconds: number;
@@ -152,6 +162,15 @@ export function shouldReplaceEmergencyCoords(
   if (
     incoming.source === 'ip' &&
     (current.source === 'gps' || current.source === 'network' || current.source === 'manual') &&
+    currentAgeMs < 15 * 60 * 1000
+  ) {
+    return false;
+  }
+
+  // Never overwrite an accurate (< 500m) fix with a coarse (> 800m) network tower guess unless old (> 15 min)
+  if (
+    isCoarseLocation(incoming) &&
+    !isCoarseLocation(current) &&
     currentAgeMs < 15 * 60 * 1000
   ) {
     return false;
@@ -567,7 +586,15 @@ export function describePuntaAltaLocation(coords: Coordinates | null): string {
   );
 
   if (distFromCenter > 15) {
-    return `A ${Math.round(distFromCenter)} km de Punta Alta`;
+    const cacheKey = `${coords.lat.toFixed(3)},${coords.lng.toFixed(3)}`;
+    const resolved = detailedLocationCache.get(cacheKey);
+    if (resolved?.locality || resolved?.state) {
+      return [resolved.locality, resolved.state].filter(Boolean).join(', ');
+    }
+    if (coords.label) {
+      return coords.label;
+    }
+    return 'En viaje · Otra localidad';
   }
 
   // Never guess a specific corner or neighborhood when GPS is coarse WiFi/network/IP triangulation
@@ -881,12 +908,21 @@ export function getMapSearchUrl(query: string, name?: string): string {
 }
 
 /**
- * Generates a Google Maps nearby search URL centered directly on the user's real GPS coordinates.
- * Essential when traveling outside Punta Alta (vacations/highways) to locate the closest ER or open pharmacy.
+ * Generates a Google Maps nearby search URL anchored to the resolved locality name when available
+ * (Google Maps universal ?api=1&query= respects city context far more reliably on mobile than /@lat,lng paths),
+ * falling back to precise coordinates when no locality name exists.
  */
-export function getNearbyMapSearchUrl(searchTerms: string, coords: Coordinates): string {
+export function getNearbyMapSearchUrl(
+  searchTerms: string,
+  coords: Coordinates,
+  placeContext?: string | null
+): string {
+  const cleanContext = (placeContext || '').trim();
+  if (cleanContext) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${searchTerms} cerca de ${cleanContext}`)}`;
+  }
   const cleanQuery = (searchTerms || 'hospital').trim().replace(/\s+/g, '+');
-  return `https://www.google.com/maps/search/${encodeURIComponent(cleanQuery).replace(/%2B/g, '+')}/@${coords.lat},${coords.lng},14z`;
+  return `https://www.google.com/maps/search/${encodeURIComponent(cleanQuery).replace(/%2B/g, '+')}/@${coords.lat.toFixed(6)},${coords.lng.toFixed(6)},14z`;
 }
 
 export function calculateBearingAngle(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -1182,41 +1218,78 @@ export function relativeBearingToClockFace(
   return { clockLabel: sideHint, relativeDeg: rawDiff };
 }
 
-const anyLocationCache = new Map<string, string | null>();
+export interface ResolvedPlaceInfo {
+  displayLabel: string;
+  searchLocality: string;
+  locality: string;
+  state: string;
+  road: string;
+}
+
+const detailedLocationCache = new Map<string, ResolvedPlaceInfo | null>();
 
 /**
- * Reverse-geocodes GPS coordinates anywhere (highways, other cities, coast) for Modo Viajero.
+ * Reverse-geocodes GPS coordinates anywhere (cities, towns, highways, coast) and returns
+ * structured locality + province data so Modo Viajero and Google Maps links lock onto the real town.
  */
-export async function reverseGeocodeAnyLocation(coords: Coordinates | null): Promise<string | null> {
+export async function reverseGeocodeDetailedLocation(
+  coords: Coordinates | null
+): Promise<ResolvedPlaceInfo | null> {
   if (!coords || typeof fetch === 'undefined') return null;
   const cacheKey = `${coords.lat.toFixed(3)},${coords.lng.toFixed(3)}`;
-  if (anyLocationCache.has(cacheKey)) {
-    return anyLocationCache.get(cacheKey) ?? null;
+  if (detailedLocationCache.has(cacheKey)) {
+    return detailedLocationCache.get(cacheKey) ?? null;
   }
 
+  // 1. Try backend Nominatim proxy (avoids browser User-Agent 403 restrictions)
+  if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const resp = await fetch(
+        `/api/traveler/reverse?lat=${encodeURIComponent(String(coords.lat))}&lng=${encodeURIComponent(String(coords.lng))}`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.success && data?.place?.displayLabel) {
+          detailedLocationCache.set(cacheKey, data.place);
+          return data.place;
+        }
+      }
+    } catch {
+      // continue to client fallback
+    }
+  }
+
+  // 2. Static/PWA fallback via Photon (CORS & browser-safe OSM reverse geocoding)
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3200);
-    const url =
-      `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&zoom=14` +
-      `&lat=${encodeURIComponent(String(coords.lat))}&lon=${encodeURIComponent(String(coords.lng))}`;
-    const resp = await fetch(url, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' }
-    });
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const url = `https://photon.komoot.io/reverse?lat=${encodeURIComponent(String(coords.lat))}&lon=${encodeURIComponent(String(coords.lng))}`;
+    const resp = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
     if (resp.ok) {
       const data = await resp.json();
-      const addr = data?.address;
-      if (addr) {
-        const locality = addr.city || addr.town || addr.village || addr.municipality || addr.county || '';
-        const road = addr.road || '';
-        const state = addr.state || '';
-        const parts = [road, locality, state].filter(Boolean);
-        const formatted = parts.slice(0, 2).join(' · ') || (typeof data.display_name === 'string' ? data.display_name.split(',').slice(0, 2).join(', ') : '');
-        if (formatted) {
-          anyLocationCache.set(cacheKey, formatted);
-          return formatted;
+      const props = data?.features?.[0]?.properties;
+      if (props) {
+        const locality = props.city || props.town || props.village || props.county || '';
+        const road = props.street || props.name || '';
+        const state = props.state || '';
+        const country = props.country || 'Argentina';
+        const displayLabel = [road, locality, state].filter(Boolean).slice(0, 3).join(' · ');
+        const searchLocality = [locality, state, country].filter(Boolean).join(', ') || displayLabel;
+        if (displayLabel) {
+          const info: ResolvedPlaceInfo = {
+            displayLabel,
+            searchLocality,
+            locality,
+            state,
+            road
+          };
+          detailedLocationCache.set(cacheKey, info);
+          return info;
         }
       }
     }
@@ -1224,8 +1297,275 @@ export async function reverseGeocodeAnyLocation(coords: Coordinates | null): Pro
     // ignore offline/timeout
   }
 
-  anyLocationCache.set(cacheKey, null);
+  detailedLocationCache.set(cacheKey, null);
   return null;
 }
 
+/**
+ * Reverse-geocodes GPS coordinates anywhere (highways, other cities, coast) for Modo Viajero.
+ */
+export async function reverseGeocodeAnyLocation(coords: Coordinates | null): Promise<string | null> {
+  const detailed = await reverseGeocodeDetailedLocation(coords);
+  return detailed?.displayLabel ?? null;
+}
 
+/**
+ * Resolves any city, town, beach, or highway in Argentina typed in Modo Viajero to real coordinates.
+ */
+export async function geocodeAnyCityOrPlace(
+  query: string
+): Promise<{ coords: Coordinates; place: ResolvedPlaceInfo } | null> {
+  const clean = (query || '').trim();
+  if (!clean || typeof fetch === 'undefined') return null;
+
+  // 1. Backend Nominatim proxy first
+  if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3800);
+      const resp = await fetch(`/api/traveler/place?q=${encodeURIComponent(clean)}`, {
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.success && data?.coords && data?.place) {
+          return { coords: data.coords, place: data.place };
+        }
+      }
+    } catch {
+      // continue to fallback
+    }
+  }
+
+  // 2. Fallback via Photon OSM search
+  const fullQuery = /argentina/i.test(clean) ? clean : `${clean}, Argentina`;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3800);
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(fullQuery)}&limit=3`;
+    const resp = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const data = await resp.json();
+      const features = Array.isArray(data?.features) ? data.features : [];
+      const hit =
+        features.find((f: { properties?: { countrycode?: string } }) => f?.properties?.countrycode === 'AR') ||
+        features[0];
+      if (hit?.geometry?.coordinates) {
+        const [lng, lat] = hit.geometry.coordinates;
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          const props = hit.properties || {};
+          const locality = props.city || props.town || props.village || props.name || clean;
+          const state = props.state || '';
+          const road = props.street || '';
+          const displayLabel = [locality, state].filter(Boolean).join(', ') || clean;
+          const searchLocality = [locality, state, props.country || 'Argentina'].filter(Boolean).join(', ');
+          return {
+            coords: {
+              lat,
+              lng,
+              source: 'manual',
+              timestamp: Date.now(),
+              label: displayLabel
+            },
+            place: {
+              displayLabel,
+              searchLocality,
+              locality,
+              state,
+              road
+            }
+          };
+        }
+      }
+    }
+  } catch {
+    // ignore offline/timeout
+  }
+  return null;
+}
+
+export type TravelerServiceCategory = 'hospital' | 'pharmacy' | 'police' | 'fuel';
+
+export interface NearbyServiceResult {
+  id: string;
+  name: string;
+  address: string;
+  locality: string;
+  lat: number;
+  lng: number;
+  distMeters: number;
+  distKm: number;
+}
+
+const nearbyServiceCache = new Map<string, NearbyServiceResult[]>();
+
+/**
+ * Queries real nearby emergency services (hospitals, pharmacies, police stations, fuel stations)
+ * bounded tightly around the user's verified coordinates, sorted closest-first.
+ */
+export async function fetchNearbyTravelerServices(
+  category: TravelerServiceCategory,
+  origin: Coordinates
+): Promise<NearbyServiceResult[]> {
+  if (!origin || typeof fetch === 'undefined') return [];
+  const cacheKey = `${category}:${origin.lat.toFixed(2)},${origin.lng.toFixed(2)}`;
+  const cached = nearbyServiceCache.get(cacheKey);
+  if (cached) return cached;
+
+  // 1. Backend Nominatim proxy first (strictly bounded viewbox around origin)
+  if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      const resp = await fetch(
+        `/api/traveler/nearby?category=${encodeURIComponent(category)}&lat=${encodeURIComponent(String(origin.lat))}&lng=${encodeURIComponent(String(origin.lng))}`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.success && Array.isArray(data.items) && data.items.length > 0) {
+          nearbyServiceCache.set(cacheKey, data.items);
+          return data.items;
+        }
+      }
+    } catch {
+      // continue to Photon fallback
+    }
+  }
+
+  // 2. Fallback via Photon OSM tagged amenity query centered at origin
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4200);
+    const url =
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(category)}&osm_tag=amenity:${encodeURIComponent(category)}` +
+      `&lat=${encodeURIComponent(String(origin.lat))}&lon=${encodeURIComponent(String(origin.lng))}&limit=10`;
+    const resp = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const data = await resp.json();
+      const features = Array.isArray(data?.features) ? data.features : [];
+      const seen = new Set<string>();
+      const items: NearbyServiceResult[] = [];
+      for (const feat of features) {
+        const coordsArr = feat?.geometry?.coordinates;
+        if (!Array.isArray(coordsArr) || coordsArr.length < 2) continue;
+        const [lng, lat] = coordsArr;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        const distMeters = calculateHaversineDistanceMeters(origin.lat, origin.lng, lat, lng);
+        if (distMeters > 35000) continue;
+        const props = feat.properties || {};
+        const fallbackName =
+          category === 'hospital'
+            ? 'Centro de Salud / Guardia'
+            : category === 'pharmacy'
+              ? 'Farmacia'
+              : category === 'police'
+                ? 'Dependencia Policial'
+                : 'Estación de Servicio';
+        const name = String(props.name || fallbackName).trim();
+        const street = [props.street, props.housenumber].filter(Boolean).join(' ');
+        const locality = props.city || props.town || props.village || props.county || '';
+        const dedup = `${name.toLowerCase()}|${street.toLowerCase()}`;
+        if (seen.has(dedup)) continue;
+        seen.add(dedup);
+        items.push({
+          id: String(props.osm_id || `${lat}-${lng}`),
+          name,
+          address: street || locality || 'Ver ubicación en mapa',
+          locality,
+          lat,
+          lng,
+          distMeters,
+          distKm: distMeters / 1000
+        });
+      }
+      const sorted = items.sort((a, b) => a.distMeters - b.distMeters).slice(0, 5);
+      if (sorted.length > 0) nearbyServiceCache.set(cacheKey, sorted);
+      return sorted;
+    }
+  } catch {
+    // ignore offline/timeout
+  }
+
+  return [];
+}
+
+export interface TravelerOverviewResult {
+  place: ResolvedPlaceInfo | null;
+  services: Record<TravelerServiceCategory, NearbyServiceResult[]>;
+}
+
+const travelerOverviewCache = new Map<string, TravelerOverviewResult>();
+
+/**
+ * Fetches in a single sweep the traveler's resolved locality/province and the nearest
+ * hospitals, pharmacies, police stations, and fuel stations anywhere in the country.
+ */
+export async function fetchTravelerOverview(
+  origin: Coordinates
+): Promise<TravelerOverviewResult> {
+  const empty: TravelerOverviewResult = {
+    place: null,
+    services: { hospital: [], pharmacy: [], police: [], fuel: [] }
+  };
+  if (!origin || typeof fetch === 'undefined') return empty;
+
+  const coordKey = `${origin.lat.toFixed(2)},${origin.lng.toFixed(2)}`;
+  const revKey = `${origin.lat.toFixed(3)},${origin.lng.toFixed(3)}`;
+  const cached = travelerOverviewCache.get(coordKey);
+  if (cached) return cached;
+
+  if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7500);
+      const resp = await fetch(
+        `/api/traveler/overview?lat=${encodeURIComponent(String(origin.lat))}&lng=${encodeURIComponent(String(origin.lng))}`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.success && data?.services) {
+          const place: ResolvedPlaceInfo | null = data.place || null;
+          if (place) detailedLocationCache.set(revKey, place);
+          const services: Record<TravelerServiceCategory, NearbyServiceResult[]> = {
+            hospital: Array.isArray(data.services.hospital) ? data.services.hospital : [],
+            pharmacy: Array.isArray(data.services.pharmacy) ? data.services.pharmacy : [],
+            police: Array.isArray(data.services.police) ? data.services.police : [],
+            fuel: Array.isArray(data.services.fuel) ? data.services.fuel : []
+          };
+          (['hospital', 'pharmacy', 'police', 'fuel'] as TravelerServiceCategory[]).forEach((cat) => {
+            if (services[cat].length > 0) {
+              nearbyServiceCache.set(`${cat}:${coordKey}`, services[cat]);
+            }
+          });
+          const result: TravelerOverviewResult = { place, services };
+          travelerOverviewCache.set(coordKey, result);
+          return result;
+        }
+      }
+    } catch {
+      // continue to client-side Photon fallback
+    }
+  }
+
+  const [place, hospital, pharmacy, police, fuel] = await Promise.all([
+    reverseGeocodeDetailedLocation(origin),
+    fetchNearbyTravelerServices('hospital', origin),
+    fetchNearbyTravelerServices('pharmacy', origin),
+    fetchNearbyTravelerServices('police', origin),
+    fetchNearbyTravelerServices('fuel', origin)
+  ]);
+
+  const result: TravelerOverviewResult = {
+    place,
+    services: { hospital, pharmacy, police, fuel }
+  };
+  travelerOverviewCache.set(coordKey, result);
+  return result;
+}

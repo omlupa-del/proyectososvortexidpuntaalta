@@ -182,3 +182,23 @@ export function formatWhatsAppNumber(phone: string): string {
   if (digits.length === 10) return `549${digits}`; // e.g. 2932123456 -> 5492932123456
   return digits;
 }
+
+/**
+ * Safely opens external URLs (WhatsApp, Google Maps, Mercado Pago) via an anchor click
+ * without calling window.open, ensuring reliable behavior inside iframes and mobile browsers.
+ */
+export function openExternalUrl(url: string): void {
+  if (typeof document === 'undefined' || !url) return;
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } catch {
+    // fallback no-op if DOM manipulation fails
+  }
+}

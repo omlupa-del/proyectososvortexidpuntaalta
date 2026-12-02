@@ -51,7 +51,7 @@ import {
   POPULAR_PUNTA_ALTA_SPOTS,
   DEFAULT_PUNTA_ALTA_COORDS
 } from '../utils/geo';
-import { triggerDirectCall, formatWhatsAppNumber, playChirp } from '../utils/callHandler';
+import { triggerDirectCall, formatWhatsAppNumber, playChirp, openExternalUrl } from '../utils/callHandler';
 import { PUNTA_ALTA_PHARMACIES, getDutyPharmaciesForDate, syncDutyScheduleFromServer } from '../data/puntaAltaData';
 import { ClinicalHistorySection } from './ClinicalHistorySection';
 import { DonorAndBloodStatusCard, getMedicalValidationStatus } from './BloodAndDonorFields';
@@ -258,7 +258,7 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
     const url = wa
       ? `https://wa.me/${wa}?text=${encodeURIComponent(message)}`
       : `https://wa.me/?text=${encodeURIComponent(message)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    openExternalUrl(url);
   };
 
   const handleSpeakMedicalTriage = async (mode: 'critical' | 'full' = 'critical') => {
