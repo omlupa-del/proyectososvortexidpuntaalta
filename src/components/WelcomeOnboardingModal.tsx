@@ -200,10 +200,10 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
 
   const heroDescription =
     effectiveContext === 'data_saved'
-      ? 'Tu ficha médica ya está guardada y protegida con clave. Ya podés descargar tu credencial QR y llevar tu auxilio siempre con vos.'
+      ? 'Tu ficha médica ya está guardada, protegida con clave y lista para consultarla en todo momento, incluso sin conexión a internet. Ya podés descargar tu credencial QR.'
       : effectiveContext === 'installed'
-      ? 'Ya tenés Vortex ID instalado en tu dispositivo para acceder en 1 toque las 24 horas, incluso sin conexión a internet.'
-      : 'Confiaste en Vortex ID para cuidar lo más valioso: tu vida y la de quienes más querés. Estamos con vos las 24 horas en todo Coronel Rosales.';
+      ? 'Ya tenés Vortex ID instalado en tu dispositivo: llevás siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia, disponibles incluso sin conexión a internet.'
+      : 'Confiaste en Vortex ID para cuidar lo más valioso: tu vida y la de quienes más querés. Llevá siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia, disponibles en tu celular incluso sin conexión a internet.';
 
   return (
     <div
@@ -282,7 +282,7 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
           </p>
 
           <p className="text-[11px] font-mono text-amber-800 dark:text-amber-200/85 pt-0.5">
-            Siempre cerca · Auxilio inmediato · Punta Alta
+            Tu información vital siempre disponible · Funciona sin conexión
           </p>
         </div>
 
@@ -409,9 +409,9 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
               <div className="w-8 h-8 mx-auto rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-400/35 text-amber-700 dark:text-amber-300 flex items-center justify-center">
                 <KeyRound className="w-4 h-4" aria-hidden="true" />
               </div>
-              <h4 className="text-xs font-bold text-slate-900 dark:text-white">3. Tu Llavero</h4>
+              <h4 className="text-xs font-bold text-slate-900 dark:text-white">3. QR y Sin Conexión</h4>
               <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] leading-snug">
-                Código QR físico listo para llevar con tus llaves.
+                Llavero QR y ficha médica disponibles incluso sin internet.
               </p>
             </div>
           </div>

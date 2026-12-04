@@ -8,25 +8,25 @@ import { welcomeMusic } from './welcomeMusic';
 export type WelcomeContext = 'default' | 'scan' | 'installed' | 'data_saved';
 
 export const WELCOME_MESSAGE_TEXT =
-  '¡Gracias por elegirnos y confiar en Vortex ID Punta Alta! Es un orgullo cuidar lo más valioso: tu vida y la de quienes más querés. Ya tenés asistencia médica inmediata las 24 horas y farmacias de turno en tiempo real. Gracias por ser parte de nuestra comunidad.';
+  '¡Gracias por elegirnos y confiar en Vortex ID! Es un orgullo ayudarte a cuidar lo más valioso: tu vida y la de quienes más querés. Llevás siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia, disponibles en tu celular incluso sin tener conexión a internet, además de farmacias de turno cuando tengas señal. Gracias por ser parte de nuestra comunidad.';
 
 export function buildWelcomeMessage(
   userName?: string,
   context: WelcomeContext = 'default'
 ): string {
   const cleanName = (userName || '').trim().split(/\s+/)[0];
-  const greetingPrefix = cleanName ? `¡Hola, ${cleanName}! ` : '¡';
+  const opener = cleanName ? `¡Hola, ${cleanName}! Gracias` : '¡Gracias';
 
   if (context === 'data_saved') {
-    return `${greetingPrefix}${cleanName ? 'G' : 'g'}racias por elegirnos y confiar en Vortex ID Punta Alta. Tu ficha médica de emergencia ya está activa y protegida para cuidar tu vida las 24 horas. Ya podés descargar tu código QR y fondo de pantalla.`;
+    return `${opener} por elegirnos y confiar en Vortex ID. Tu ficha médica ya está guardada, protegida y disponible en tu celular para consultarla en todo momento, incluso sin tener conexión a internet. Ya podés descargar tu código QR y fondo de pantalla.`;
   }
 
   if (context === 'installed') {
-    return `${greetingPrefix}${cleanName ? 'G' : 'g'}racias por descargar Vortex ID Punta Alta y elegirnos. Desde ahora tenés asistencia médica inmediata las 24 horas y farmacias de turno en tu celular, incluso sin conexión.`;
+    return `${opener} por descargar Vortex ID y elegirnos. Llevás siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia disponibles incluso sin tener conexión a internet, además de farmacias de turno cuando tengas señal.`;
   }
 
   if (cleanName) {
-    return `¡Hola, ${cleanName}! Gracias por elegirnos y confiar en Vortex ID Punta Alta. Es un orgullo cuidar lo más valioso: tu vida y la de quienes más querés. Contás con asistencia médica inmediata las 24 horas y farmacias de turno en tiempo real.`;
+    return `${opener} por elegirnos y confiar en Vortex ID. Es un orgullo ayudarte a cuidar lo más valioso: tu vida y la de quienes más querés. Llevás siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia disponibles incluso sin tener conexión a internet, además de farmacias de turno cuando tengas señal.`;
   }
   return WELCOME_MESSAGE_TEXT;
 }
