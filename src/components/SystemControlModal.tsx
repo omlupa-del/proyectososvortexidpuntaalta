@@ -30,9 +30,14 @@ import {
   Search,
   Radio,
   SlidersHorizontal,
-  Video
+  Video,
+  Mail,
+  BellRing,
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
-import { ColegioDutyImporterModal } from './ColegioDutyImporterModal';
+import { ColegioDutyImporterModal, ColegioEmailDraftInput } from './ColegioDutyImporterModal';
 import {
   SystemConfig,
   getStoredSystemConfig,
@@ -74,6 +79,27 @@ interface SystemControlModalProps {
 
 type MissionModuleTab = 'telemetria' | 'suscriptores' | 'membresia' | 'operaciones' | 'push';
 type LogFilterScope = 'all' | 'errors' | 'gps' | 'sync' | 'api';
+
+interface ColegioEmailDraft extends ColegioEmailDraftInput {
+  status: 'pending' | 'applied' | 'dismissed';
+  createdAt: string;
+  unrecognizedCount?: number;
+}
+
+interface ColegioInboxStatus {
+  configured: boolean;
+  maskedEmail: string;
+  webhookConfigured: boolean;
+  checking: boolean;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+  draft: ColegioEmailDraft | null;
+}
+
+const COLEGIO_MONTH_NAMES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+];
 
 function formatUptime(seconds: number | null): string {
   if (seconds === null) return '—';
@@ -141,6 +167,12 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   const [copiedWhatsAppReply, setCopiedWhatsAppReply] = useState<boolean>(false);
   const [activationCodeInput, setActivationCodeInput] = useState<string>(() => getCachedAdminActivationCode());
   const [isDutyImporterOpen, setIsDutyImporterOpen] = useState<boolean>(false);
+  const [useDraftForImporter, setUseDraftForImporter] = useState<boolean>(false);
+  const [colegioInbox, setColegioInbox] = useState<ColegioInboxStatus | null>(null);
+  const [checkingYahoo, setCheckingYahoo] = useState<boolean>(false);
+  const [resolvingDraft, setResolvingDraft] = useState<boolean>(false);
+  const [showYahooGuide, setShowYahooGuide] = useState<boolean>(false);
+  const [yahooNotice, setYahooNotice] = useState<string>('');
 
   // PIN visibility & recovery state
   const [showUnlockPin, setShowUnlockPin] = useState<boolean>(false);
@@ -214,10 +246,111 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     return () => clearInterval(clockInterval);
   }, [isOpen]);
 
+  const loadColegioInboxStatus = useCallback(async (pin: string) => {
+    if (!pin) return;
+    try {
+      const res = await fetch('/api/pharmacies/colegio-inbox', {
+        headers: { 'x-admin-pin': pin }
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.success) {
+        setColegioInbox({
+          configured: Boolean(data.configured),
+          maskedEmail: String(data.maskedEmail || ''),
+          webhookConfigured: Boolean(data.webhookConfigured),
+          checking: Boolean(data.checking),
+          lastCheckedAt: data.lastCheckedAt || null,
+          lastError: data.lastError || null,
+          draft: data.draft || null
+        });
+      }
+    } catch {
+      // silent background check
+    }
+  }, []);
+
+  const handleCheckYahooInbox = async (forceReparse = false) => {
+    if (!verifiedAdminPin) return;
+    setCheckingYahoo(true);
+    setYahooNotice('');
+    playChirp('click');
+    try {
+      const res = await fetch('/api/pharmacies/colegio-inbox/check', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-pin': verifiedAdminPin
+        },
+        body: JSON.stringify({ forceReparse })
+      });
+      const data = await res.json().catch(() => null);
+      if (data) {
+        setColegioInbox((prev) => ({
+          configured: Boolean(data.configured ?? prev?.configured),
+          maskedEmail: String(data.maskedEmail ?? prev?.maskedEmail ?? ''),
+          webhookConfigured: Boolean(prev?.webhookConfigured),
+          checking: false,
+          lastCheckedAt: data.lastCheckedAt ?? prev?.lastCheckedAt ?? null,
+          lastError: data.error || data.lastError || null,
+          draft: data.draft ?? prev?.draft ?? null
+        }));
+        if (data.error || data.lastError) {
+          setYahooNotice(String(data.error || data.lastError));
+        } else if (data.foundNew) {
+          playChirp('success');
+          setYahooNotice('Se detectó una nueva circular del Colegio Farmacéutico en Yahoo Mail y quedó lista para revisar.');
+        } else {
+          setYahooNotice('Bandeja de Yahoo revisada: no hay circulares nuevas sin procesar.');
+        }
+      }
+    } catch {
+      setYahooNotice('No se pudo consultar la bandeja de Yahoo Mail en este momento.');
+    } finally {
+      setCheckingYahoo(false);
+    }
+  };
+
+  const handleResolveInboxDraft = async (status: 'applied' | 'dismissed') => {
+    if (!verifiedAdminPin) return;
+    setResolvingDraft(true);
+    try {
+      const res = await fetch('/api/pharmacies/colegio-inbox/resolve', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-pin': verifiedAdminPin
+        },
+        body: JSON.stringify({ status })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setColegioInbox((prev) =>
+          prev
+            ? {
+                ...prev,
+                draft: data.draft || (prev.draft ? { ...prev.draft, status } : null)
+              }
+            : prev
+        );
+        if (status === 'dismissed') {
+          setYahooNotice('Aviso descartado. Podés seguir usando el importador manual en cualquier momento.');
+        } else {
+          setYahooNotice('Turnos publicados y sincronizados desde la circular detectada.');
+        }
+      }
+    } catch {
+      // silent fallback
+    } finally {
+      setResolvingDraft(false);
+    }
+  };
+
   useEffect(() => {
     if (!isOpen || !isUnlocked) return;
 
     runTelemetryProbe(false);
+    loadColegioInboxStatus(verifiedAdminPin);
     setLogs(getSystemLogs());
     loadSubscribers(verifiedAdminPin)
       .then((res) => {
@@ -243,7 +376,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
       window.removeEventListener('vortex_system_logs_cleared', handleLogsCleared);
       if (probeTimer) clearInterval(probeTimer);
     };
-  }, [isOpen, isUnlocked, autoProbe, runTelemetryProbe, verifiedAdminPin]);
+  }, [isOpen, isUnlocked, autoProbe, runTelemetryProbe, verifiedAdminPin, loadColegioInboxStatus]);
 
   useEffect(() => {
     if (isOpen) {
@@ -308,6 +441,9 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     setRecoverySuccess('');
     setSuccessMessage('');
     setSaveError('');
+    setYahooNotice('');
+    setUseDraftForImporter(false);
+    setColegioInbox(null);
     setIsUnlocked(false);
     onClose();
   };
@@ -610,6 +746,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
 
   const firestoreNode = telemetry?.nodes.find((n) => n.id === 'firestore');
   const geminiNode = telemetry?.nodes.find((n) => n.id === 'gemini');
+  const pendingColegioDraft = colegioInbox?.draft?.status === 'pending' ? colegioInbox.draft : null;
 
   return (
     <div
@@ -907,6 +1044,11 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                           {subscriberCounts.overdue}
                         </span>
                       )}
+                      {item.id === 'operaciones' && pendingColegioDraft && (
+                        <span className="font-mono tabular-nums text-[11px] text-emerald-700 dark:text-emerald-300 font-bold">
+                          1
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -971,6 +1113,57 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
               ref={mainViewportRef}
               className="h-full min-h-0 overflow-y-auto p-4 sm:p-5 space-y-5 bg-slate-50 dark:bg-[#060911]"
             >
+              {pendingColegioDraft && (
+                <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-400/70 dark:border-emerald-500/50 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <BellRing className="w-5 h-5 text-emerald-700 dark:text-emerald-300 shrink-0 mt-0.5" />
+                      <div className="space-y-1 min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                          Nueva circular del Colegio Farmacéutico lista para confirmar
+                        </h3>
+                        <p className="text-xs text-slate-700 dark:text-slate-200 break-words">
+                          <span className="font-semibold">Asunto:</span> {pendingColegioDraft.subject}
+                        </p>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 font-mono tabular-nums break-words">
+                          {pendingColegioDraft.sender} ·{' '}
+                          {COLEGIO_MONTH_NAMES[pendingColegioDraft.detectedMonth - 1] || 'Mes'}{' '}
+                          {pendingColegioDraft.detectedYear} · {pendingColegioDraft.matchedCount} días reconocidos
+                        </p>
+                        {pendingColegioDraft.attachmentNote && (
+                          <p className="text-[11px] text-amber-800 dark:text-amber-200">
+                            {pendingColegioDraft.attachmentNote}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playChirp('click');
+                          setUseDraftForImporter(true);
+                          setIsDutyImporterOpen(true);
+                        }}
+                        className="min-h-[44px] py-2 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>Revisar y Confirmar Turnos</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resolvingDraft}
+                        onClick={() => handleResolveInboxDraft('dismissed')}
+                        className="min-h-[44px] py-2 px-3 rounded-lg bg-white dark:bg-[#0E1627] hover:bg-slate-100 dark:hover:bg-[#15223B] border border-slate-200 dark:border-[#1C2A45] text-slate-700 dark:text-slate-300 text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-50"
+                      >
+                        Descartar aviso
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* MODULE 1: TELEMETRÍA EN VIVO & CONSOLA DE LOGS */}
               {activeModule === 'telemetria' && (
                 <div className="space-y-5">
@@ -1572,25 +1765,105 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
               {/* MODULE 3: OPERACIONES (TURNOS FARMACIAS & SPONSORS) */}
               {activeModule === 'operaciones' && (
                 <div className="space-y-4">
-                  <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-4 h-4 text-sky-700 dark:text-cyan-400" />
-                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                          Farmacias de Turno · Colegio de Farmacéuticos
-                        </h3>
+                  <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <Mail className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                            Farmacias de Turno · Vigilancia Automática Yahoo Mail
+                          </h3>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">
+                          El servidor revisa periódicamente tu correo Yahoo para detectar circulares del Colegio de Farmacéuticos y pre-cargar el mes completo para que lo revises y apruebes con un clic.
+                        </p>
+
+                        <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums">
+                          {colegioInbox?.configured ? (
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                              ● Yahoo conectado ({colegioInbox.maskedEmail})
+                            </span>
+                          ) : (
+                            <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                              ▲ Yahoo sin credenciales en Settings → Secrets
+                            </span>
+                          )}
+                          {colegioInbox?.lastCheckedAt && (
+                            <span className="text-slate-600 dark:text-slate-400">
+                              Última revisión: {new Date(colegioInbox.lastCheckedAt).toLocaleString('es-AR')}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl leading-relaxed">
-                        Pegá la circular mensual del Colegio de Farmacéuticos de Punta Alta para actualizar automáticamente el cronograma 24hs en la nube y en todos los llaveros.
-                      </p>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={checkingYahoo}
+                          onClick={() => handleCheckYahooInbox(false)}
+                          className="min-h-[44px] py-2 px-3.5 rounded-lg bg-white dark:bg-[#0E1627] hover:bg-slate-100 dark:hover:bg-[#15223B] border border-sky-300 dark:border-cyan-400/50 text-sky-800 dark:text-cyan-200 font-semibold text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${checkingYahoo ? 'animate-spin' : ''}`} />
+                          <span>{checkingYahoo ? 'Revisando Yahoo…' : 'Revisar Yahoo ahora'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playChirp('click');
+                            setUseDraftForImporter(false);
+                            setIsDutyImporterOpen(true);
+                          }}
+                          className="min-h-[44px] py-2 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>Abrir Importador Manual</span>
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsDutyImporterOpen(true)}
-                      className="min-h-[40px] py-2 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0"
-                    >
-                      Abrir Importador Mensual
-                    </button>
+
+                    {(colegioInbox?.lastError || yahooNotice) && (
+                      <div
+                        className={`p-3 rounded-lg border text-xs flex items-start gap-2 ${
+                          colegioInbox?.lastError
+                            ? 'bg-rose-50 dark:bg-rose-950/35 border-rose-300 dark:border-rose-500/40 text-rose-800 dark:text-rose-200'
+                            : 'bg-sky-50 dark:bg-cyan-950/30 border-sky-300 dark:border-cyan-500/40 text-sky-800 dark:text-cyan-200'
+                        }`}
+                      >
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{yahooNotice || colegioInbox?.lastError}</span>
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-slate-200 dark:border-[#1C2A45]">
+                      <button
+                        type="button"
+                        onClick={() => setShowYahooGuide((prev) => !prev)}
+                        className="min-h-[40px] text-xs font-semibold text-sky-700 dark:text-cyan-300 hover:text-sky-900 dark:hover:text-cyan-200 flex items-center gap-1.5"
+                      >
+                        {showYahooGuide ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                        <span>¿Cómo activar la conexión segura con tu correo Yahoo?</span>
+                      </button>
+
+                      {showYahooGuide && (
+                        <ol className="mt-2.5 p-3.5 rounded-lg bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] space-y-2 text-xs text-slate-700 dark:text-slate-300 list-decimal list-inside leading-relaxed">
+                          <li>
+                            Ingresá a <span className="font-semibold">Seguridad de tu cuenta Yahoo</span>, activá la verificación en 2 pasos y creá una{' '}
+                            <span className="font-semibold">Contraseña de aplicación</span> (nunca uses tu contraseña habitual).
+                          </li>
+                          <li>
+                            En AI Studio abrí <span className="font-semibold">Settings → Secrets</span> y cargá{' '}
+                            <code className="font-mono text-sky-700 dark:text-cyan-300">YAHOO_IMAP_USER</code> (tu email completo) y{' '}
+                            <code className="font-mono text-sky-700 dark:text-cyan-300">YAHOO_IMAP_APP_PASSWORD</code> (la clave de aplicación).
+                          </li>
+                          <li>
+                            Opcional: para filtrar por un remitente puntual cargá{' '}
+                            <code className="font-mono text-sky-700 dark:text-cyan-300">COLEGIO_EMAIL_FILTER</code>, o usá{' '}
+                            <code className="font-mono text-sky-700 dark:text-cyan-300">COLEGIO_WEBHOOK_SECRET</code> si preferís reenviar desde Make/Zapier a{' '}
+                            <code className="font-mono">/api/pharmacies/colegio-webhook</code>.
+                          </li>
+                        </ol>
+                      )}
+                    </div>
                   </section>
 
                   <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] flex flex-wrap items-center justify-between gap-3">
@@ -1846,7 +2119,15 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
 
       <ColegioDutyImporterModal
         isOpen={isDutyImporterOpen}
-        onClose={() => setIsDutyImporterOpen(false)}
+        onClose={() => {
+          setIsDutyImporterOpen(false);
+          setUseDraftForImporter(false);
+        }}
+        initialDraft={useDraftForImporter ? colegioInbox?.draft || null : null}
+        onDraftApplied={() => {
+          handleResolveInboxDraft('applied');
+          runTelemetryProbe(false);
+        }}
         adminPin={verifiedAdminPin}
       />
     </div>

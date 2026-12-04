@@ -4,6 +4,14 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { ImapFlow } from 'imapflow';
+import { simpleParser } from 'mailparser';
+import {
+  parseColegioDutyRoster,
+  detectMonthYearFromEmailText,
+  stripHtmlToStructuredText,
+  isColegioPharmacyEmail
+} from './src/data/colegioParser.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -577,6 +585,377 @@ async function startServer() {
     }
 
     return res.status(400).json({ error: 'Formato esperado: { schedule: { "YYYY-MM-DD": ["f1", "f2"] } }' });
+  });
+
+  // --- Colegio Farmacéutico Yahoo IMAP & Webhook Draft Watcher ---
+  interface ColegioDraftPayload {
+    id: string;
+    source: 'yahoo_imap' | 'webhook';
+    sender: string;
+    subject: string;
+    receivedAt: string;
+    rawText: string;
+    detectedMonth: number;
+    detectedYear: number;
+    parsedSchedule: Record<string, string[]>;
+    matchedCount: number;
+    unrecognizedCount: number;
+    hasPdfAttachment?: boolean;
+    attachmentNote?: string;
+    status: 'pending' | 'applied' | 'dismissed';
+    createdAt: string;
+  }
+
+  interface ColegioInboxState {
+    lastCheckedAt?: string;
+    lastError?: string;
+    processedIds: string[];
+    draft: ColegioDraftPayload | null;
+  }
+
+  const INBOX_STATE_FILE = path.join(__dirname, '.colegio_inbox_state.json');
+  let colegioInboxState: ColegioInboxState = {
+    processedIds: [],
+    draft: null
+  };
+
+  try {
+    if (fs.existsSync(INBOX_STATE_FILE)) {
+      const parsedState = JSON.parse(fs.readFileSync(INBOX_STATE_FILE, 'utf-8'));
+      if (parsedState && typeof parsedState === 'object') {
+        colegioInboxState = {
+          lastCheckedAt: typeof parsedState.lastCheckedAt === 'string' ? parsedState.lastCheckedAt : undefined,
+          lastError: typeof parsedState.lastError === 'string' ? parsedState.lastError : undefined,
+          processedIds: Array.isArray(parsedState.processedIds) ? parsedState.processedIds.slice(-80) : [],
+          draft: parsedState.draft || null
+        };
+      }
+    }
+  } catch (err) {
+    console.error('Error loading Colegio inbox state:', err);
+  }
+
+  const persistInboxState = () => {
+    try {
+      fs.writeFileSync(INBOX_STATE_FILE, JSON.stringify(colegioInboxState, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('Error saving Colegio inbox state:', err);
+    }
+  };
+
+  const maskEmailAddress = (email: string): string => {
+    const clean = (email || '').trim();
+    const atIdx = clean.indexOf('@');
+    if (atIdx <= 1) return clean ? '***' : '';
+    const local = clean.slice(0, atIdx);
+    const domain = clean.slice(atIdx);
+    return `${local.slice(0, 2)}***${domain}`;
+  };
+
+  const buildColegioDraft = (params: {
+    id: string;
+    source: 'yahoo_imap' | 'webhook';
+    sender: string;
+    subject: string;
+    receivedAt: string;
+    rawText: string;
+    rawHtml?: string;
+    hasPdfAttachment?: boolean;
+    attachmentNote?: string;
+  }): ColegioDraftPayload => {
+    const htmlConverted = params.rawHtml ? stripHtmlToStructuredText(params.rawHtml) : '';
+    const textCandidate = (params.rawText || '').trim();
+    const combinedRaw =
+      textCandidate.length >= 40
+        ? textCandidate
+        : htmlConverted || textCandidate || params.subject || '';
+    const safeRawText = combinedRaw.slice(0, 100_000);
+
+    const refDate = new Date(params.receivedAt);
+    const validRefDate = Number.isNaN(refDate.getTime()) ? new Date() : refDate;
+    const { month, year } = detectMonthYearFromEmailText(params.subject, safeRawText, validRefDate);
+    const parsed = parseColegioDutyRoster(safeRawText, year, month);
+
+    return {
+      id: params.id.slice(0, 140),
+      source: params.source,
+      sender: params.sender.slice(0, 180),
+      subject: params.subject.slice(0, 240),
+      receivedAt: params.receivedAt,
+      rawText: safeRawText,
+      detectedMonth: month,
+      detectedYear: year,
+      parsedSchedule: parsed.schedule,
+      matchedCount: parsed.matchedCount,
+      unrecognizedCount: parsed.unrecognizedLines.length,
+      hasPdfAttachment: Boolean(params.hasPdfAttachment),
+      attachmentNote: params.attachmentNote,
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+  };
+
+  let isCheckingYahooInbox = false;
+  const yahooInboxLimiter = createRateLimiter('yahoo_inbox', 10, 5 * 60 * 1000);
+  const webhookInboxLimiter = createRateLimiter('colegio_webhook', 20, 10 * 60 * 1000);
+
+  const checkYahooInboxForColegio = async (
+    forceReparse = false
+  ): Promise<{ checked: boolean; foundNew: boolean; error?: string }> => {
+    const user = (process.env.YAHOO_IMAP_USER || '').trim();
+    const pass = (process.env.YAHOO_IMAP_APP_PASSWORD || '').trim();
+    const customFilter = (process.env.COLEGIO_EMAIL_FILTER || '').trim();
+
+    if (!user || !pass) {
+      return { checked: false, foundNew: false };
+    }
+    if (isCheckingYahooInbox) {
+      return { checked: false, foundNew: false };
+    }
+
+    isCheckingYahooInbox = true;
+    const client = new ImapFlow({
+      host: 'imap.mail.yahoo.com',
+      port: 993,
+      secure: true,
+      auth: { user, pass },
+      logger: false,
+      connectionTimeout: 12000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000
+    });
+
+    try {
+      await client.connect();
+      const lock = await client.getMailboxLock('INBOX', { readOnly: true });
+      let foundNew = false;
+
+      try {
+        const sinceDate = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
+        const uids = await client.search({ since: sinceDate }, { uid: true });
+        const recentUids = Array.isArray(uids) ? uids.slice(-30).reverse() : [];
+
+        for (const uid of recentUids) {
+          const msg = await client.fetchOne(uid, { source: true, uid: true, envelope: true }, { uid: true });
+          if (!msg || !msg.source) continue;
+
+          const parsedMail = await simpleParser(msg.source);
+          const sender =
+            parsedMail.from?.text ||
+            (msg.envelope?.from?.[0]?.address ? String(msg.envelope.from[0].address) : 'Remitente desconocido');
+          const subject = String(parsedMail.subject || msg.envelope?.subject || 'Sin asunto').trim();
+          const messageId = String(parsedMail.messageId || `yahoo-uid-${uid}`).trim();
+
+          const textAttachments = (parsedMail.attachments || [])
+            .filter((att) => {
+              const mime = (att.contentType || '').toLowerCase();
+              const fname = (att.filename || '').toLowerCase();
+              return mime.startsWith('text/') || fname.endsWith('.txt') || fname.endsWith('.csv');
+            })
+            .map((att) => att.content?.toString('utf-8') || '')
+            .filter(Boolean)
+            .join('\n');
+
+          const hasPdf = (parsedMail.attachments || []).some((att) => {
+            const mime = (att.contentType || '').toLowerCase();
+            const fname = (att.filename || '').toLowerCase();
+            return mime.includes('pdf') || fname.endsWith('.pdf') || mime.startsWith('image/');
+          });
+
+          const plainBody = [
+            parsedMail.text || '',
+            parsedMail.html ? stripHtmlToStructuredText(String(parsedMail.html)) : '',
+            textAttachments
+          ]
+            .filter(Boolean)
+            .join('\n');
+
+          if (!isColegioPharmacyEmail(sender, subject, plainBody, customFilter)) {
+            continue;
+          }
+
+          if (!forceReparse && colegioInboxState.processedIds.includes(messageId)) {
+            // Newest matching message was already processed/applied/dismissed
+            break;
+          }
+
+          const receivedAt = parsedMail.date ? parsedMail.date.toISOString() : new Date().toISOString();
+          const draft = buildColegioDraft({
+            id: messageId,
+            source: 'yahoo_imap',
+            sender,
+            subject,
+            receivedAt,
+            rawText: [parsedMail.text || '', textAttachments].filter(Boolean).join('\n'),
+            rawHtml: typeof parsedMail.html === 'string' ? parsedMail.html : undefined,
+            hasPdfAttachment: hasPdf,
+            attachmentNote:
+              hasPdf
+                ? 'Este correo incluye un adjunto PDF o imagen. Si no detecta todos los días automáticamente, abrí el adjunto en tu Yahoo y pegá su texto aquí.'
+                : undefined
+          });
+
+          colegioInboxState.draft = draft;
+          if (!colegioInboxState.processedIds.includes(messageId)) {
+            colegioInboxState.processedIds = [...colegioInboxState.processedIds.slice(-79), messageId];
+          }
+          foundNew = true;
+          break;
+        }
+      } finally {
+        lock.release();
+      }
+
+      colegioInboxState.lastCheckedAt = new Date().toISOString();
+      colegioInboxState.lastError = undefined;
+      persistInboxState();
+      return { checked: true, foundNew };
+    } catch (err: unknown) {
+      const rawMsg = err instanceof Error ? err.message : String(err || 'Error de conexión IMAP');
+      const friendlyError =
+        /auth|login|invalid credentials|a00|bad/i.test(rawMsg)
+          ? 'Yahoo rechazó el acceso IMAP. Verificá usar una "Contraseña de aplicación" generada en Seguridad de tu cuenta Yahoo (no tu clave habitual).'
+          : `No se pudo conectar a Yahoo Mail (${rawMsg.slice(0, 120)}).`;
+      colegioInboxState.lastCheckedAt = new Date().toISOString();
+      colegioInboxState.lastError = friendlyError;
+      persistInboxState();
+      return { checked: false, foundNew: false, error: friendlyError };
+    } finally {
+      isCheckingYahooInbox = false;
+      await client.logout().catch(() => {});
+    }
+  };
+
+  if (process.env.YAHOO_IMAP_USER && process.env.YAHOO_IMAP_APP_PASSWORD) {
+    setTimeout(() => {
+      checkYahooInboxForColegio(false).catch(() => {});
+    }, 12000);
+    setInterval(() => {
+      checkYahooInboxForColegio(false).catch(() => {});
+    }, 15 * 60 * 1000);
+  }
+
+  // Get Yahoo Inbox watcher status + pending Colegio draft (Admin PIN required)
+  app.get('/api/pharmacies/colegio-inbox', yahooInboxLimiter, (req: Request, res: Response) => {
+    if (!isValidAdminPin(req)) {
+      return res.status(401).json({ error: 'PIN de administrador requerido.' });
+    }
+    const user = (process.env.YAHOO_IMAP_USER || '').trim();
+    const pass = (process.env.YAHOO_IMAP_APP_PASSWORD || '').trim();
+    res.json({
+      success: true,
+      configured: Boolean(user && pass),
+      maskedEmail: user ? maskEmailAddress(user) : '',
+      webhookConfigured: Boolean((process.env.COLEGIO_WEBHOOK_SECRET || '').trim()),
+      checking: isCheckingYahooInbox,
+      lastCheckedAt: colegioInboxState.lastCheckedAt || null,
+      lastError: colegioInboxState.lastError || null,
+      draft: colegioInboxState.draft
+    });
+  });
+
+  // Trigger an on-demand Yahoo Mail check for new Colegio Farmacéutico emails (Admin PIN required)
+  app.post('/api/pharmacies/colegio-inbox/check', yahooInboxLimiter, async (req: Request, res: Response) => {
+    if (!isValidAdminPin(req)) {
+      return res.status(401).json({ error: 'PIN de administrador requerido.' });
+    }
+    const user = (process.env.YAHOO_IMAP_USER || '').trim();
+    const pass = (process.env.YAHOO_IMAP_APP_PASSWORD || '').trim();
+    if (!user || !pass) {
+      return res.status(400).json({
+        success: false,
+        configured: false,
+        error: 'Faltan las variables YAHOO_IMAP_USER y YAHOO_IMAP_APP_PASSWORD en Settings -> Secrets.'
+      });
+    }
+    const forceReparse = Boolean((req.body as { forceReparse?: boolean } | undefined)?.forceReparse);
+    const result = await checkYahooInboxForColegio(forceReparse);
+    return res.json({
+      success: !result.error,
+      configured: true,
+      maskedEmail: maskEmailAddress(user),
+      foundNew: result.foundNew,
+      lastCheckedAt: colegioInboxState.lastCheckedAt || null,
+      lastError: colegioInboxState.lastError || null,
+      draft: colegioInboxState.draft
+    });
+  });
+
+  // Mark pending Colegio email draft as applied or dismissed (Admin PIN required)
+  app.post('/api/pharmacies/colegio-inbox/resolve', (req: Request, res: Response) => {
+    if (!isValidAdminPin(req)) {
+      return res.status(401).json({ error: 'PIN de administrador requerido.' });
+    }
+    const { status } = (req.body || {}) as { status?: string };
+    if (status !== 'applied' && status !== 'dismissed') {
+      return res.status(400).json({ error: 'Estado inválido (se espera "applied" o "dismissed").' });
+    }
+    if (colegioInboxState.draft) {
+      colegioInboxState.draft = {
+        ...colegioInboxState.draft,
+        status
+      };
+      if (!colegioInboxState.processedIds.includes(colegioInboxState.draft.id)) {
+        colegioInboxState.processedIds = [...colegioInboxState.processedIds.slice(-79), colegioInboxState.draft.id];
+      }
+      persistInboxState();
+    }
+    return res.json({ success: true, draft: colegioInboxState.draft });
+  });
+
+  // Optional webhook endpoint for Make/Zapier/Yahoo forwarders (secured via COLEGIO_WEBHOOK_SECRET or Admin PIN)
+  app.post('/api/pharmacies/colegio-webhook', webhookInboxLimiter, (req: Request, res: Response) => {
+    const configuredSecret = (process.env.COLEGIO_WEBHOOK_SECRET || '').trim();
+    const headerSecret = String(req.header('x-webhook-secret') || '').trim();
+    const authHeader = String(req.header('authorization') || '').trim();
+    const bearerSecret = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    const providedSecret = headerSecret || bearerSecret;
+
+    const authorizedBySecret = Boolean(configuredSecret && providedSecret && safeStringEquals(providedSecret, configuredSecret));
+    if (!authorizedBySecret && !isValidAdminPin(req)) {
+      return res.status(401).json({ error: 'Token webhook o PIN de administrador inválido.' });
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const sender = String(body.sender || body.from || 'Colegio Farmacéutico').trim();
+    const subject = String(body.subject || 'Circular Farmacias de Turno').trim();
+    const rawText = typeof body.text === 'string' ? body.text : '';
+    const rawHtml = typeof body.html === 'string' ? body.html : undefined;
+    const receivedAt =
+      typeof body.receivedAt === 'string' && !Number.isNaN(Date.parse(body.receivedAt))
+        ? new Date(body.receivedAt).toISOString()
+        : new Date().toISOString();
+
+    if (!rawText.trim() && !rawHtml?.trim()) {
+      return res.status(400).json({ error: 'Falta el contenido del correo (text o html).' });
+    }
+
+    const id = String(body.id || `webhook-${Date.now()}`).trim();
+    const draft = buildColegioDraft({
+      id,
+      source: 'webhook',
+      sender,
+      subject,
+      receivedAt,
+      rawText,
+      rawHtml
+    });
+
+    colegioInboxState.draft = draft;
+    colegioInboxState.lastCheckedAt = new Date().toISOString();
+    colegioInboxState.lastError = undefined;
+    persistInboxState();
+
+    return res.json({
+      success: true,
+      draft: {
+        id: draft.id,
+        detectedMonth: draft.detectedMonth,
+        detectedYear: draft.detectedYear,
+        matchedCount: draft.matchedCount,
+        status: draft.status
+      }
+    });
   });
 
   // Get primary medical record (for device sync)

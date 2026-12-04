@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Sparkles,
@@ -8,7 +8,8 @@ import {
   FileText,
   Save,
   Trash2,
-  Info
+  Info,
+  Mail
 } from 'lucide-react';
 import {
   PUNTA_ALTA_PHARMACIES,
@@ -25,10 +26,26 @@ const MONTH_NAMES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ];
 
+export interface ColegioEmailDraftInput {
+  id: string;
+  source: 'yahoo_imap' | 'webhook';
+  sender: string;
+  subject: string;
+  receivedAt: string;
+  rawText: string;
+  detectedMonth: number;
+  detectedYear: number;
+  matchedCount: number;
+  hasPdfAttachment?: boolean;
+  attachmentNote?: string;
+}
+
 interface ColegioDutyImporterModalProps {
   isOpen: boolean;
   onClose: () => void;
   onImportComplete?: () => void;
+  onDraftApplied?: () => void;
+  initialDraft?: ColegioEmailDraftInput | null;
   adminPin?: string;
 }
 
@@ -36,6 +53,8 @@ export const ColegioDutyImporterModal: React.FC<ColegioDutyImporterModalProps> =
   isOpen,
   onClose,
   onImportComplete,
+  onDraftApplied,
+  initialDraft,
   adminPin
 }) => {
   const { user, isAdmin } = useAuth();
@@ -48,6 +67,33 @@ export const ColegioDutyImporterModal: React.FC<ColegioDutyImporterModalProps> =
   const [isProcessed, setIsProcessed] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [successMessage, setSuccessMessage] = useState<string>('');
+  const wasDraftModeRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSuccessMessage('');
+
+    if (initialDraft) {
+      wasDraftModeRef.current = true;
+      setSelectedMonth(initialDraft.detectedMonth);
+      setSelectedYear(initialDraft.detectedYear);
+      setRawText(initialDraft.rawText);
+      const result = parseColegioDutyRoster(
+        initialDraft.rawText,
+        initialDraft.detectedYear,
+        initialDraft.detectedMonth
+      );
+      setParsedSchedule(result.schedule);
+      setUnrecognized(result.unrecognizedLines);
+      setIsProcessed(true);
+    } else if (wasDraftModeRef.current) {
+      wasDraftModeRef.current = false;
+      setRawText('');
+      setParsedSchedule({});
+      setUnrecognized([]);
+      setIsProcessed(false);
+    }
+  }, [isOpen, initialDraft]);
 
   if (!isOpen) return null;
 
@@ -109,6 +155,9 @@ export const ColegioDutyImporterModal: React.FC<ColegioDutyImporterModalProps> =
 
       if (ok) {
         playChirp('success');
+        if (initialDraft) {
+          onDraftApplied?.();
+        }
         setSuccessMessage(`✔ ¡Se guardó y sincronizó el cronograma oficial de ${Object.keys(parsedSchedule).length} días con éxito!`);
         setTimeout(() => {
           onImportComplete?.();
@@ -198,7 +247,34 @@ LUNES 30: ZANDONADI - BARRESI`;
 
         {/* Modal Body */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
-          
+          {initialDraft && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-300 dark:border-emerald-500/40 text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-300">
+                  <Mail className="w-4 h-4 shrink-0" />
+                  <span>
+                    Borrador detectado automáticamente desde{' '}
+                    {initialDraft.source === 'yahoo_imap' ? 'Yahoo Mail' : 'Webhook de Correo'}
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {new Date(initialDraft.receivedAt).toLocaleString('es-AR')}
+                </span>
+              </div>
+              <p className="text-slate-700 dark:text-slate-200 break-words">
+                <span className="font-semibold">Asunto:</span> {initialDraft.subject}
+              </p>
+              <p className="text-slate-600 dark:text-slate-300 text-[11px] break-words">
+                <span className="font-semibold">Remitente:</span> {initialDraft.sender}
+              </p>
+              {initialDraft.attachmentNote && (
+                <p className="p-2 rounded-lg bg-amber-100/80 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-500/40 text-amber-800 dark:text-amber-200 text-[11px]">
+                  {initialDraft.attachmentNote}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Instrucciones y Mes */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#071536] p-3.5 rounded-xl border border-sky-300 dark:border-cyan-500/20 text-xs">
             <div className="flex items-start gap-2.5">
