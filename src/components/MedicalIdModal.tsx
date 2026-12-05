@@ -51,6 +51,7 @@ import {
   fetchGeocodedLocation
 } from '../utils/geo';
 import { triggerDirectCall, formatWhatsAppNumber, playChirp, openExternalUrl } from '../utils/callHandler';
+import { addAlertHistoryEntry } from '../utils/alertHistory';
 import { generateVortexQrDataUrl } from '../utils/vortexQrGenerator';
 import { getEffectiveOrigin } from '../utils/systemConfig';
 import { PhotoUploader } from './PhotoUploader';
@@ -212,12 +213,24 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
     }
   };
 
-  const handleSendWhatsAppTo = (phone?: string) => {
+  const handleSendWhatsAppTo = (phone?: string, contactLabel?: string) => {
     const wa = phone ? formatWhatsAppNumber(phone) : '';
     const message = buildSosMessage(record, activeEmergencyCoords, ipFallback);
     const url = wa
       ? `https://wa.me/${wa}?text=${encodeURIComponent(message)}`
       : `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+    addAlertHistoryEntry({
+      contactLabel:
+        contactLabel || (phone ? `Contacto (${phone})` : 'Contacto elegido en WhatsApp'),
+      contactPhone: phone || undefined,
+      locationSummary: manualAccidentCoords?.label
+        ? `Esquina: ${manualAccidentCoords.label}`
+        : activeEmergencyCoords
+          ? describePuntaAltaLocation(activeEmergencyCoords)
+          : undefined
+    });
+
     openExternalUrl(url);
   };
 
@@ -959,7 +972,7 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => handleSendWhatsAppTo(c.phone)}
+                          onClick={() => handleSendWhatsAppTo(c.phone, c.label)}
                           className="py-1.5 px-3 rounded-lg bg-emerald-50 dark:bg-emerald-950 border border-emerald-400 dark:border-emerald-500 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900 text-xs font-bold flex items-center gap-1 transition active:scale-95"
                           title="Enviar alerta por WhatsApp con GPS"
                         >

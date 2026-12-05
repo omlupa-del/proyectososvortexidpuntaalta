@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Phone,
   MapPin,
@@ -10,7 +10,9 @@ import {
   X,
   Copy,
   Check,
-  UserPlus
+  UserPlus,
+  History,
+  Trash2
 } from 'lucide-react';
 import { EMERGENCY_SERVICES, EmergencyContact } from '../data/puntaAltaData';
 import { triggerDirectCall, formatWhatsAppNumber, playChirp } from '../utils/callHandler';
@@ -24,6 +26,14 @@ import {
   fetchGeocodedLocation
 } from '../utils/geo';
 import { MedicalRecord, buildSosMessage } from '../utils/medicalData';
+import {
+  AlertHistoryEntry,
+  ALERT_HISTORY_CHANGED_EVENT,
+  loadAlertHistory,
+  addAlertHistoryEntry,
+  clearAlertHistory,
+  formatAlertTimestamp
+} from '../utils/alertHistory';
 
 interface EmergencyCallGridProps {
   medicalRecord: MedicalRecord | null;
@@ -48,6 +58,18 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
   const [isResolvingCorner, setIsResolvingCorner] = useState<boolean>(false);
   const [cornerError, setCornerError] = useState<string>('');
   const [copiedAlert, setCopiedAlert] = useState<boolean>(false);
+  const [alertHistory, setAlertHistory] = useState<AlertHistoryEntry[]>(() => loadAlertHistory());
+  const [showAllHistory, setShowAllHistory] = useState<boolean>(false);
+
+  useEffect(() => {
+    const syncHistory = () => setAlertHistory(loadAlertHistory());
+    window.addEventListener(ALERT_HISTORY_CHANGED_EVENT, syncHistory);
+    window.addEventListener('storage', syncHistory);
+    return () => {
+      window.removeEventListener(ALERT_HISTORY_CHANGED_EVENT, syncHistory);
+      window.removeEventListener('storage', syncHistory);
+    };
+  }, []);
 
   const activeEmergencyCoords =
     manualAccidentCoords || (isVerifiedEmergencyCoords(coords) ? coords : null);
@@ -82,13 +104,28 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
     triggerDirectCall(service.directDial, service.title, 'emergency');
   };
 
-  const openWhatsAppMessage = (rawPhone?: string) => {
+  const openWhatsAppMessage = (rawPhone?: string, contactLabel?: string) => {
     const waNum = rawPhone ? formatWhatsAppNumber(rawPhone) : '';
     const message = buildSosMessage(medicalRecord, activeEmergencyCoords, ipFallback);
     const encoded = encodeURIComponent(message);
     const waUrl = waNum
       ? `https://wa.me/${waNum}?text=${encoded}`
       : `https://wa.me/?text=${encoded}`;
+
+    const locationSummary = manualAccidentCoords?.label
+      ? `Esquina: ${manualAccidentCoords.label}`
+      : activeEmergencyCoords
+        ? describePuntaAltaLocation(activeEmergencyCoords)
+        : undefined;
+
+    const updatedHistory = addAlertHistoryEntry({
+      contactLabel:
+        contactLabel || (rawPhone ? `Contacto (${rawPhone})` : 'Contacto elegido en WhatsApp'),
+      contactPhone: rawPhone || undefined,
+      locationSummary
+    });
+    setAlertHistory(updatedHistory);
+
     const link = document.createElement('a');
     link.href = waUrl;
     link.target = '_blank';
@@ -434,7 +471,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => openWhatsAppMessage(c.phone)}
+                    onClick={() => openWhatsAppMessage(c.phone, c.label)}
                     className="min-h-[42px] py-1.5 px-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-500/75 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition hover:bg-emerald-100 dark:hover:bg-emerald-900 flex items-center justify-center gap-1 active:scale-95 whitespace-nowrap"
                     title={
                       activePointSummary
@@ -463,6 +500,85 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
               >
                 <UserPlus className="w-3.5 h-3.5 shrink-0" />
                 <span>Cargar mis contactos</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 3. HISTORIAL DE ALERTAS (Registro local de notificaciones enviadas por WhatsApp) */}
+      <div className="mt-3 p-3.5 sm:p-4 rounded-xl bg-white dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f] space-y-2.5">
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-white/10">
+          <div className="flex items-center gap-2 min-w-0">
+            <History className="w-4 h-4 text-sky-700 dark:text-[#37c8ff] shrink-0" />
+            <h3 className="text-xs sm:text-sm font-bold font-heading text-slate-900 dark:text-white truncate">
+              Historial de alertas
+            </h3>
+            {alertHistory.length > 0 && (
+              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-[#9db6dd] whitespace-nowrap">
+                · {alertHistory.length} {alertHistory.length === 1 ? 'envío' : 'envíos'}
+              </span>
+            )}
+          </div>
+
+          {alertHistory.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                playChirp('click');
+                clearAlertHistory();
+                setAlertHistory([]);
+                setShowAllHistory(false);
+              }}
+              className="min-h-[40px] px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 transition flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Limpiar</span>
+            </button>
+          )}
+        </div>
+
+        {alertHistory.length === 0 ? (
+          <p className="text-xs text-slate-600 dark:text-[#9db6dd]">
+            Todavía no enviaste alertas con tu ubicación por WhatsApp desde este dispositivo.
+          </p>
+        ) : (
+          <div className="space-y-1">
+            <ul className="divide-y divide-slate-100 dark:divide-white/10">
+              {(showAllHistory ? alertHistory : alertHistory.slice(0, 5)).map((item) => (
+                <li
+                  key={item.id}
+                  className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
+                >
+                  <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {item.contactLabel}
+                    </span>
+                    {item.contactPhone && (
+                      <span className="font-mono tabular-nums text-slate-600 dark:text-[#9db6dd]">
+                        · {item.contactPhone}
+                      </span>
+                    )}
+                    {item.locationSummary && (
+                      <span className="text-slate-600 dark:text-slate-300 truncate max-w-xs">
+                        · {item.locationSummary}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-[#9db6dd] whitespace-nowrap shrink-0">
+                    {formatAlertTimestamp(item.sentAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            {alertHistory.length > 5 && (
+              <button
+                type="button"
+                onClick={() => setShowAllHistory((prev) => !prev)}
+                className="min-h-[40px] w-full pt-1 text-xs font-semibold text-sky-700 dark:text-[#37c8ff] hover:underline text-center"
+              >
+                {showAllHistory ? 'Mostrar menos' : `Ver historial completo (${alertHistory.length})`}
               </button>
             )}
           </div>
