@@ -115,7 +115,11 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
   };
 
   const handleCall = (service: EmergencyContact) => {
-    triggerDirectCall(service.directDial, service.title, 'emergency');
+    const dialLabel =
+      service.directDial.length <= 4
+        ? `${service.number} · ${service.title}`
+        : service.title;
+    triggerDirectCall(service.directDial, dialLabel, 'emergency');
   };
 
   const openWhatsAppMessage = (rawPhone?: string, contactLabel?: string) => {
@@ -217,58 +221,63 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
         </p>
       </div>
 
-      {/* Emergency Grid — Compact 2-column mobile / 3-column desktop cards */}
-      <div className="mt-3.5 grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-2.5">
-        {EMERGENCY_SERVICES.map((srv) => (
-          <div
-            key={srv.id}
-            className="flex flex-col justify-between p-2.5 sm:p-3 rounded-xl bg-white dark:bg-[#07122c]/90 border border-slate-200 dark:border-[#1e3f8f] hover:border-red-400/70 dark:hover:border-red-400/60 transition shadow-sm dark:shadow-md min-w-0"
-          >
-            <div className="flex flex-col gap-1.5 min-w-0">
-              <div className="flex items-start gap-1.5 min-w-0">
-                <span className="text-lg sm:text-xl shrink-0 leading-none mt-0.5">
-                  {srv.icon}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm sm:text-[15px] font-bold font-heading text-slate-900 dark:text-white leading-snug break-words">
-                    {srv.title}
-                  </h3>
-                  <p className="text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] leading-snug mt-0.5 break-words">
-                    {srv.subtitle}
-                  </p>
+      {/* Emergency Grid — 2-column mobile / 3-column desktop cards with centered hierarchy */}
+      <div className="mt-3.5 grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+        {EMERGENCY_SERVICES.map((srv) => {
+          const isShortCode = srv.number.length <= 4;
+          return (
+            <div
+              key={srv.id}
+              className="flex flex-col justify-between p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#07122c]/90 border border-slate-200 dark:border-[#1e3f8f] hover:border-red-400/70 dark:hover:border-red-400/60 transition shadow-sm dark:shadow-md min-w-0"
+            >
+              {/* Top: Icon + Full Service Name & Subtitle */}
+              <div className="flex flex-col items-center text-center min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-100/90 dark:bg-[#0c1c42] border border-slate-200/90 dark:border-[#24478a]/70 flex items-center justify-center text-xl leading-none shrink-0">
+                  <span aria-hidden="true">{srv.icon}</span>
                 </div>
+                <h3 className="mt-2 text-sm sm:text-base font-bold font-heading text-slate-900 dark:text-white leading-snug break-words text-balance">
+                  {srv.title}
+                </h3>
+                <p className="mt-0.5 text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] leading-snug break-words">
+                  {srv.subtitle}
+                </p>
               </div>
 
-              <div className="pt-1 border-t border-slate-100 dark:border-white/10">
-                <span className="block text-sm sm:text-base font-extrabold font-heading text-red-600 dark:text-red-400 tabular-nums leading-tight">
+              {/* Bottom pinned block: Prominent centered phone number + 44px touch actions */}
+              <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-white/10 flex flex-col items-center gap-2">
+                <span
+                  className={`block w-full text-center font-black font-heading text-red-600 dark:text-red-400 tabular-nums tracking-tight leading-none whitespace-nowrap ${
+                    isShortCode ? 'text-2xl sm:text-3xl' : 'text-[17px] sm:text-xl'
+                  }`}
+                >
                   {srv.number}
                 </span>
+
+                <div className="flex items-center gap-1.5 w-full">
+                  <button
+                    type="button"
+                    onClick={() => handleCall(srv)}
+                    className="flex-1 min-h-[44px] flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-bold text-xs sm:text-sm shadow-sm dark:shadow-md dark:shadow-emerald-950/60 active:scale-95 transition whitespace-nowrap"
+                  >
+                    <Phone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Llamar</span>
+                  </button>
+
+                  <a
+                    href={getMapSearchUrl(srv.mapQuery)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[44px] w-11 flex items-center justify-center p-2 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-400/70 dark:border-[#1e5bff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white transition shrink-0 active:scale-95"
+                    title={`Ver ${srv.title} en mapa`}
+                    aria-label={`Ver ${srv.title} en mapa`}
+                  >
+                    <MapPin className="w-4 h-4" aria-hidden="true" />
+                  </a>
+                </div>
               </div>
             </div>
-
-            <div className="mt-2 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleCall(srv)}
-                className="flex-1 min-h-[40px] flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-bold text-xs shadow-sm dark:shadow-md dark:shadow-emerald-950/60 active:scale-95 transition whitespace-nowrap"
-              >
-                <Phone className="w-3.5 h-3.5 shrink-0" />
-                <span>Llamar</span>
-              </button>
-
-              <a
-                href={getMapSearchUrl(srv.mapQuery)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[40px] w-10 flex items-center justify-center p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-400/70 dark:border-[#1e5bff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white transition shrink-0"
-                title={`Ver ${srv.title} en mapa`}
-                aria-label={`Ver ${srv.title} en mapa`}
-              >
-                <MapPin className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* 1. UBICACIÓN DEL INCIDENTE (Fuente única de verdad antes de enviar WhatsApp) */}

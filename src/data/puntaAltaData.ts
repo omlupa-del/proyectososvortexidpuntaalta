@@ -610,8 +610,8 @@ export function getDutyPharmaciesForDate(
 export const EMERGENCY_SERVICES: EmergencyContact[] = [
   {
     id: "911",
-    title: "911 · Emergencias",
-    subtitle: "Policía Comunal / Comando de Patrullas",
+    title: "Policía y Emergencias",
+    subtitle: "Policía Comunal · Comando de Patrullas",
     number: "911",
     directDial: "911",
     icon: "🚨",
@@ -621,8 +621,8 @@ export const EMERGENCY_SERVICES: EmergencyContact[] = [
   },
   {
     id: "107",
-    title: "107 · Ambulancia y Salud",
-    subtitle: "Hospital Municipal Eva Perón (Urgencias)",
+    title: "Ambulancia y Salud",
+    subtitle: "Urgencias Médicas · Punta Alta",
     number: "107",
     directDial: "107",
     icon: "🚑",
@@ -632,8 +632,8 @@ export const EMERGENCY_SERVICES: EmergencyContact[] = [
   },
   {
     id: "100",
-    title: "100 · Bomberos Voluntarios",
-    subtitle: "Cuartel Central Mitre 537",
+    title: "Bomberos Voluntarios",
+    subtitle: "Cuartel Central · Mitre 537",
     number: "100",
     directDial: "100",
     icon: "🔥",
@@ -643,8 +643,8 @@ export const EMERGENCY_SERVICES: EmergencyContact[] = [
   },
   {
     id: "103",
-    title: "103 · Defensa Civil",
-    subtitle: "Municipio Coronel Rosales · Temporal / Inundación",
+    title: "Defensa Civil",
+    subtitle: "Coronel Rosales · Temporal / Inundación",
     number: "103",
     directDial: "103",
     icon: "⛑️",
