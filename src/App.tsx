@@ -95,7 +95,7 @@ import {
   snoozeMedicationReminder,
   startMedicationReminderLoop
 } from './utils/medicationReminders';
-import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock } from 'lucide-react';
+import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock, ArrowUp } from 'lucide-react';
 
 export default function App() {
   const { user, isAdmin } = useAuth();
@@ -107,7 +107,22 @@ export default function App() {
   const [isKeychainModalOpen, setIsKeychainModalOpen] = useState<boolean>(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(false);
   const [installModalTab, setInstallModalTab] = useState<'qr' | 'android' | 'iphone' | 'pc' | 'marca'>('qr');
+  const [showScrollTop, setShowScrollTop] = useState<boolean>(false);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+
+  useEffect(() => {
+    const onScroll = () => {
+      setShowScrollTop(window.scrollY > 450);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const handleScrollToTop = () => {
+    playChirp('click');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const isMobileUa =
     typeof navigator !== 'undefined' &&
     /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
@@ -1679,8 +1694,20 @@ export default function App() {
         defaultUserName={medicalRecord?.nombre || ''}
       />
 
+      {/* Volver al principio al llegar al final */}
+      <div className="mt-6 flex justify-center">
+        <button
+          type="button"
+          onClick={handleScrollToTop}
+          className="min-h-[44px] w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-sky-50 hover:bg-sky-100 dark:bg-[#081533] dark:hover:bg-[#0e2454] border border-sky-400/70 dark:border-[#37c8ff]/50 text-sky-800 dark:text-cyan-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm active:scale-95 transition"
+        >
+          <ArrowUp className="w-4 h-4 text-sky-700 dark:text-[#37c8ff]" aria-hidden="true" />
+          <span>Volver al principio (Inicio / SOS)</span>
+        </button>
+      </div>
+
       {/* Footer */}
-      <footer className="mt-8 mb-6 text-center text-xs text-slate-600 dark:text-[#9db6dd] space-y-1">
+      <footer className="mt-6 mb-6 text-center text-xs text-slate-600 dark:text-[#9db6dd] space-y-1">
         <p>
           <strong className="text-sky-700 dark:text-[#37c8ff]">VORTEX ID · PUNTA ALTA</strong>
         </p>
@@ -1689,6 +1716,20 @@ export default function App() {
           Ante emergencias con riesgo de vida llamar inmediatamente al 107 (Salud) o 911 (Seguridad).
         </p>
       </footer>
+
+      {/* Botón flotante sutil para subir rápido cuando se navega abajo */}
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={handleScrollToTop}
+          aria-label="Subir al principio de la aplicación"
+          title="Subir al principio"
+          className="fixed bottom-24 right-4 z-30 min-h-[44px] min-w-[44px] px-3 py-2 rounded-full bg-white/95 dark:bg-[#0a1d48]/95 hover:bg-sky-50 dark:hover:bg-[#122e70] border border-sky-400 dark:border-[#37c8ff]/70 text-sky-800 dark:text-cyan-200 shadow-lg backdrop-blur-md flex items-center justify-center gap-1.5 text-xs font-bold active:scale-95 transition animate-fade-in"
+        >
+          <ArrowUp className="w-4 h-4 text-sky-700 dark:text-[#37c8ff]" aria-hidden="true" />
+          <span className="hidden sm:inline">Subir</span>
+        </button>
+      )}
 
       {/* Bottom Floating Navigation (only shown in standard portal view) */}
       <BottomNav
