@@ -230,12 +230,12 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
               key={srv.id}
               className="flex flex-col justify-between p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#07122c]/90 border border-slate-200 dark:border-[#1e3f8f] hover:border-red-400/70 dark:hover:border-red-400/60 transition shadow-sm dark:shadow-md min-w-0"
             >
-              {/* Top: Icon + Full Service Name & Subtitle */}
+              {/* Top: Icon + Primary Service Name & Supporting Subtitle */}
               <div className="flex flex-col items-center text-center min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-slate-100/90 dark:bg-[#0c1c42] border border-slate-200/90 dark:border-[#24478a]/70 flex items-center justify-center text-xl leading-none shrink-0">
                   <span aria-hidden="true">{srv.icon}</span>
                 </div>
-                <h3 className="mt-2 text-sm sm:text-base font-bold font-heading text-slate-900 dark:text-white leading-snug break-words text-balance">
+                <h3 className="mt-2 text-base sm:text-lg font-black font-heading text-slate-900 dark:text-white leading-snug break-words text-balance">
                   {srv.title}
                 </h3>
                 <p className="mt-0.5 text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] leading-snug break-words">
@@ -243,11 +243,11 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                 </p>
               </div>
 
-              {/* Bottom pinned block: Prominent centered phone number + 44px touch actions */}
+              {/* Bottom pinned block: Centered confirmation number + 44px touch actions */}
               <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-white/10 flex flex-col items-center gap-2">
                 <span
-                  className={`block w-full text-center font-black font-heading text-red-600 dark:text-red-400 tabular-nums tracking-tight leading-none whitespace-nowrap ${
-                    isShortCode ? 'text-2xl sm:text-3xl' : 'text-[17px] sm:text-xl'
+                  className={`block w-full text-center font-mono font-bold text-red-600 dark:text-red-400 tabular-nums tracking-tight leading-none whitespace-nowrap ${
+                    isShortCode ? 'text-lg sm:text-xl' : 'text-[15px] sm:text-lg'
                   }`}
                 >
                   {srv.number}
