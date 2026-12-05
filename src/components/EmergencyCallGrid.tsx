@@ -224,30 +224,33 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
             key={srv.id}
             className="flex flex-col justify-between p-2.5 sm:p-3 rounded-xl bg-white dark:bg-[#07122c]/90 border border-slate-200 dark:border-[#1e3f8f] hover:border-red-400/70 dark:hover:border-red-400/60 transition shadow-sm dark:shadow-md min-w-0"
           >
-            <div className="flex items-start justify-between gap-1.5">
+            <div className="flex flex-col gap-1.5 min-w-0">
               <div className="flex items-start gap-1.5 min-w-0">
                 <span className="text-lg sm:text-xl shrink-0 leading-none mt-0.5">
                   {srv.icon}
                 </span>
-                <div className="min-w-0">
-                  <h3 className="text-xs sm:text-sm font-bold font-heading text-slate-900 dark:text-white leading-tight line-clamp-2">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm sm:text-[15px] font-bold font-heading text-slate-900 dark:text-white leading-snug break-words">
                     {srv.title}
                   </h3>
-                  <p className="text-[10px] sm:text-[11px] text-slate-600 dark:text-[#9db6dd] truncate mt-0.5">
+                  <p className="text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] leading-snug mt-0.5 break-words">
                     {srv.subtitle}
                   </p>
                 </div>
               </div>
-              <span className="text-xs sm:text-base font-extrabold font-heading text-red-600 dark:text-red-400 tabular-nums shrink-0 leading-tight">
-                {srv.number}
-              </span>
+
+              <div className="pt-1 border-t border-slate-100 dark:border-white/10">
+                <span className="block text-sm sm:text-base font-extrabold font-heading text-red-600 dark:text-red-400 tabular-nums leading-tight">
+                  {srv.number}
+                </span>
+              </div>
             </div>
 
             <div className="mt-2 flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => handleCall(srv)}
-                className="flex-1 min-h-[38px] flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-bold text-xs shadow-sm dark:shadow-md dark:shadow-emerald-950/60 active:scale-95 transition whitespace-nowrap"
+                className="flex-1 min-h-[40px] flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-bold text-xs shadow-sm dark:shadow-md dark:shadow-emerald-950/60 active:scale-95 transition whitespace-nowrap"
               >
                 <Phone className="w-3.5 h-3.5 shrink-0" />
                 <span>Llamar</span>
@@ -257,7 +260,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                 href={getMapSearchUrl(srv.mapQuery)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[38px] w-9 flex items-center justify-center p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-400/70 dark:border-[#1e5bff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white transition shrink-0"
+                className="min-h-[40px] w-10 flex items-center justify-center p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-400/70 dark:border-[#1e5bff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white transition shrink-0"
                 title={`Ver ${srv.title} en mapa`}
                 aria-label={`Ver ${srv.title} en mapa`}
               >

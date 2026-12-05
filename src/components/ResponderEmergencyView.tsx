@@ -1054,11 +1054,11 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
               <span className="text-[10px] font-mono font-bold text-sky-700 dark:text-cyan-300 uppercase">Municipal</span>
               <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-mono font-bold">24hs</span>
             </div>
-            <div className="text-sm sm:text-base font-black font-heading mt-1.5 leading-tight">
-              Hosp. Eva Perón
+            <div className="text-sm sm:text-base font-black font-heading mt-1.5 leading-snug">
+              Hospital Municipal Eva Perón
             </div>
-            <span className="text-xs text-slate-600 dark:text-[#9db6dd] font-mono tabular-nums font-semibold mt-0.5">
-              02932 42-1222
+            <span className="text-xs text-slate-600 dark:text-[#9db6dd] font-mono tabular-nums font-semibold mt-1">
+              (02932) 42-1222
             </span>
           </button>
 
@@ -1071,11 +1071,11 @@ export const ResponderEmergencyView: React.FC<ResponderEmergencyViewProps> = ({
               <span className="text-[10px] font-mono font-bold text-sky-700 dark:text-cyan-300 uppercase">Base Naval</span>
               <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-mono font-bold">24hs</span>
             </div>
-            <div className="text-sm sm:text-base font-black font-heading mt-1.5 leading-tight">
-              Hosp. Naval HNPB
+            <div className="text-sm sm:text-base font-black font-heading mt-1.5 leading-snug">
+              Hospital Naval Puerto Belgrano
             </div>
-            <span className="text-xs text-slate-600 dark:text-[#9db6dd] font-mono tabular-nums font-semibold mt-0.5">
-              02932 48-9600
+            <span className="text-xs text-slate-600 dark:text-[#9db6dd] font-mono tabular-nums font-semibold mt-1">
+              (02932) 48-9600
             </span>
           </button>
         </div>

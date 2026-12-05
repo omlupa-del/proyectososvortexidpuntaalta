@@ -111,17 +111,27 @@ export default function App() {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   useEffect(() => {
+    const getScrollOffset = () =>
+      Math.max(
+        window.scrollY || 0,
+        window.pageYOffset || 0,
+        document.documentElement?.scrollTop || 0,
+        document.body?.scrollTop || 0
+      );
+
     const onScroll = () => {
-      setShowScrollTop(window.scrollY > 450);
+      setShowScrollTop(getScrollOffset() > 260);
     };
-    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => window.removeEventListener('scroll', onScroll, { capture: true });
   }, []);
 
   const handleScrollToTop = () => {
     playChirp('click');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.documentElement?.scrollTo({ top: 0, behavior: 'smooth' });
+    document.body?.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const isMobileUa =
     typeof navigator !== 'undefined' &&
@@ -1009,7 +1019,7 @@ export default function App() {
   const missingCoreFields = getMissingCoreFichaFields(medicalRecord);
 
   return (
-    <div className="min-h-screen text-slate-900 dark:text-[#eaf3ff] pb-24 px-3 sm:px-4 max-w-xl sm:max-w-2xl mx-auto selection:bg-[#37c8ff]/30">
+    <div className="min-h-screen text-slate-900 dark:text-[#eaf3ff] pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] sm:pb-28 px-3 sm:px-4 max-w-xl sm:max-w-2xl mx-auto overflow-x-clip selection:bg-[#37c8ff]/30">
       {/* Offline Status & Life-Saving Assurance Banner */}
       <OfflineStatusBanner
         medicalRecord={medicalRecord}
@@ -1717,18 +1727,22 @@ export default function App() {
         </p>
       </footer>
 
-      {/* Botón flotante sutil para subir rápido cuando se navega abajo */}
+      {/* Botón flotante para subir rápido dentro del rango visible del celular */}
       {showScrollTop && (
-        <button
-          type="button"
-          onClick={handleScrollToTop}
-          aria-label="Subir al principio de la aplicación"
-          title="Subir al principio"
-          className="fixed bottom-24 right-4 z-30 min-h-[44px] min-w-[44px] px-3 py-2 rounded-full bg-white/95 dark:bg-[#0a1d48]/95 hover:bg-sky-50 dark:hover:bg-[#122e70] border border-sky-400 dark:border-[#37c8ff]/70 text-sky-800 dark:text-cyan-200 shadow-lg backdrop-blur-md flex items-center justify-center gap-1.5 text-xs font-bold active:scale-95 transition animate-fade-in"
-        >
-          <ArrowUp className="w-4 h-4 text-sky-700 dark:text-[#37c8ff]" aria-hidden="true" />
-          <span className="hidden sm:inline">Subir</span>
-        </button>
+        <div className="fixed inset-x-0 bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] z-40 pointer-events-none px-3 sm:px-4">
+          <div className="max-w-xl sm:max-w-2xl mx-auto flex justify-end">
+            <button
+              type="button"
+              onClick={handleScrollToTop}
+              aria-label="Subir al principio de la aplicación"
+              title="Subir al principio"
+              className="pointer-events-auto min-h-[44px] px-3.5 py-2 rounded-full bg-sky-600 hover:bg-sky-500 dark:bg-[#0b235a]/95 dark:hover:bg-[#13357e] border-2 border-white dark:border-[#37c8ff] text-white dark:text-cyan-100 shadow-xl backdrop-blur-md flex items-center justify-center gap-1.5 text-xs font-extrabold active:scale-95 transition"
+            >
+              <ArrowUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Subir</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Bottom Floating Navigation (only shown in standard portal view) */}
