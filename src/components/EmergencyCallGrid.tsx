@@ -225,6 +225,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
       <div className="mt-3.5 grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
         {EMERGENCY_SERVICES.map((srv) => {
           const isShortCode = srv.number.length <= 4;
+          const isCompactTitle = srv.title.length <= 15;
           return (
             <div
               key={srv.id}
@@ -235,10 +236,14 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                 <div className="w-10 h-10 rounded-xl bg-slate-100/90 dark:bg-[#0c1c42] border border-slate-200/90 dark:border-[#24478a]/70 flex items-center justify-center text-xl leading-none shrink-0">
                   <span aria-hidden="true">{srv.icon}</span>
                 </div>
-                <h3 className="mt-2 text-base sm:text-lg font-black font-heading text-slate-900 dark:text-white leading-snug break-words text-balance">
+                <h3
+                  className={`mt-2 font-black font-heading text-slate-900 dark:text-white leading-tight break-words text-balance ${
+                    isCompactTitle ? 'text-xl sm:text-[22px]' : 'text-lg sm:text-xl'
+                  }`}
+                >
                   {srv.title}
                 </h3>
-                <p className="mt-0.5 text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] leading-snug break-words">
+                <p className="mt-1 text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] leading-snug break-words">
                   {srv.subtitle}
                 </p>
               </div>
@@ -247,7 +252,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
               <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-white/10 flex flex-col items-center gap-2">
                 <span
                   className={`block w-full text-center font-mono font-bold text-red-600 dark:text-red-400 tabular-nums tracking-tight leading-none whitespace-nowrap ${
-                    isShortCode ? 'text-lg sm:text-xl' : 'text-[15px] sm:text-lg'
+                    isShortCode ? 'text-base sm:text-lg' : 'text-[15px] sm:text-base'
                   }`}
                 >
                   {srv.number}
