@@ -48,6 +48,8 @@ import {
   loadMedicalRecord,
   MedicalRecord,
   hasMedicalData,
+  hasCompletePersonalFicha,
+  getMissingCoreFichaFields,
   linkRecordToKeychain,
   fetchRecordFromCloud,
   optimizeRecordPhoto,
@@ -972,13 +974,13 @@ export default function App() {
   }, [user]);
 
   const handleRecordUpdated = (updatedRecord: MedicalRecord) => {
-    const hadDataBefore = hasMedicalData(medicalRecord);
+    const hadCompleteBefore = hasCompletePersonalFicha(medicalRecord);
     setMedicalRecord(updatedRecord);
     syncEmergencyRecordToWorker(updatedRecord);
     if (user) {
       saveMedicalRecordToFirestore(updatedRecord, user.uid);
     }
-    if (!hadDataBefore && hasMedicalData(updatedRecord) && !isFromLink) {
+    if (!hadCompleteBefore && hasCompletePersonalFicha(updatedRecord) && !isFromLink) {
       setIsSosModalOpen(false);
       setIsQrModalOpen(false);
       setIsTriggeredByScan(false);
@@ -988,6 +990,8 @@ export default function App() {
   };
 
   const hasData = hasMedicalData(medicalRecord);
+  const hasCompleteFicha = hasCompletePersonalFicha(medicalRecord);
+  const missingCoreFields = getMissingCoreFichaFields(medicalRecord);
 
   return (
     <div className="min-h-screen text-slate-900 dark:text-[#eaf3ff] pb-24 px-3 sm:px-4 max-w-xl sm:max-w-2xl mx-auto selection:bg-[#37c8ff]/30">
@@ -1302,6 +1306,7 @@ export default function App() {
               }}
               keychainId={medicalRecord?.keychainId}
               hasMedicalData={hasData}
+              hasCompleteFicha={hasCompleteFicha}
             />
           )}
 
@@ -1428,11 +1433,30 @@ export default function App() {
             </div>
           </div>
 
+          {!hasCompleteFicha && (
+            <div className="mt-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-400/80 text-amber-900 dark:text-amber-100 text-xs leading-snug text-center">
+              <strong>Ficha incompleta:</strong> Para activar tu QR offline, las alertas por WhatsApp y la vinculación de llavero, abrí tu Ficha SOS y completá: <strong>{missingCoreFields.join(', ')}</strong>.
+            </div>
+          )}
+
           <div className="mt-3.5 grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => setIsQrModalOpen(true)}
-              className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-blue-600 to-[#1e5bff] hover:opacity-95 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition"
+              disabled={!hasCompleteFicha}
+              onClick={() => {
+                if (!hasCompleteFicha) return;
+                setIsQrModalOpen(true);
+              }}
+              title={
+                hasCompleteFicha
+                  ? 'Ver o descargar tu credencial QR'
+                  : `Completá todos tus datos personales para activar el QR (${missingCoreFields.join(', ')})`
+              }
+              className={`py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition ${
+                hasCompleteFicha
+                  ? 'bg-gradient-to-r from-blue-600 to-[#1e5bff] hover:opacity-95 text-white shadow-md active:scale-95'
+                  : 'bg-slate-200 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border border-slate-300 dark:border-slate-700 cursor-not-allowed opacity-70'
+              }`}
             >
               <QrCode className="w-4 h-4" />
               <span>Ver / Descargar mi QR</span>
@@ -1443,7 +1467,7 @@ export default function App() {
               onClick={() => setIsSosModalOpen(true)}
               className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#07122c] dark:hover:bg-[#0f275e] border border-sky-400/70 dark:border-[#37c8ff]/60 text-slate-900 dark:text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
             >
-              <span>Abrir Ficha SOS</span>
+              <span>{hasCompleteFicha ? 'Abrir Ficha SOS' : 'Completar Ficha SOS'}</span>
             </button>
           </div>
 
@@ -1479,15 +1503,30 @@ export default function App() {
                 <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
                   {medicalRecord?.keychainId
                     ? `Enlazado al llavero #${medicalRecord.keychainId}. Quien lo escanee verá tu ficha.`
-                    : '¿Compraste un llavero con número impreso? Vinculalo acá en 1 clic.'}
+                    : hasCompleteFicha
+                    ? '¿Compraste un llavero con número impreso? Vinculalo acá en 1 clic.'
+                    : 'Completá todos tus datos personales en la Ficha SOS para habilitar la vinculación.'}
                 </p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => setIsKeychainModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-black font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition shrink-0"
+              disabled={!hasCompleteFicha}
+              onClick={() => {
+                if (!hasCompleteFicha) return;
+                setIsKeychainModalOpen(true);
+              }}
+              title={
+                hasCompleteFicha
+                  ? 'Vincular o gestionar llavero físico'
+                  : 'Completá todos tus datos personales para vincular un llavero'
+              }
+              className={`px-4 py-2.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition shrink-0 ${
+                hasCompleteFicha
+                  ? 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-black shadow-md active:scale-95'
+                  : 'bg-slate-200 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border border-slate-300 dark:border-slate-700 cursor-not-allowed opacity-70'
+              }`}
             >
               <Link2 className="w-3.5 h-3.5" />
               <span>{medicalRecord?.keychainId ? 'Gestionar Llavero' : '🔗 Vincular Llavero Físico'}</span>
@@ -1497,11 +1536,22 @@ export default function App() {
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
+              disabled={!hasCompleteFicha}
               onClick={() => {
+                if (!hasCompleteFicha) return;
                 setIsFromLink(true);
                 setShowFullPortal(false);
               }}
-              className="py-2.5 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-[#0d2252] dark:hover:bg-[#133075] border border-sky-400/60 dark:border-[#37c8ff]/40 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+              title={
+                hasCompleteFicha
+                  ? 'Previsualizar la vista pública de socorrista'
+                  : 'Completá todos tus datos personales para probar la vista de socorrista'
+              }
+              className={`py-2.5 px-3 rounded-xl border font-semibold text-xs flex items-center justify-center gap-1.5 transition ${
+                hasCompleteFicha
+                  ? 'bg-sky-50 hover:bg-sky-100 dark:bg-[#0d2252] dark:hover:bg-[#133075] border-sky-400/60 dark:border-[#37c8ff]/40 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white active:scale-95'
+                  : 'bg-slate-200 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300 dark:border-slate-700 cursor-not-allowed opacity-70'
+              }`}
             >
               <span>👁️ Probar vista de socorrista</span>
             </button>
@@ -1544,7 +1594,7 @@ export default function App() {
           onRecordUpdated={(rec) => {
             const hadDataBefore = hasMedicalData(medicalRecord);
             handleRecordUpdated(rec);
-            if (hadDataBefore) {
+            if (hadDataBefore && hasCompletePersonalFicha(rec)) {
               setIsQrModalOpen(true);
             }
           }}
@@ -1645,6 +1695,7 @@ export default function App() {
         onOpenSos={() => setIsSosModalOpen(true)}
         onOpenQrModal={() => setIsQrModalOpen(true)}
         hasMedicalData={hasData}
+        hasCompleteFicha={hasCompleteFicha}
       />
     </>
   )}
@@ -1734,7 +1785,7 @@ export default function App() {
         systemConfig={systemConfig}
         isMembershipUnlocked={isMembershipUnlocked}
         userName={medicalRecord?.nombre}
-        hasMedicalData={hasData}
+        hasMedicalData={hasCompleteFicha}
         onOpenQrModal={() => setIsQrModalOpen(true)}
         onStartRegistration={() => {
           setIsWelcomeModalOpen(false);

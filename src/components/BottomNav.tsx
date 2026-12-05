@@ -5,13 +5,17 @@ interface BottomNavProps {
   onOpenSos: () => void;
   onOpenQrModal: () => void;
   hasMedicalData: boolean;
+  hasCompleteFicha?: boolean;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   onOpenSos,
   onOpenQrModal,
-  hasMedicalData
+  hasMedicalData,
+  hasCompleteFicha
 }) => {
+  const canOpenQr = hasCompleteFicha ?? hasMedicalData;
+
   return (
     <nav
       className="fixed left-0 right-0 bottom-0 z-40 bg-white/95 dark:bg-[#050b1f]/95 backdrop-blur-md border-t border-slate-200 dark:border-[#1e5bff]/60 shadow-[0_-6px_22px_rgba(15,23,42,0.08)] dark:shadow-[0_-8px_25px_rgba(0,0,0,0.7)] px-2 py-2 pb-[calc(8px+env(safe-area-inset-bottom,0px))] transition-colors duration-200"
@@ -63,13 +67,27 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         {/* Mi QR / Credencial Llavero */}
         <button
           type="button"
-          onClick={onOpenQrModal}
-          className="min-h-[44px] flex flex-col items-center justify-center p-1 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white transition text-center group flex-1 relative"
+          disabled={!canOpenQr}
+          aria-disabled={!canOpenQr}
+          onClick={() => {
+            if (!canOpenQr) return;
+            onOpenQrModal();
+          }}
+          title={
+            canOpenQr
+              ? 'Abrir mi QR y Credencial de Llavero'
+              : 'Completá tus datos personales en la Ficha Médica para activar Mi QR'
+          }
+          className={`min-h-[44px] flex flex-col items-center justify-center p-1 transition text-center group flex-1 relative ${
+            canOpenQr
+              ? 'text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white'
+              : 'text-slate-400 dark:text-slate-500 opacity-50 cursor-not-allowed'
+          }`}
           aria-label="Abrir mi QR y Credencial de Llavero"
         >
           <div className="relative" aria-hidden="true">
-            <span className="text-xl group-hover:scale-110 transition">🪪</span>
-            {hasMedicalData && (
+            <span className={`text-xl transition ${canOpenQr ? 'group-hover:scale-110' : ''}`}>🪪</span>
+            {canOpenQr && (
               <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 ring-2 ring-white dark:ring-[#050b1f]" />
             )}
           </div>

@@ -16,6 +16,8 @@ import {
 import {
   MedicalRecord,
   hasMedicalData,
+  hasCompletePersonalFicha,
+  getMissingCoreFichaFields,
   linkRecordToKeychain,
   unlinkRecordFromKeychain,
   generateCorrelativeUrl,
@@ -45,18 +47,22 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
   if (!isOpen) return null;
 
   const currentId = record?.keychainId;
+  const isFichaComplete = hasCompletePersonalFicha(record);
+  const missingFields = getMissingCoreFichaFields(record);
 
   const handleLink = (idToLink?: string) => {
+    if (!isFichaComplete || !record) {
+      setErrorMessage(
+        `Primero completá todos tus datos personales en la Ficha Médica (faltan: ${missingFields.join(', ')}).`
+      );
+      return;
+    }
+
     const rawId = idToLink || keychainInput;
     const cleanId = rawId.trim().replace(/^#+/, '');
 
     if (!cleanId) {
       setErrorMessage('Por favor escribí el número impreso en el llavero (ej: 0042).');
-      return;
-    }
-
-    if (!record) {
-      setErrorMessage('Primero debés tener una ficha médica guardada.');
       return;
     }
 
@@ -85,7 +91,7 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
   };
 
   const handleCopyLink = () => {
-    if (!currentId) return;
+    if (!isFichaComplete || !currentId) return;
     const url =
       record && hasMedicalData(record)
         ? generateKeychainUrl(record)
@@ -168,6 +174,12 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
           )}
         </div>
 
+        {!isFichaComplete && (
+          <div className="mt-4 p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/70 border border-amber-400/80 text-amber-900 dark:text-amber-100 text-xs leading-snug">
+            <strong>Ficha incompleta:</strong> Para vincular un llavero físico o copiar el enlace SOS, primero completá todos tus datos personales (faltan: <strong>{missingFields.join(', ')}</strong>).
+          </div>
+        )}
+
         {/* Success feedback */}
         {successMessage && (
           <div className="mt-4 p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-400 dark:border-emerald-500 text-emerald-800 dark:text-emerald-200 text-xs font-semibold text-center flex items-center justify-center gap-2 animate-fade-in">
@@ -210,8 +222,9 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
                 </span>
                 <button
                   type="button"
+                  disabled={!isFichaComplete}
                   onClick={handleCopyLink}
-                  className="px-3 py-1 rounded-lg bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 transition active:scale-95"
+                  className="px-3 py-1 rounded-lg bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <Copy className="w-3.5 h-3.5 text-sky-700 dark:text-[#37c8ff]" />
                   <span>{copied ? '¡Copiado!' : 'Copiar enlace'}</span>
@@ -272,21 +285,23 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
                   <input
                     type="text"
                     placeholder="Ej: 0042"
+                    disabled={!isFichaComplete}
                     value={keychainInput}
                     onChange={(e) => {
                       setKeychainInput(e.target.value);
                       setErrorMessage('');
                     }}
                     onKeyDown={(e) => e.key === 'Enter' && handleLink()}
-                    className="w-full py-3 pl-8 pr-4 rounded-xl bg-slate-50 dark:bg-[#050b1f] border-2 border-blue-500 dark:border-[#1e5bff] focus:border-emerald-500 dark:focus:border-emerald-400 text-slate-900 dark:text-white font-mono font-bold text-lg placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition uppercase"
+                    className="w-full py-3 pl-8 pr-4 rounded-xl bg-slate-50 dark:bg-[#050b1f] border-2 border-blue-500 dark:border-[#1e5bff] focus:border-emerald-500 dark:focus:border-emerald-400 text-slate-900 dark:text-white font-mono font-bold text-lg placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition uppercase disabled:opacity-45 disabled:cursor-not-allowed"
                     autoFocus
                   />
                 </div>
 
                 <button
                   type="button"
+                  disabled={!isFichaComplete}
                   onClick={() => handleLink()}
-                  className="py-3 px-5 rounded-xl bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-500 hover:from-emerald-500 hover:to-green-400 text-white font-black font-heading text-sm shadow-lg shadow-emerald-950 flex items-center gap-2 active:scale-95 transition shrink-0"
+                  className="py-3 px-5 rounded-xl bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-500 hover:from-emerald-500 hover:to-green-400 text-white font-black font-heading text-sm shadow-lg shadow-emerald-950 flex items-center gap-2 active:scale-95 transition shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <Link2 className="w-4 h-4" />
                   <span>Vincular Ahora</span>
@@ -302,11 +317,13 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
                   <button
                     key={num}
                     type="button"
+                    disabled={!isFichaComplete}
                     onClick={() => {
+                      if (!isFichaComplete) return;
                       setKeychainInput(num);
                       handleLink(num);
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/50 text-slate-900 dark:text-white font-mono font-bold text-[11px] transition active:scale-95"
+                    className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/50 text-slate-900 dark:text-white font-mono font-bold text-[11px] transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     #{num}
                   </button>

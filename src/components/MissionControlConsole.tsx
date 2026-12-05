@@ -23,6 +23,7 @@ interface MissionControlConsoleProps {
   onOpenWelcome?: () => void;
   keychainId?: string;
   hasMedicalData: boolean;
+  hasCompleteFicha?: boolean;
 }
 
 export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
@@ -36,8 +37,11 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
   onScrollToFirstAid,
   onOpenWelcome,
   keychainId,
-  hasMedicalData
+  hasMedicalData,
+  hasCompleteFicha
 }) => {
+  const canUsePersonalCredential = hasCompleteFicha ?? hasMedicalData;
+
   return (
     <section
       aria-label="Consola de sistemas y guardia activa"
@@ -90,8 +94,22 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
         {onOpenQrModal && (
           <button
             type="button"
-            onClick={onOpenQrModal}
-            className="min-h-[64px] p-3 bg-white hover:bg-sky-50 active:bg-sky-100 dark:bg-[#060f23] dark:hover:bg-[#0c1b3b] dark:active:bg-[#10244d] text-left transition-colors duration-150 flex items-start gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500"
+            disabled={!canUsePersonalCredential}
+            aria-disabled={!canUsePersonalCredential}
+            onClick={() => {
+              if (!canUsePersonalCredential) return;
+              onOpenQrModal();
+            }}
+            title={
+              canUsePersonalCredential
+                ? 'Ver mi credencial QR de emergencia'
+                : 'Completá todos tus datos personales en la Ficha Médica para activar Mi QR'
+            }
+            className={`min-h-[64px] p-3 text-left transition-colors duration-150 flex items-start gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 ${
+              canUsePersonalCredential
+                ? 'bg-white hover:bg-sky-50 active:bg-sky-100 dark:bg-[#060f23] dark:hover:bg-[#0c1b3b] dark:active:bg-[#10244d]'
+                : 'bg-slate-50 dark:bg-[#050b1b] opacity-60 cursor-not-allowed'
+            }`}
           >
             <div className="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/35 dark:border-cyan-500/35 flex items-center justify-center shrink-0 mt-0.5">
               <QrCode className="w-4 h-4 text-sky-700 dark:text-cyan-300" aria-hidden="true" />
@@ -102,10 +120,10 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
               </span>
               <span
                 className={`block text-[11px] font-mono tabular-nums mt-0.5 truncate ${
-                  hasMedicalData ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-[#8ba6d6]'
+                  canUsePersonalCredential ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-[#8ba6d6]'
                 }`}
               >
-                {hasMedicalData ? 'Credencial activa' : 'Sin datos'}
+                {canUsePersonalCredential ? 'Credencial activa' : 'Completá tu ficha'}
               </span>
             </div>
           </button>
@@ -114,9 +132,22 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
         {onOpenKeychainModal && (
           <button
             type="button"
-            onClick={onOpenKeychainModal}
-            className="min-h-[64px] p-3 bg-white hover:bg-amber-50 active:bg-amber-100 dark:bg-[#060f23] dark:hover:bg-[#0c1b3b] dark:active:bg-[#10244d] text-left transition-colors duration-150 flex items-start gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
-            title="Vincular llavero físico numerado"
+            disabled={!canUsePersonalCredential}
+            aria-disabled={!canUsePersonalCredential}
+            onClick={() => {
+              if (!canUsePersonalCredential) return;
+              onOpenKeychainModal();
+            }}
+            className={`min-h-[64px] p-3 text-left transition-colors duration-150 flex items-start gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500 ${
+              canUsePersonalCredential
+                ? 'bg-white hover:bg-amber-50 active:bg-amber-100 dark:bg-[#060f23] dark:hover:bg-[#0c1b3b] dark:active:bg-[#10244d]'
+                : 'bg-slate-50 dark:bg-[#050b1b] opacity-60 cursor-not-allowed'
+            }`}
+            title={
+              canUsePersonalCredential
+                ? 'Vincular llavero físico numerado'
+                : 'Completá todos tus datos personales en la Ficha Médica para vincular un llavero'
+            }
           >
             <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-500/10 border border-amber-500/40 dark:border-amber-400/40 flex items-center justify-center shrink-0 mt-0.5">
               <Link2 className="w-4 h-4 text-amber-700 dark:text-amber-300" aria-hidden="true" />
@@ -126,7 +157,11 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
                 {keychainId ? `Llavero #${keychainId}` : 'Vincular Llavero'}
               </span>
               <span className="block text-[11px] font-mono tabular-nums text-amber-700 dark:text-amber-200/85 mt-0.5 truncate">
-                {keychainId ? 'Enlace activo' : 'Llave física #ID'}
+                {canUsePersonalCredential
+                  ? keychainId
+                    ? 'Enlace activo'
+                    : 'Llave física #ID'
+                  : 'Completá tu ficha'}
               </span>
             </div>
           </button>

@@ -33,6 +33,8 @@ import {
   getStoredPinHash,
   savePinHash,
   hasMedicalData,
+  hasCompletePersonalFicha,
+  getMissingCoreFichaFields,
   clearMedicalRecord,
   SAMPLE_DEMO_RECORD,
   calculatePregnancyProgress,
@@ -128,6 +130,8 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   };
 
   const hasData = hasMedicalData(medicalRecord);
+  const isFichaComplete = hasCompletePersonalFicha(medicalRecord);
+  const missingFields = getMissingCoreFichaFields(medicalRecord);
   const hasPinConfigured = Boolean(getStoredPinHash());
 
   useEffect(() => {
@@ -282,13 +286,18 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
 
     const saved = saveMedicalRecord(recordToSave);
     if (saved) {
+      const missingAfterSave = getMissingCoreFichaFields(recordToSave);
       onRecordUpdated(recordToSave);
       setIsUnlocked(false); // Hide form immediately upon saving as requested!
       setNewPin('');
       setConfirmPin('');
-      setStatusMessage('✔ Datos guardados y protegidos con clave. El formulario se ha bloqueado.');
+      setStatusMessage(
+        missingAfterSave.length > 0
+          ? `ℹ️ Ficha guardada. Para activar WhatsApp SOS y QR completá: ${missingAfterSave.join(', ')}.`
+          : '✔ Datos guardados y protegidos con clave. El formulario se ha bloqueado.'
+      );
       playChirp('success');
-      setTimeout(() => setStatusMessage(''), 5000);
+      setTimeout(() => setStatusMessage(''), 6000);
     } else {
       setStatusMessage('No se pudo guardar en este dispositivo.');
     }
@@ -505,8 +514,21 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                 {onOpenKeychainModal && (
                   <button
                     type="button"
-                    onClick={onOpenKeychainModal}
-                    className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-500/20 to-amber-600/30 hover:from-amber-500/30 hover:to-amber-600/40 border border-amber-400 dark:border-amber-400 text-xs font-bold text-amber-700 dark:text-amber-300 hover:text-slate-950 dark:hover:text-white flex items-center gap-1 transition active:scale-95"
+                    disabled={!isFichaComplete}
+                    onClick={() => {
+                      if (!isFichaComplete) return;
+                      onOpenKeychainModal();
+                    }}
+                    title={
+                      isFichaComplete
+                        ? 'Vincular o gestionar llavero físico'
+                        : `Completá tus datos personales para vincular un llavero (faltan: ${missingFields.join(', ')})`
+                    }
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
+                      isFichaComplete
+                        ? 'bg-gradient-to-r from-amber-500/20 to-amber-600/30 hover:from-amber-500/30 hover:to-amber-600/40 border-amber-400 dark:border-amber-400 text-amber-700 dark:text-amber-300 hover:text-slate-950 dark:hover:text-white active:scale-95'
+                        : 'bg-slate-200 dark:bg-slate-800/70 border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                    }`}
                   >
                     <Link2 className="w-3 h-3" />
                     <span>{medicalRecord?.keychainId ? 'Gestionar' : 'Vincular Llavero'}</span>
@@ -515,6 +537,12 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
               </div>
             </div>
           </div>
+
+          {!isFichaComplete && (
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-400/80 text-xs text-amber-900 dark:text-amber-100 leading-snug">
+              <strong>Ficha incompleta:</strong> Para activar WhatsApp SOS, descarga de QR y llavero físico, desbloqueá con PIN y completá: <strong>{missingFields.join(', ')}</strong>.
+            </div>
+          )}
 
           <DailyMedicationSection
             compact={true}
@@ -530,10 +558,23 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             {onOpenQrModal && (
               <button
                 type="button"
-                onClick={onOpenQrModal}
-                className="py-3 px-3 rounded-xl bg-gradient-to-r from-blue-600 to-[#1e5bff] hover:opacity-95 text-white font-bold text-xs sm:text-sm tracking-wide transition active:scale-95 flex items-center justify-center gap-2 shadow-md shadow-blue-950"
+                disabled={!isFichaComplete}
+                onClick={() => {
+                  if (!isFichaComplete) return;
+                  onOpenQrModal();
+                }}
+                title={
+                  isFichaComplete
+                    ? 'Ver o descargar tu credencial QR'
+                    : `Completá tus datos personales para habilitar el QR (faltan: ${missingFields.join(', ')})`
+                }
+                className={`py-3 px-3 rounded-xl font-bold text-xs sm:text-sm tracking-wide transition flex items-center justify-center gap-2 ${
+                  isFichaComplete
+                    ? 'bg-gradient-to-r from-blue-600 to-[#1e5bff] hover:opacity-95 text-white active:scale-95 shadow-md shadow-blue-950'
+                    : 'bg-slate-200 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border border-slate-300 dark:border-slate-700 cursor-not-allowed opacity-70'
+                }`}
               >
-                <QrCode className="w-4 h-4 text-sky-700 dark:text-[#37c8ff]" />
+                <QrCode className={`w-4 h-4 ${isFichaComplete ? 'text-sky-100 dark:text-[#37c8ff]' : 'text-slate-400 dark:text-slate-500'}`} />
                 <span>Ver / Descargar QR</span>
               </button>
             )}
@@ -799,7 +840,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
-                  Nombre y apellido completo
+                  Nombre y apellido completo *
                 </label>
                 <input
                   type="text"
@@ -813,7 +854,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
-                  DNI / Documento de identidad
+                  DNI / Documento de identidad *
                 </label>
                 <input
                   type="text"
@@ -828,7 +869,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
-                  Domicilio en Punta Alta
+                  Domicilio en Punta Alta *
                 </label>
                 <input
                   type="text"
@@ -841,7 +882,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
-                  Grupo Sanguíneo
+                  Grupo Sanguíneo *
                 </label>
                 <select
                   value={formData.sangre || ''}
@@ -938,10 +979,10 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             {/* Contact Phones */}
             <div className="p-3.5 rounded-2xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f]/80 space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-[#37c8ff]">
-                Teléfonos y WhatsApp para auxilio de emergencia
+                Teléfonos y WhatsApp para auxilio de emergencia *
               </h4>
               <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
-                Ingresá con código de área (ej: 2932123456). Ante una emergencia, cualquier persona podrá presionar para llamarlos o mandarles un WhatsApp con tu ubicación GPS.
+                Cargá al menos un teléfono o WhatsApp con código de área (ej: 2932123456) junto con tu Nombre, DNI, Domicilio y Grupo sanguíneo (*) para activar los envíos de auxilio y el QR.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

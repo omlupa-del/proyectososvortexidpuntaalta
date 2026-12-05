@@ -27,6 +27,8 @@ import {
   MedicalRecord,
   generateKeychainUrl,
   hasMedicalData,
+  hasCompletePersonalFicha,
+  getMissingCoreFichaFields,
   linkRecordToKeychain,
   unlinkRecordFromKeychain,
   generateCorrelativeUrl,
@@ -103,6 +105,8 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
   const effectiveProdOrigin = getEffectiveOrigin().replace(/\/+$/, '');
 
   const hasData = hasMedicalData(record);
+  const isFichaComplete = hasCompletePersonalFicha(record);
+  const missingFichaFields = getMissingCoreFichaFields(record);
   const qrUrl = React.useMemo(() => {
     if (record && hasData) {
       const shouldPreferDerived =
@@ -130,7 +134,7 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
   }, [qrUrl, record?.foto]);
 
   const handleLinkKeychain = () => {
-    if (!keychainInput.trim() || !record) return;
+    if (!isFichaComplete || !keychainInput.trim() || !record) return;
     const cleanId = keychainInput.trim().toUpperCase().replace(/^#/, '');
     const updated = linkRecordToKeychain(cleanId, record);
     if (onRecordUpdated) {
@@ -251,6 +255,7 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
   };
 
   const handleCopyLink = async () => {
+    if (!isFichaComplete) return;
     try {
       await navigator.clipboard.writeText(qrUrl);
       setCopied(true);
@@ -270,8 +275,10 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
 
   // Download High-Resolution Keychain / Sticker Badge (800x920 PNG)
   const handleDownloadKeychainBadge = () => {
-    if (!hasData && !record?.keychainId) {
-      setWallpaperNotice('⚠️ Primero completá y guardá tu ficha médica con clave PIN para que el QR incluya tu nombre y datos clínicos.');
+    if (!isFichaComplete) {
+      setWallpaperNotice(
+        `⚠️ Primero completá todos tus datos personales en la Ficha Médica (faltan: ${missingFichaFields.join(', ')}) para activar la descarga del QR.`
+      );
       playChirp('click');
       return;
     }
@@ -480,8 +487,10 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
   // Download or Share Smartphone Lock Screen Wallpaper (1080x1920 PNG)
   // Top region (0..320) stays dark and uncluttered so phone lock screen clock never covers SOS data.
   const handleDownloadWallpaper = async (preferShare = false) => {
-    if (!hasData && !record?.keychainId) {
-      setWallpaperNotice('⚠️ Todavía no guardaste tu ficha médica. Completá el formulario (o cargá los datos de prueba) y tocá "GUARDAR DATOS Y BLOQUEAR FORMULARIO" antes de descargar el fondo.');
+    if (!isFichaComplete) {
+      setWallpaperNotice(
+        `⚠️ Primero completá todos tus datos personales en la Ficha Médica (faltan: ${missingFichaFields.join(', ')}) antes de descargar el fondo de bloqueo.`
+      );
       playChirp('click');
       return;
     }
@@ -837,8 +846,8 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
 
         {/* Content */}
         <div className="mt-4 space-y-4 max-h-[75vh] overflow-y-auto pr-1">
-          {/* If no data yet, warn clearly so user saves their ficha before downloading wallpaper/QR */}
-          {!hasData ? (
+          {/* If empty or incomplete, warn clearly and point user to complete all personal fields */}
+          {!isFichaComplete && (
             <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/75 border-2 border-amber-300 dark:border-amber-400/80 shadow-lg space-y-2">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5">
@@ -847,10 +856,18 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
                   </div>
                   <div>
                     <h3 className="text-sm font-black font-heading text-amber-800 dark:text-amber-200">
-                      ⚠️ FICHA MÉDICA TODAVÍA SIN GUARDAR
+                      {!hasData ? '⚠️ FICHA MÉDICA TODAVÍA SIN GUARDAR' : '⚠️ FICHA INCOMPLETA PARA ACTIVAR QR'}
                     </h3>
                     <p className="text-[11px] text-amber-800 dark:text-amber-100/90 leading-snug">
-                      Si cargaste datos en el formulario, recordá crear tu clave PIN y tocar <strong>"GUARDAR DATOS Y BLOQUEAR FORMULARIO"</strong> para que este QR y el Fondo de Pantalla muestren tu nombre y datos clínicos al escanear.
+                      {!hasData ? (
+                        <>
+                          Completá todos tus datos personales, creá tu clave PIN y tocá <strong>"GUARDAR DATOS Y BLOQUEAR FORMULARIO"</strong> para habilitar descargas, enlaces y vinculación de llavero.
+                        </>
+                      ) : (
+                        <>
+                          Todavía faltan datos personales esenciales para habilitar las descargas y enlaces del QR: <strong>{missingFichaFields.join(', ')}</strong>.
+                        </>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -866,7 +883,9 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
                 </button>
               </div>
             </div>
-          ) : (
+          )}
+
+          {hasData && (
             /* Titular Preview Card with Photo */
             <div className="p-3.5 rounded-2xl bg-sky-50 dark:bg-[#0b1d46] border border-blue-400 dark:border-[#1e5bff]/50 flex items-center justify-between gap-3 shadow-inner">
               <div className="flex items-center gap-3">
@@ -1007,8 +1026,16 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
                 {!record?.keychainId && !isLinkingOpen && (
                   <button
                     type="button"
-                    onClick={() => setIsLinkingOpen(true)}
-                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#1e5bff] to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white text-xs font-bold flex items-center gap-1 shadow transition active:scale-95 shrink-0"
+                    disabled={!isFichaComplete}
+                    onClick={() => {
+                      if (!isFichaComplete) return;
+                      setIsLinkingOpen(true);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 transition shrink-0 ${
+                      isFichaComplete
+                        ? 'bg-gradient-to-r from-[#1e5bff] to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white shadow active:scale-95'
+                        : 'bg-slate-200 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border border-slate-300 dark:border-slate-700 cursor-not-allowed opacity-70'
+                    }`}
                   >
                     <Link2 className="w-3.5 h-3.5" />
                     <span>Vincular</span>
@@ -1017,7 +1044,7 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
               </div>
 
               {/* Form to link correlative number */}
-              {(!record?.keychainId && isLinkingOpen) && (
+              {(!record?.keychainId && isLinkingOpen && isFichaComplete) && (
                 <div className="mt-3 pt-3 border-t border-slate-300 dark:border-[#1e3f8f]/40 space-y-2 animate-fade-in">
                   <label className="block text-[11px] text-slate-700 dark:text-gray-300 font-semibold">
                     Escribí el número impreso en tu llavero físico (ej: <strong>0042</strong> o <strong>125</strong>):
@@ -1131,8 +1158,8 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
               <button
                 type="button"
                 onClick={handleDownloadKeychainBadge}
-                disabled={downloading}
-                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 via-[#1e5bff] to-[#37c8ff] hover:opacity-95 text-white font-bold text-sm tracking-wide shadow-lg shadow-blue-950 flex items-center justify-center gap-2 transition active:scale-95 disabled:opacity-60"
+                disabled={downloading || !isFichaComplete}
+                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 via-[#1e5bff] to-[#37c8ff] hover:opacity-95 text-white font-bold text-sm tracking-wide shadow-lg shadow-blue-950 flex items-center justify-center gap-2 transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Download className="w-4 h-4" />
                 <span>
@@ -1144,8 +1171,8 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
                 <button
                   type="button"
                   onClick={() => handleDownloadWallpaper(false)}
-                  disabled={wallpaperDownloading}
-                  className="py-3 px-3 rounded-xl bg-gradient-to-r from-purple-700 via-indigo-600 to-blue-700 hover:opacity-95 text-white font-bold text-xs tracking-wide shadow-lg shadow-purple-950 flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60"
+                  disabled={wallpaperDownloading || !isFichaComplete}
+                  className="py-3 px-3 rounded-xl bg-gradient-to-r from-purple-700 via-indigo-600 to-blue-700 hover:opacity-95 text-white font-bold text-xs tracking-wide shadow-lg shadow-purple-950 flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <Smartphone className="w-4 h-4 shrink-0" />
                   <span>
@@ -1156,8 +1183,8 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
                 <button
                   type="button"
                   onClick={() => handleDownloadWallpaper(true)}
-                  disabled={wallpaperDownloading}
-                  className="py-3 px-3 rounded-xl bg-gradient-to-r from-fuchsia-700 to-purple-700 hover:opacity-95 border border-fuchsia-400/50 text-white font-bold text-xs tracking-wide shadow-lg flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60"
+                  disabled={wallpaperDownloading || !isFichaComplete}
+                  className="py-3 px-3 rounded-xl bg-gradient-to-r from-fuchsia-700 to-purple-700 hover:opacity-95 border border-fuchsia-400/50 text-white font-bold text-xs tracking-wide shadow-lg flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <Share2 className="w-4 h-4 shrink-0" />
                   <span>Guardar / Enviar a Galería</span>
@@ -1223,11 +1250,14 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
 
               {/* Direct public link indicator */}
               <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-black/60 border border-blue-400 dark:border-[#1e5bff]/60 flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-mono text-sky-700 dark:text-[#37c8ff] truncate select-all">{qrUrl}</span>
+                <span className={`font-mono truncate ${isFichaComplete ? 'text-sky-700 dark:text-[#37c8ff] select-all' : 'text-slate-400 dark:text-slate-500'}`}>
+                  {isFichaComplete ? qrUrl : 'Completá tu Ficha Médica para generar tu enlace SOS personal'}
+                </span>
                 <button
                   type="button"
+                  disabled={!isFichaComplete}
                   onClick={handleCopyLink}
-                  className="px-2.5 py-1 rounded-lg bg-[#1e5bff] hover:bg-blue-600 text-white font-bold shrink-0 flex items-center gap-1 active:scale-95 transition text-xs"
+                  className="px-2.5 py-1 rounded-lg bg-[#1e5bff] hover:bg-blue-600 text-white font-bold shrink-0 flex items-center gap-1 active:scale-95 transition text-xs disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   {copied ? <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copied ? 'Copiado' : 'Copiar'}</span>
@@ -1237,8 +1267,9 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  disabled={!isFichaComplete}
                   onClick={handleCopyLink}
-                  className="py-2.5 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1d46] hover:bg-sky-100 dark:hover:bg-[#112a63] border border-blue-400 dark:border-[#1e5bff]/70 text-xs font-bold text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white flex items-center justify-center gap-1.5 transition active:scale-95"
+                  className="py-2.5 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1d46] hover:bg-sky-100 dark:hover:bg-[#112a63] border border-blue-400 dark:border-[#1e5bff]/70 text-xs font-bold text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   {copied ? <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400" /> : <Copy className="w-4 h-4" />}
                   <span>{copied ? '¡Copiado!' : 'Copiar enlace SOS'}</span>
@@ -1247,7 +1278,9 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
 
                 <button
                   type="button"
+                  disabled={!isFichaComplete}
                   onClick={() => {
+                    if (!isFichaComplete) return;
                     onClose();
                     if (qrUrl.includes('#')) {
                       window.location.hash = qrUrl.substring(qrUrl.indexOf('#'));
@@ -1256,7 +1289,7 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
                       window.location.href = qrUrl;
                     }
                   }}
-                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 border border-emerald-400/50 text-xs font-black text-white flex items-center justify-center gap-1.5 transition active:scale-95 shadow-md"
+                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 border border-emerald-400/50 text-xs font-black text-white flex items-center justify-center gap-1.5 transition active:scale-95 shadow-md disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <Eye className="w-4 h-4" />
                   <span>Probar escaneo aquí</span>

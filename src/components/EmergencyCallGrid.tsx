@@ -25,7 +25,12 @@ import {
   POPULAR_PUNTA_ALTA_SPOTS,
   fetchGeocodedLocation
 } from '../utils/geo';
-import { MedicalRecord, buildSosMessage, hasMedicalData } from '../utils/medicalData';
+import {
+  MedicalRecord,
+  buildSosMessage,
+  hasCompletePersonalFicha,
+  getMissingCoreFichaFields
+} from '../utils/medicalData';
 import {
   AlertHistoryEntry,
   ALERT_HISTORY_CHANGED_EVENT,
@@ -71,20 +76,14 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
     };
   }, []);
 
-  const hasFichaData = Boolean(
-    medicalRecord &&
-      hasMedicalData(medicalRecord) &&
-      ((medicalRecord.historialClinico && medicalRecord.historialClinico.length > 0) ||
-        Object.entries(medicalRecord).some(
-          ([k, v]) => k !== 'keychainId' && typeof v === 'string' && v.trim().length > 0
-        ))
-  );
+  const isFichaComplete = hasCompletePersonalFicha(medicalRecord);
+  const missingFichaFields = getMissingCoreFichaFields(medicalRecord);
 
   useEffect(() => {
-    if (!hasFichaData && copiedAlert) {
+    if (!isFichaComplete && copiedAlert) {
       setCopiedAlert(false);
     }
-  }, [hasFichaData, copiedAlert]);
+  }, [isFichaComplete, copiedAlert]);
 
   const activeEmergencyCoords =
     manualAccidentCoords || (isVerifiedEmergencyCoords(coords) ? coords : null);
@@ -120,6 +119,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
   };
 
   const openWhatsAppMessage = (rawPhone?: string, contactLabel?: string) => {
+    if (!isFichaComplete) return;
     const waNum = rawPhone ? formatWhatsAppNumber(rawPhone) : '';
     const message = buildSosMessage(medicalRecord, activeEmergencyCoords, ipFallback);
     const encoded = encodeURIComponent(message);
@@ -149,7 +149,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
   };
 
   const handleCopyAlert = async () => {
-    if (!hasFichaData) return;
+    if (!isFichaComplete) return;
     const message = buildSosMessage(medicalRecord, activeEmergencyCoords, ipFallback);
     try {
       if (navigator?.clipboard?.writeText) {
@@ -408,30 +408,45 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
           </div>
         )}
 
-        {/* Compartir alerta con cualquier contacto o copiar para SMS/grupo (sin duplicar contactos personales) */}
+        {/* Compartir alerta con cualquier contacto o copiar para SMS/grupo (solo activo cuando la ficha personal está completa) */}
         <div className="pt-2.5 border-t border-slate-200 dark:border-white/10 space-y-2 max-w-xl mx-auto">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => openWhatsAppMessage()}
-              className="min-h-[42px] py-2 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-500/70 dark:border-[#1e5bff] text-sky-800 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap"
+              disabled={!isFichaComplete}
+              aria-disabled={!isFichaComplete}
+              title={
+                !isFichaComplete
+                  ? `Completá tu Ficha Médica (${missingFichaFields.join(', ')}) para activar Elegir contacto en WhatsApp`
+                  : 'Elegir contacto en WhatsApp para enviar alerta y ubicación'
+              }
+              className={`min-h-[42px] py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                !isFichaComplete
+                  ? 'bg-slate-100/70 dark:bg-[#060f26] border-slate-200 dark:border-[#162b63] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                  : 'bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border-sky-500/70 dark:border-[#1e5bff] text-sky-800 dark:text-white active:scale-95'
+              }`}
             >
-              <Share2 className="w-3.5 h-3.5 text-sky-600 dark:text-[#37c8ff] shrink-0" />
+              <Share2
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isFichaComplete ? 'text-sky-600 dark:text-[#37c8ff]' : 'text-slate-400 dark:text-slate-500'
+                }`}
+              />
               <span>Elegir contacto en WhatsApp</span>
             </button>
 
             <button
               type="button"
               onClick={handleCopyAlert}
-              disabled={!hasFichaData}
-              aria-disabled={!hasFichaData}
+              disabled={!isFichaComplete}
+              aria-disabled={!isFichaComplete}
               title={
-                !hasFichaData
-                  ? 'Completá primero tu Ficha Médica para activar Copiar alerta y mapa'
+                !isFichaComplete
+                  ? `Completá tu Ficha Médica (${missingFichaFields.join(', ')}) para activar Copiar alerta y mapa`
                   : 'Copiar alerta médica y enlace de mapa'
               }
               className={`min-h-[42px] py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                !hasFichaData
+                !isFichaComplete
                   ? 'bg-slate-100/70 dark:bg-[#060f26] border-slate-200 dark:border-[#162b63] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
                   : copiedAlert
                     ? 'bg-emerald-600 border-emerald-500 text-white active:scale-95'
@@ -447,9 +462,9 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
             </button>
           </div>
 
-          {!hasFichaData && (
+          {!isFichaComplete && (
             <p className="text-[11px] text-amber-700 dark:text-amber-300 text-center">
-              «Copiar alerta y mapa» permanece desactivado hasta completar tu Ficha Médica.
+              Activá estos envíos completando tu Ficha Médica (faltan: {missingFichaFields.join(', ')}).
             </p>
           )}
         </div>
@@ -505,11 +520,19 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                   <button
                     type="button"
                     onClick={() => openWhatsAppMessage(c.phone, c.label)}
-                    className="min-h-[42px] py-1.5 px-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-500/75 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition hover:bg-emerald-100 dark:hover:bg-emerald-900 flex items-center justify-center gap-1 active:scale-95 whitespace-nowrap"
+                    disabled={!isFichaComplete}
+                    aria-disabled={!isFichaComplete}
+                    className={`min-h-[42px] py-1.5 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+                      !isFichaComplete
+                        ? 'bg-slate-100 dark:bg-[#060f26] border-slate-200 dark:border-[#162b63] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                        : 'bg-emerald-50 dark:bg-emerald-950/80 border-emerald-500/75 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900 active:scale-95'
+                    }`}
                     title={
-                      activePointSummary
-                        ? `Enviar aviso por WhatsApp con ${activePointSummary}`
-                        : 'Enviar aviso por WhatsApp'
+                      !isFichaComplete
+                        ? `Completá tu Ficha Médica (${missingFichaFields.join(', ')}) para avisar por WhatsApp`
+                        : activePointSummary
+                          ? `Enviar aviso por WhatsApp con ${activePointSummary}`
+                          : 'Enviar aviso por WhatsApp'
                     }
                   >
                     <Send className="w-3.5 h-3.5 shrink-0" />
@@ -522,8 +545,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
         ) : (
           <div className="max-w-md mx-auto flex flex-col items-center text-center gap-2.5 py-1">
             <p className="text-xs text-slate-700 dark:text-slate-200">
-              Todavía no hay contactos personales cargados en tu Ficha Médica. Mientras tanto, usá{' '}
-              <strong className="font-semibold">Elegir contacto en WhatsApp</strong> arriba.
+              Todavía no cargaste tu Ficha Médica personal. Completá tus datos para activar tus contactos de auxilio, QR y avisos por WhatsApp.
             </p>
             {onOpenMedicalForm && (
               <button

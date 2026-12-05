@@ -35,7 +35,12 @@ import {
   TravelerServiceCategory,
   NearbyServiceResult
 } from '../utils/geo';
-import { MedicalRecord, buildSosMessage, hasMedicalData } from '../utils/medicalData';
+import {
+  MedicalRecord,
+  buildSosMessage,
+  hasCompletePersonalFicha,
+  getMissingCoreFichaFields
+} from '../utils/medicalData';
 import { triggerDirectCall, formatWhatsAppNumber, playChirp, openExternalUrl } from '../utils/callHandler';
 
 const TRAVELER_STORAGE_KEY = 'vortex_traveler_mode_v1';
@@ -175,7 +180,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   });
 
   const isExpanded = manualEnabled || (isOutsidePuntaAlta && !dismissedAutoExpand);
-  const hasRecord = hasMedicalData(medicalRecord);
+  const hasRecord = hasCompletePersonalFicha(medicalRecord);
+  const missingFichaFields = getMissingCoreFichaFields(medicalRecord);
 
   // Active reference coordinate: user's explicit city/zone selection takes precedence if active, otherwise accurate device GPS
   const activeCoords = manualOrigin?.coords || accurateDeviceCoords;
@@ -377,6 +383,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   };
 
   const handleWhatsAppCheckIn = (mode: 'checkin' | 'sos', target: 'Familiar' | 'Amigo' | 'Cualquiera') => {
+    if (!hasRecord) return;
     playChirp(mode === 'sos' ? 'emergency' : 'click');
     const rawNum =
       target === 'Familiar'
@@ -807,8 +814,19 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
+                disabled={!hasRecord}
+                aria-disabled={!hasRecord}
                 onClick={() => handleWhatsAppCheckIn('checkin', medicalRecord?.cfam ? 'Familiar' : 'Cualquiera')}
-                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow transition active:scale-95"
+                title={
+                  !hasRecord
+                    ? `Completá tu Ficha Médica (${missingFichaFields.join(', ')}) para avisar por WhatsApp`
+                    : 'Enviar ubicación actual por WhatsApp'
+                }
+                className={`min-h-[44px] py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition ${
+                  !hasRecord
+                    ? 'bg-slate-200 dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                    : 'bg-emerald-700 hover:bg-emerald-600 text-white shadow active:scale-95'
+                }`}
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Avisar «Estoy bien en viaje» + GPS</span>
@@ -816,27 +834,58 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
               <button
                 type="button"
+                disabled={!hasRecord}
+                aria-disabled={!hasRecord}
                 onClick={() => handleWhatsAppCheckIn('sos', medicalRecord?.cfam ? 'Familiar' : 'Cualquiera')}
-                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow transition active:scale-95"
+                title={
+                  !hasRecord
+                    ? `Completá tu Ficha Médica (${missingFichaFields.join(', ')}) para activar SOS en Ruta`
+                    : 'Enviar SOS con ficha médica y GPS por WhatsApp'
+                }
+                className={`min-h-[44px] py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition ${
+                  !hasRecord
+                    ? 'bg-slate-200 dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                    : 'bg-red-600 hover:bg-red-500 text-white shadow active:scale-95'
+                }`}
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>SOS en Ruta + Ficha Médica</span>
               </button>
             </div>
+
+            {!hasRecord && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                Completá todos tus datos personales en la Ficha Médica para activar los avisos por WhatsApp (faltan: {missingFichaFields.join(', ')}).
+              </p>
+            )}
           </div>
 
           {/* 5. Offline Credential QR & Road Safety Checklist */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-1">
             <button
               type="button"
-              onClick={onOpenQrModal}
-              className="min-h-[44px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-sky-300 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+              disabled={!hasRecord}
+              aria-disabled={!hasRecord}
+              onClick={() => {
+                if (!hasRecord) return;
+                onOpenQrModal();
+              }}
+              title={
+                !hasRecord
+                  ? 'Completá tu Ficha Médica para activar tu Credencial QR Offline'
+                  : 'Abrir Credencial QR Offline'
+              }
+              className={`min-h-[44px] py-2 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition ${
+                !hasRecord
+                  ? 'bg-slate-100 dark:bg-[#07122c] border-slate-200 dark:border-[#1e3f8f] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                  : 'bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border-sky-300 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200 active:scale-95'
+              }`}
             >
               <QrCode className="w-4 h-4" />
               <span>
                 {hasRecord
                   ? 'Credencial QR lista (funciona sin señal)'
-                  : 'Cargar Ficha / Credencial QR Offline'}
+                  : 'Credencial QR (requiere ficha completa)'}
               </span>
             </button>
 

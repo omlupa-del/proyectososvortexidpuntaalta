@@ -326,6 +326,34 @@ export function hasMedicalData(record: MedicalRecord | null | undefined): boolea
   return Object.values(record).some((v) => typeof v === 'string' && v.trim().length > 0);
 }
 
+/**
+ * Returns the core personal fields still missing before personal alert,
+ * WhatsApp SOS, QR credential, and keychain actions should activate.
+ */
+export function getMissingCoreFichaFields(record: MedicalRecord | null | undefined): string[] {
+  const missing: string[] = [];
+  if (!record?.nombre?.trim()) missing.push('Nombre y apellido');
+  if (!record?.dni?.trim()) missing.push('DNI');
+  if (!record?.domicilio?.trim()) missing.push('Domicilio');
+  if (!record?.sangre?.trim()) missing.push('Grupo sanguíneo');
+  const hasEmergencyPhone = Boolean(
+    record?.tel?.trim() ||
+      record?.cfam?.trim() ||
+      record?.cami?.trim() ||
+      record?.cmed?.trim()
+  );
+  if (!hasEmergencyPhone) missing.push('Teléfono o WhatsApp de auxilio');
+  return missing;
+}
+
+/**
+ * True when the user has completed all core personal data in their Ficha Médica.
+ */
+export function hasCompletePersonalFicha(record: MedicalRecord | null | undefined): boolean {
+  if (!record || !hasMedicalData(record)) return false;
+  return getMissingCoreFichaFields(record).length === 0;
+}
+
 export interface LoadRecordResult {
   record: MedicalRecord | null;
   isFromLink: boolean;

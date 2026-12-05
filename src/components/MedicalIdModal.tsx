@@ -37,6 +37,8 @@ import {
   savePinHash,
   saveMedicalRecord,
   hasMedicalData,
+  hasCompletePersonalFicha,
+  getMissingCoreFichaFields,
   generateKeychainUrl,
   generateCorrelativeUrl,
   calculatePregnancyProgress,
@@ -189,7 +191,11 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
     { label: 'Médico de cabecera', phone: record?.cmed }
   ].filter((c) => Boolean(c.phone));
 
-  const activeEmergencyCoords = manualAccidentCoords || (isVerifiedEmergencyCoords(coords) ? coords : null);
+  const isFichaComplete = hasCompletePersonalFicha(record);
+  const missingFichaFields = getMissingCoreFichaFields(record);
+
+  const activeEmergencyCoords =
+    manualAccidentCoords || (isVerifiedEmergencyCoords(coords) ? coords : null);
   const freshness = activeEmergencyCoords ? getCoordsFreshnessInfo(activeEmergencyCoords) : null;
 
   const handleApplyManualCorner = async (e: React.FormEvent) => {
@@ -214,6 +220,7 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
   };
 
   const handleSendWhatsAppTo = (phone?: string, contactLabel?: string) => {
+    if (!isFichaComplete) return;
     const wa = phone ? formatWhatsAppNumber(phone) : '';
     const message = buildSosMessage(record, activeEmergencyCoords, ipFallback);
     const url = wa
@@ -972,9 +979,19 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
 
                         <button
                           type="button"
+                          disabled={!isFichaComplete}
+                          aria-disabled={!isFichaComplete}
                           onClick={() => handleSendWhatsAppTo(c.phone, c.label)}
-                          className="py-1.5 px-3 rounded-lg bg-emerald-50 dark:bg-emerald-950 border border-emerald-400 dark:border-emerald-500 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900 text-xs font-bold flex items-center gap-1 transition active:scale-95"
-                          title="Enviar alerta por WhatsApp con GPS"
+                          className={`py-1.5 px-3 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
+                            !isFichaComplete
+                              ? 'bg-slate-100 dark:bg-[#060f26] border-slate-200 dark:border-[#162b63] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                              : 'bg-emerald-50 dark:bg-emerald-950 border-emerald-400 dark:border-emerald-500 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900 active:scale-95'
+                          }`}
+                          title={
+                            !isFichaComplete
+                              ? `Completá tu Ficha Médica (${missingFichaFields.join(', ')}) para avisar por WhatsApp`
+                              : 'Enviar alerta por WhatsApp con GPS'
+                          }
                         >
                           <Send className="w-3 h-3" />
                           <span>Avisar</span>
@@ -993,11 +1010,23 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
                   {onOpenQrModal && (
                     <button
                       type="button"
+                      disabled={!isFichaComplete}
+                      aria-disabled={!isFichaComplete}
                       onClick={() => {
+                        if (!isFichaComplete) return;
                         onClose();
                         onOpenQrModal();
                       }}
-                      className="py-2.5 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1d46] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-xs font-bold text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white transition flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
+                      title={
+                        !isFichaComplete
+                          ? `Completá tu Ficha Médica (${missingFichaFields.join(', ')}) para ver tu QR`
+                          : 'Ver mi QR de Llavero'
+                      }
+                      className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm ${
+                        !isFichaComplete
+                          ? 'bg-slate-100 dark:bg-[#060f26] border-slate-200 dark:border-[#162b63] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                          : 'bg-sky-50 dark:bg-[#0b1d46] hover:bg-sky-100 dark:hover:bg-[#122e7a] border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white active:scale-95'
+                      }`}
                     >
                       <QrCode className="w-3.5 h-3.5" />
                       <span>Ver mi QR de Llavero</span>
@@ -1222,12 +1251,28 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
             {/* Share with GPS button */}
             <button
               type="button"
+              disabled={!isFichaComplete}
+              aria-disabled={!isFichaComplete}
               onClick={() => handleSendWhatsAppTo()}
-              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-bold text-sm tracking-wide shadow-lg shadow-emerald-950 transition active:scale-95"
+              title={
+                !isFichaComplete
+                  ? `Completá tu Ficha Médica (${missingFichaFields.join(', ')}) para enviar alertas por WhatsApp`
+                  : 'Compartir alerta con mi ubicación actual por WhatsApp'
+              }
+              className={`w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm tracking-wide transition ${
+                !isFichaComplete
+                  ? 'bg-slate-200 dark:bg-[#07122c] border border-slate-300 dark:border-[#162b63] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                  : 'bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white shadow-lg shadow-emerald-950 active:scale-95'
+              }`}
             >
               <Send className="w-4 h-4" />
               <span>Compartir alerta con mi ubicación actual (WhatsApp)</span>
             </button>
+            {!isFichaComplete && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 text-center">
+                Cargá tus datos personales para activar el envío por WhatsApp y QR (faltan: {missingFichaFields.join(', ')}).
+              </p>
+            )}
 
             {/* Quick 107 & 911 calls */}
             <div className="grid grid-cols-2 gap-2">
