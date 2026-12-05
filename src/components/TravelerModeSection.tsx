@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import {
   Coordinates,
+  DEFAULT_PUNTA_ALTA_COORDS,
+  estimateCoordsFromPuntaAltaAddress,
   isVerifiedEmergencyCoords,
   isCoarseLocation,
   isWithinPuntaAltaArea,
@@ -53,6 +55,7 @@ interface TravelerModeSectionProps {
   gpsStatus: string;
   medicalRecord: MedicalRecord | null;
   onOpenQrModal: () => void;
+  isOperatorOrTestMode?: boolean;
 }
 
 const NATIONAL_ROUTE_NUMBERS = [
@@ -118,13 +121,75 @@ const DEFAULT_CHECKLIST = [
   { id: 'kit', label: 'Botiquín, balizas, chaleco refractario y matafuego', checked: false }
 ];
 
+const QUICK_TEST_CITIES = [
+  { id: 'punta-alta', label: 'Punta Alta (probar acá)', query: 'Punta Alta, Buenos Aires' },
+  { id: 'bahia-blanca', label: 'Bahía Blanca', query: 'Bahía Blanca, Buenos Aires' },
+  { id: 'monte-hermoso', label: 'Monte Hermoso', query: 'Monte Hermoso, Buenos Aires' },
+  { id: 'pehuen-co', label: 'Pehuén-Có', query: 'Pehuén-Có, Buenos Aires' }
+];
+
+function parseTravelerSearchIntent(raw: string): {
+  category: TravelerServiceCategory | null;
+  remainingLocality: string;
+} {
+  const normalized = raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const patterns: Array<{ cat: TravelerServiceCategory; regex: RegExp }> = [
+    {
+      cat: 'fuel',
+      regex: /\b(estaciones? de servicio|estacion de servicio|combustible|nafta|gasoil|gnc|ypf|shell|axion|puma energy|puma|axion energy)\b/g
+    },
+    {
+      cat: 'hospital',
+      regex: /\b(hospitales?|guardia medica|guardia|clinicas?|sanatorios?|salas? medicas?|centro de salud)\b/g
+    },
+    {
+      cat: 'pharmacy',
+      regex: /\b(farmacias?|botica)\b/g
+    },
+    {
+      cat: 'police',
+      regex: /\b(comisarias?|policias?|destacamentos?)\b/g
+    }
+  ];
+
+  let matchedCategory: TravelerServiceCategory | null = null;
+  let cleaned = normalized;
+
+  for (const { cat, regex } of patterns) {
+    if (regex.test(cleaned)) {
+      matchedCategory = cat;
+      cleaned = cleaned.replace(regex, ' ');
+      break;
+    }
+  }
+
+  if (!matchedCategory) {
+    return { category: null, remainingLocality: raw.trim() };
+  }
+
+  const remainingLocality = cleaned
+    .replace(/\b(en|cerca de|cerca|de|la|el|las|los|mas cercana|mas cercano|por|aca)\b/g, ' ')
+    .replace(/[,·-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return { category: matchedCategory, remainingLocality };
+}
+
 export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   coords,
   ipFallback,
   onRequestCoords,
   gpsStatus,
   medicalRecord,
-  onOpenQrModal
+  onOpenQrModal,
+  isOperatorOrTestMode = false
 }) => {
   // Only accept device coords that are genuinely accurate (reject coarse >1500m ISP/IP guesses automatically)
   const accurateDeviceCoords =
@@ -292,6 +357,79 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     }
   };
 
+  const activatePuntaAltaTestOrigin = (targetCategory?: TravelerServiceCategory | null) => {
+    const puntaAltaPlace: ResolvedPlaceInfo = {
+      displayLabel: 'Punta Alta, Buenos Aires',
+      searchLocality: 'Punta Alta, Buenos Aires, Argentina',
+      locality: 'Punta Alta',
+      state: 'Buenos Aires',
+      road: ''
+    };
+    setManualOrigin({
+      coords: {
+        ...DEFAULT_PUNTA_ALTA_COORDS,
+        source: 'manual',
+        timestamp: Date.now(),
+        label: 'Punta Alta, Buenos Aires'
+      },
+      place: puntaAltaPlace
+    });
+    setResolvedPlace(puntaAltaPlace);
+    setSelectedCategory(targetCategory || selectedCategory || 'fuel');
+  };
+
+  const handleSelectQuickCity = async (city: { id: string; label: string; query: string }) => {
+    playChirp('click');
+    setCitySearchError('');
+    if (city.id === 'punta-alta') {
+      playChirp('success');
+      activatePuntaAltaTestOrigin(selectedCategory || 'hospital');
+      return;
+    }
+    setCustomCityQuery(city.query);
+    setIsLocatingCity(true);
+    try {
+      const hit = await geocodeAnyCityOrPlace(city.query);
+      if (hit) {
+        playChirp('success');
+        setManualOrigin(hit);
+        setResolvedPlace(hit.place);
+        if (!selectedCategory) setSelectedCategory('hospital');
+      } else {
+        setCitySearchError('No pudimos ubicar esa localidad en este momento.');
+      }
+    } finally {
+      setIsLocatingCity(false);
+    }
+  };
+
+  const savedDomicilioCoords = medicalRecord?.domicilio
+    ? estimateCoordsFromPuntaAltaAddress(medicalRecord.domicilio)
+    : null;
+
+  const activateSavedDomicilioOrigin = (targetCategory?: TravelerServiceCategory | null) => {
+    if (!savedDomicilioCoords || !medicalRecord?.domicilio) return;
+    const domText = medicalRecord.domicilio.trim();
+    const domPlace: ResolvedPlaceInfo = {
+      displayLabel: `${domText} · Punta Alta, Buenos Aires`,
+      searchLocality: 'Punta Alta, Buenos Aires, Argentina',
+      locality: 'Punta Alta',
+      state: 'Buenos Aires',
+      road: domText
+    };
+    setManualOrigin({
+      coords: {
+        ...savedDomicilioCoords,
+        source: 'manual',
+        timestamp: Date.now(),
+        label: domText
+      },
+      place: domPlace
+    });
+    setResolvedPlace(domPlace);
+    setSelectedCategory(targetCategory || selectedCategory || 'pharmacy');
+  };
+
   const handleManualCitySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = customCityQuery.trim();
@@ -299,16 +437,87 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
     playChirp('click');
     setCitySearchError('');
+
+    const intent = parseTravelerSearchIntent(q);
+    if (intent.category) {
+      setSelectedCategory(intent.category);
+
+      // User typed ONLY a service (e.g. "estación de servicio" or "farmacia") without a city:
+      // search right from their active GPS/domicilio or anchor on Punta Alta.
+      if (intent.remainingLocality.length < 3) {
+        if (activeCoords) {
+          playChirp('success');
+          return;
+        }
+        if (savedDomicilioCoords) {
+          playChirp('success');
+          activateSavedDomicilioOrigin(intent.category);
+          return;
+        }
+        if (coarseHintCoords) {
+          playChirp('success');
+          handleUseCoarseArea();
+          return;
+        }
+        playChirp('success');
+        activatePuntaAltaTestOrigin(intent.category);
+        return;
+      }
+    }
+
+    const localityToSearch = intent.category ? intent.remainingLocality : q;
+    const isOtherNamedCity = /\b(bahia blanca|monte hermoso|pehuen|cordoba|mar del plata|rosario|mendoza|salta|neuquen|bariloche|tandil|necochea|tres arroyos|caba|capital federal)\b/i.test(
+      localityToSearch
+    );
+    const cleanedStreetCandidate = localityToSearch
+      .replace(/,?\s*punta alta.*$/i, '')
+      .replace(/,?\s*buenos aires.*$/i, '')
+      .trim();
+    const localStreetCoords = !isOtherNamedCity
+      ? estimateCoordsFromPuntaAltaAddress(cleanedStreetCandidate)
+      : null;
+
+    if (localStreetCoords) {
+      playChirp('success');
+      const localPlace: ResolvedPlaceInfo = {
+        displayLabel: `${cleanedStreetCandidate} · Punta Alta, Buenos Aires`,
+        searchLocality: 'Punta Alta, Buenos Aires, Argentina',
+        locality: 'Punta Alta',
+        state: 'Buenos Aires',
+        road: cleanedStreetCandidate
+      };
+      setManualOrigin({
+        coords: {
+          ...localStreetCoords,
+          source: 'manual',
+          timestamp: Date.now(),
+          label: cleanedStreetCandidate
+        },
+        place: localPlace
+      });
+      setResolvedPlace(localPlace);
+      if (intent.category) {
+        setSelectedCategory(intent.category);
+      } else if (!selectedCategory) {
+        setSelectedCategory('pharmacy');
+      }
+      return;
+    }
+
     setIsLocatingCity(true);
     try {
-      const hit = await geocodeAnyCityOrPlace(q);
+      const hit = await geocodeAnyCityOrPlace(localityToSearch);
       if (hit) {
         playChirp('success');
         setManualOrigin(hit);
         setResolvedPlace(hit.place);
-        if (!selectedCategory) setSelectedCategory('hospital');
+        if (intent.category) {
+          setSelectedCategory(intent.category);
+        } else if (!selectedCategory) {
+          setSelectedCategory('hospital');
+        }
       } else {
-        setCitySearchError('No pudimos ubicar esa localidad. Probá con nombre y provincia (ej: "Villa Carlos Paz, Córdoba").');
+        setCitySearchError('No pudimos ubicar esa localidad. Probá con nombre y provincia (ej: "Punta Alta" o "Villa Carlos Paz, Córdoba").');
       }
     } finally {
       setIsLocatingCity(false);
@@ -461,7 +670,9 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
               MODO VIAJERO · ASISTENCIA EN TODO EL PAÍS
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] mt-0.5 leading-snug">
-              Detecta hospitales, farmacias, comisarías y estaciones de servicio reales en cualquier ciudad o provincia según tu ubicación
+              {isOperatorOrTestMode
+                ? 'Podés probarlo acá mismo en Punta Alta o en cualquier ciudad del país para ubicar hospitales, salas, farmacias, comisarías y estaciones de servicio reales'
+                : 'Detecta hospitales, salas médicas, farmacias, comisarías y estaciones de servicio reales en cualquier ciudad o ruta del país según tu ubicación'}
             </p>
             {(isOutsidePuntaAlta || isExpanded) && (
               <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 mt-1">
@@ -469,7 +680,9 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                   ? `Zona activa: ${locationHeadline}`
                   : isOutsidePuntaAlta
                     ? 'En viaje · Radar nacional activo'
-                    : 'Cobertura nacional en rutas y provincias'}
+                    : isOperatorOrTestMode
+                      ? 'Listo para probar en Punta Alta o simular otra localidad'
+                      : 'Cobertura nacional en rutas, ciudades y localidades'}
               </p>
             )}
           </div>
@@ -593,7 +806,11 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     setCustomCityQuery(e.target.value);
                     if (citySearchError) setCitySearchError('');
                   }}
-                  placeholder="Localidad, provincia o ruta (ej: Villa Carlos Paz, Córdoba)"
+                  placeholder={
+                    isOperatorOrTestMode
+                      ? 'Ciudad o localidad (ej: Punta Alta, Bahía Blanca o Villa Carlos Paz)'
+                      : 'Localidad, ciudad o provincia (ej: Villa Carlos Paz, Córdoba)'
+                  }
                   className="min-h-[44px] w-full py-1.5 pl-8 pr-3 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-400 focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 />
               </div>
@@ -606,6 +823,38 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 <span>{isLocatingCity ? 'Ubicando…' : 'Fijar lugar'}</span>
               </button>
             </form>
+
+            {isOperatorOrTestMode && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-[#9db6dd] mr-0.5">
+                  Probar rápido:
+                </span>
+                {savedDomicilioCoords && medicalRecord?.domicilio && (
+                  <button
+                    type="button"
+                    disabled={isLocatingCity}
+                    onClick={() => {
+                      playChirp('success');
+                      activateSavedDomicilioOrigin(selectedCategory || 'pharmacy');
+                    }}
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/70 border border-emerald-400/70 text-emerald-900 dark:text-emerald-200 text-xs font-bold transition active:scale-95"
+                  >
+                    Mi domicilio ({medicalRecord.domicilio})
+                  </button>
+                )}
+                {QUICK_TEST_CITIES.map((city) => (
+                  <button
+                    key={city.id}
+                    type="button"
+                    disabled={isLocatingCity}
+                    onClick={() => handleSelectQuickCity(city)}
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg bg-white dark:bg-[#0a183b] hover:bg-sky-100 dark:hover:bg-[#132960] border border-slate-300 dark:border-[#244a9c] text-slate-800 dark:text-cyan-200 text-xs font-semibold transition active:scale-95"
+                  >
+                    {city.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {citySearchError && (
               <p className="text-[11px] font-semibold text-red-700 dark:text-red-400">
@@ -710,52 +959,132 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 </div>
 
                 {!activeCoords ? (
-                  <p className="text-xs text-amber-700 dark:text-amber-300 leading-snug">
-                    Activá el <strong>GPS</strong> o escribí arriba tu ciudad o provincia y tocá <strong>Fijar lugar</strong> para listar los servicios reales más cercanos a donde estás.
-                  </p>
+                  <div className="space-y-2">
+                    <p className="text-xs text-amber-700 dark:text-amber-300 leading-snug">
+                      {isOperatorOrTestMode ? (
+                        <>
+                          Activá el <strong>GPS</strong>, tocá <strong>Punta Alta (probar acá)</strong> o fijá otra ciudad arriba para listar {activeCategoryMeta.label.toLowerCase()} cercanos.
+                        </>
+                      ) : (
+                        <>
+                          Activá el <strong>GPS</strong> o escribí arriba tu ciudad o localidad y tocá <strong>Fijar lugar</strong> para listar {activeCategoryMeta.label.toLowerCase()} cercanos.
+                        </>
+                      )}
+                    </p>
+                    {(isOperatorOrTestMode || savedDomicilioCoords) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playChirp('success');
+                          if (savedDomicilioCoords) {
+                            activateSavedDomicilioOrigin(activeCategoryMeta.id);
+                          } else {
+                            activatePuntaAltaTestOrigin(activeCategoryMeta.id);
+                          }
+                        }}
+                        className="min-h-[44px] px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition active:scale-95"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>
+                          {savedDomicilioCoords
+                            ? `Buscar ${activeCategoryMeta.label.toLowerCase()} desde mi domicilio`
+                            : `Buscar ${activeCategoryMeta.label.toLowerCase()} en Punta Alta`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 ) : isSearchingServices ? (
                   <div className="py-3 flex items-center justify-center gap-2 text-xs text-sky-700 dark:text-cyan-300">
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>Buscando {activeCategoryMeta.label.toLowerCase()} cercanos…</span>
                   </div>
                 ) : nearbyServices.length > 0 ? (
-                  <div className="space-y-2">
-                    {nearbyServices.map((item) => (
-                      <div
-                        key={item.id}
-                        className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#081534] border border-slate-200 dark:border-[#1b3675] flex items-center justify-between gap-2.5"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-black text-slate-900 dark:text-white truncate">
-                              {item.name}
-                            </span>
-                            <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
-                              {formatPharmacyDistanceBadge(item.distMeters)}
-                            </span>
+                  <div className="space-y-3">
+                    {(() => {
+                      const renderServiceRow = (item: NearbyServiceResult) => (
+                        <div
+                          key={item.id}
+                          className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#081534] border border-slate-200 dark:border-[#1b3675] flex items-center justify-between gap-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                                {item.name}
+                              </span>
+                              <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                                {formatPharmacyDistanceBadge(item.distMeters)}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] truncate mt-0.5">
+                              {item.address}
+                              {item.locality && !item.address.toLowerCase().includes(item.locality.toLowerCase())
+                                ? ` · ${item.locality}`
+                                : ''}
+                            </p>
                           </div>
-                          <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] truncate mt-0.5">
-                            {item.address}
-                            {item.locality && !item.address.toLowerCase().includes(item.locality.toLowerCase())
-                              ? ` · ${item.locality}`
-                              : ''}
-                          </p>
-                        </div>
 
+                          <a
+                            href={getDirectionsUrl(
+                              { name: item.name, address: item.address, lat: item.lat, lng: item.lng },
+                              activeCoords
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition active:scale-95"
+                          >
+                            <Navigation className="w-3 h-3" />
+                            <span>Ir</span>
+                          </a>
+                        </div>
+                      );
+
+                      const hasHealthGroups =
+                        selectedCategory === 'hospital' &&
+                        nearbyServices.some((s) => s.serviceGroup === 'caps');
+
+                      if (hasHealthGroups) {
+                        const guardias = nearbyServices.filter((s) => s.serviceGroup !== 'caps');
+                        const caps = nearbyServices.filter((s) => s.serviceGroup === 'caps');
+                        return (
+                          <>
+                            {guardias.length > 0 && (
+                              <div className="space-y-1.5">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wide text-rose-700 dark:text-rose-300 block">
+                                  Hospitales con Guardia 24 hs
+                                </span>
+                                <div className="space-y-1.5">{guardias.map(renderServiceRow)}</div>
+                              </div>
+                            )}
+                            {caps.length > 0 && (
+                              <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-[#1b3675]">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wide text-sky-800 dark:text-cyan-300 block">
+                                  Salas Médicas / CAPS (dependen del Hospital Eva Perón) · {caps.length}
+                                </span>
+                                <div className="space-y-1.5">{caps.map(renderServiceRow)}</div>
+                              </div>
+                            )}
+                          </>
+                        );
+                      }
+
+                      return <div className="space-y-2">{nearbyServices.map(renderServiceRow)}</div>;
+                    })()}
+                    {selectedCategory === 'pharmacy' && activeCoords && !isWithinPuntaAltaArea(activeCoords) && (
+                      <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-slate-200 dark:border-[#1b3675]">
+                        <span className="text-[11px] text-slate-600 dark:text-[#9db6dd] leading-snug">
+                          En otras ciudades consulta el mapa nacional en vivo. Para ver horarios o cuáles están de turno ahora:
+                        </span>
                         <a
-                          href={getDirectionsUrl(
-                            { name: item.name, address: item.address, lat: item.lat, lng: item.lng },
-                            activeCoords
-                          )}
+                          href={buildAnchoredMapsLink(activeCategoryMeta.mapsQuery)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition active:scale-95"
+                          className="min-h-[44px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95"
                         >
-                          <Navigation className="w-3 h-3" />
-                          <span>Ir</span>
+                          <span>Ver abiertas y de turno en Maps</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       </div>
-                    ))}
+                    )}
                   </div>
                 ) : serviceSearchDone ? (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600 dark:text-[#9db6dd]">

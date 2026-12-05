@@ -1318,9 +1318,9 @@ async function startServer() {
     lat: number,
     lng: number
   ): Promise<TravelerServiceItem[]> => {
-    const cacheKey = `nearby:${category}:${lat.toFixed(2)},${lng.toFixed(2)}`;
+    const cacheKey = `nearby:v3:${category}:${lat.toFixed(3)},${lng.toFixed(3)}`;
     const cached = getTravelerCache<{ success: boolean; items: TravelerServiceItem[] }>(cacheKey);
-    if (cached) return cached.items;
+    if (cached && Array.isArray(cached.items) && cached.items.length > 0) return cached.items;
 
     const fallbackName =
       category === 'hospital'
@@ -1336,8 +1336,13 @@ async function startServer() {
       const north = (lat + deltaLat).toFixed(5);
       const east = (lng + deltaLng).toFixed(5);
       const south = (lat - deltaLat).toFixed(5);
-      const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=12&bounded=1&viewbox=${west},${north},${east},${south}&q=${encodeURIComponent(searchTerm)}`;
-      const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4500) });
+      const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=30&bounded=1&viewbox=${west},${north},${east},${south}&q=${encodeURIComponent(searchTerm)}`;
+
+      let resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(5500) });
+      if (resp.status === 429) {
+        await new Promise((r) => setTimeout(r, 950));
+        resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(5500) });
+      }
       if (!resp.ok) return [] as TravelerServiceItem[];
       const rows = await resp.json();
       if (!Array.isArray(rows)) return [] as TravelerServiceItem[];
@@ -1350,7 +1355,7 @@ async function startServer() {
         const distMeters = haversineMetersServer(lat, lng, rLat, rLng);
         if (distMeters > maxDistMeters) continue;
         const addr = row.address || {};
-        const name = String(row.name || addr.amenity || fallbackName).trim();
+        const name = String(row.name || addr.amenity || addr.brand || fallbackName).trim();
         const street = [addr.road, addr.house_number].filter(Boolean).join(' ');
         const locality = addr.city || addr.town || addr.village || addr.suburb || addr.county || '';
         const addressText = street || (typeof row.display_name === 'string' ? row.display_name.split(',').slice(0, 2).join(', ') : locality);
@@ -1374,38 +1379,59 @@ async function startServer() {
       for (const list of lists) {
         for (const item of list) {
           const dedup = `${item.name.toLowerCase()}|${item.address.toLowerCase()}`;
-          if (seen.has(dedup)) continue;
+          const tooClose = out.some(
+            (existing) => haversineMetersServer(existing.lat, existing.lng, item.lat, item.lng) <= 50
+          );
+          if (seen.has(dedup) || tooClose) continue;
           seen.add(dedup);
           out.push(item);
         }
       }
-      return out.sort((a, b) => a.distMeters - b.distMeters).slice(0, 5);
+      return out.sort((a, b) => a.distMeters - b.distMeters).slice(0, 10);
     };
 
     try {
-      let results = await queryBox(category, 0.1, 0.12, 35000);
+      // 1. Tight local urban box (~4 km) first so closest downtown POIs (like Farmacia IOSFA) aren't displaced by Nominatim importance limit
+      let results = await queryBox(`[${category}]`, 0.035, 0.045, 12000);
+      if (results.length < 4) {
+        const medium = await queryBox(`[${category}]`, 0.12, 0.14, 35000);
+        results = mergeUnique([results, medium]);
+      }
       if (results.length === 0) {
-        results = await queryBox(category, 0.25, 0.3, 45000);
+        results = await queryBox(category, 0.15, 0.18, 35000);
       }
       if (category === 'hospital' && results.length < 2) {
-        const clinics = await queryBox('clinic', 0.18, 0.22, 35000);
+        const clinics = await queryBox('[clinic]', 0.18, 0.22, 35000);
         results = mergeUnique([results, clinics]);
+      } else if (category === 'pharmacy' && results.length < 4) {
+        const namedPharmacies = await queryBox('farmacia', 0.16, 0.2, 35000);
+        results = mergeUnique([results, namedPharmacies]);
       } else {
         results = mergeUnique([results]);
       }
 
       if (results.length === 0) {
-        const altTerm =
+        const altTerms =
           category === 'hospital'
-            ? 'centro de salud'
+            ? ['centro de salud', 'guardia hospital']
             : category === 'pharmacy'
-              ? 'farmacia'
+              ? ['farmacia']
               : category === 'police'
-                ? 'comisaria'
-                : 'estacion de servicio';
-        const widePrimary = await queryBox(category, 0.45, 0.55, 55000);
-        const wideAlt = widePrimary.length === 0 ? await queryBox(altTerm, 0.45, 0.55, 55000) : [];
-        results = mergeUnique([widePrimary, wideAlt]);
+                ? ['comisaria', 'policia']
+                : ['estacion de servicio', 'ypf', 'shell', 'axion'];
+
+        const widePrimary = await queryBox(`[${category}]`, 0.45, 0.55, 55000);
+        const collected: TravelerServiceItem[][] = [widePrimary];
+        if (widePrimary.length === 0) {
+          for (const term of altTerms) {
+            const hits = await queryBox(term, 0.45, 0.55, 55000);
+            if (hits.length > 0) {
+              collected.push(hits);
+              break;
+            }
+          }
+        }
+        results = mergeUnique(collected);
       }
 
       if (results.length > 0) {
@@ -1432,14 +1458,14 @@ async function startServer() {
     if (q.length < 2) {
       return res.status(400).json({ success: false, error: 'Ingresá una localidad válida.' });
     }
-    const cacheKey = `place:${q.toLowerCase()}`;
+    const cacheKey = `place:v2:${q.toLowerCase()}`;
     const cached = getTravelerCache(cacheKey);
     if (cached) return res.json(cached);
 
     try {
       const fullQuery = /argentina/i.test(q) ? q : `${q}, Argentina`;
       const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&countrycodes=ar&q=${encodeURIComponent(fullQuery)}`;
-      const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4200) });
+      const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4500) });
       if (resp.ok) {
         const results = await resp.json();
         if (Array.isArray(results) && results.length > 0) {
@@ -1487,14 +1513,30 @@ async function startServer() {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       return res.status(400).json({ success: false, error: 'Coordenadas inválidas.' });
     }
-    const cacheKey = `overview:${lat.toFixed(2)},${lng.toFixed(2)}`;
-    const cached = getTravelerCache(cacheKey);
-    if (cached) return res.json(cached);
+    const cacheKey = `overview:v3:${lat.toFixed(3)},${lng.toFixed(3)}`;
+    const cached = getTravelerCache<{
+      success: boolean;
+      place: TravelerPlacePayload | null;
+      services: Record<TravelerCategory, TravelerServiceItem[]>;
+    }>(cacheKey);
+    if (
+      cached &&
+      cached.services.hospital.length > 0 &&
+      cached.services.pharmacy.length > 0 &&
+      cached.services.police.length > 0 &&
+      cached.services.fuel.length > 0
+    ) {
+      return res.json(cached);
+    }
 
-    const [place, hospital, pharmacy, police, fuel] = await Promise.all([
+    // Gentle two-wave staggering prevents Nominatim public 1-req/s burst throttling
+    const [place, hospital, pharmacy] = await Promise.all([
       resolveTravelerPlace(lat, lng),
       queryTravelerNearby('hospital', lat, lng),
-      queryTravelerNearby('pharmacy', lat, lng),
+      queryTravelerNearby('pharmacy', lat, lng)
+    ]);
+    await new Promise((r) => setTimeout(r, 180));
+    const [police, fuel] = await Promise.all([
       queryTravelerNearby('police', lat, lng),
       queryTravelerNearby('fuel', lat, lng)
     ]);
@@ -1504,7 +1546,10 @@ async function startServer() {
       place,
       services: { hospital, pharmacy, police, fuel }
     };
-    setTravelerCache(cacheKey, payload);
+    const totalFound = hospital.length + pharmacy.length + police.length + fuel.length;
+    if (totalFound > 0) {
+      setTravelerCache(cacheKey, payload);
+    }
     return res.json(payload);
   });
 

@@ -1376,6 +1376,7 @@ export default function App() {
       <EmergencyCallGrid
         medicalRecord={medicalRecord}
         coords={emergencyCoords}
+        healthOriginCoords={effectivePharmacyOrigin.coords || emergencyCoords}
         ipFallback={ipFallbackCoords}
         onRequestCoords={requestGeolocation}
         gpsStatus={gpsStatus}
@@ -1401,6 +1402,7 @@ export default function App() {
         gpsStatus={gpsStatus}
         medicalRecord={medicalRecord}
         onOpenQrModal={() => setIsQrModalOpen(true)}
+        isOperatorOrTestMode={showOperatorHud || (import.meta.env.DEV && !citizenPreviewMode)}
       />
 
       {/* Featured Pharmacy & 24h Transport Services with Real Photos */}

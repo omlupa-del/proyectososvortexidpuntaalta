@@ -21,6 +21,27 @@ export interface EmergencyContact {
   mapQuery: string;
 }
 
+export interface HealthCenter {
+  id: string;
+  name: string;
+  shortNeighborhood: string;
+  address: string;
+  locality: string;
+  areaGroup: 'punta_alta' | 'partido';
+  lat: number;
+  lng: number;
+  serviceGroup: 'guardia' | 'caps';
+  roleLabel: string;
+  phoneDisplay?: string;
+  directDial?: string;
+  secondaryPhoneDisplay?: string;
+  secondaryDirectDial?: string;
+  hoursSummary?: string;
+  specialties?: string[];
+  notes?: string;
+  mapQuery: string;
+}
+
 // 20 Verified Punta Alta Pharmacies with real approximate coordinates in Punta Alta (centered ~ -38.878, -62.076)
 export const PUNTA_ALTA_PHARMACIES: Pharmacy[] = [
   {
@@ -695,5 +716,268 @@ export const TRANSPORT_SERVICES = [
     directDial: "02932421111",
     whatsapp: "5492932421111",
     description: "Flota de remises disponible día y noche para traslados locales y a Bahía Blanca."
+  }
+];
+
+/**
+ * Verified 24h Hospitals and all 13 primary care Salas Médicas (CAPS)
+ * dependent on Hospital Municipal Eva Perón / Secretaría de Salud de Coronel Rosales.
+ * Sources: Región Sanitaria I (regionsanitaria1.ar), Municipio de Coronel Rosales (mcr.gob.ar), OSM Nominatim.
+ */
+export const PUNTA_ALTA_HEALTH_CENTERS: HealthCenter[] = [
+  {
+    id: "hosp-eva-peron",
+    name: "Hospital Municipal Eva Perón",
+    shortNeighborhood: "Hospital Central",
+    address: "Uriburu 650",
+    locality: "Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8766462,
+    lng: -62.0669552,
+    serviceGroup: "guardia",
+    roleLabel: "Guardia 24 hs · Hospital Central",
+    phoneDisplay: "(02932) 42-1222",
+    directDial: "02932421222",
+    secondaryPhoneDisplay: "(02932) 42-2955",
+    secondaryDirectDial: "02932422955",
+    hoursSummary: "Guardia Adultos y Pediátrica las 24 hs · Turnos y consultorios externos municipales.",
+    specialties: ["Guardia 24 hs", "Pediatría", "Clínica Médica", "Emergencias"],
+    notes: "Centro municipal de referencia del partido. Coordina la red de 13 Salas Médicas (CAPS).",
+    mapQuery: "Hospital Municipal Eva Peron, Uriburu 650, Punta Alta"
+  },
+  {
+    id: "hosp-naval",
+    name: "Hospital Naval Puerto Belgrano",
+    shortNeighborhood: "Base Naval Puerto Belgrano",
+    address: "Av. al Hospital Naval",
+    locality: "Puerto Belgrano",
+    areaGroup: "punta_alta",
+    lat: -38.8919538,
+    lng: -62.0939923,
+    serviceGroup: "guardia",
+    roleLabel: "Guardia 24 hs · Puerto Belgrano",
+    phoneDisplay: "(02932) 48-9600",
+    directDial: "02932489600",
+    hoursSummary: "Guardia médica 24 hs · Atención de emergencias.",
+    specialties: ["Guardia 24 hs", "Emergencias"],
+    mapQuery: "Hospital Naval Puerto Belgrano, Punta Alta"
+  },
+  {
+    id: "caps-ciudad-atlantida",
+    name: "Sala Médica Ciudad Atlántida",
+    shortNeighborhood: "Ciudad Atlántida",
+    address: "General Paz 150",
+    locality: "Ciudad Atlántida · Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8838366,
+    lng: -62.0650241,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 42-6803",
+    directDial: "02932426803",
+    hoursSummary: "Enfermería: lun a vie 7:00 a 15:00 hs · Pediatría: mar y jue 8:00 a 12:00 hs.",
+    specialties: ["Enfermería", "Pediatría"],
+    mapQuery: "General Paz 150, Punta Alta"
+  },
+  {
+    id: "caps-av-tucuman",
+    name: "CAPS / Sala Médica Av. Tucumán",
+    shortNeighborhood: "Zona Sur / Villa Laura",
+    address: "Av. Tucumán 829",
+    locality: "Villa Laura · Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8878141,
+    lng: -62.0554826,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    hoursSummary: "Vacunatorio y atención general: lun a vie 7:30 a 14:00 hs · Clínica, pediatría, odontología y psicología con días programados.",
+    specialties: ["Enfermería", "Vacunatorio", "Clínica Médica", "Pediatría", "Odontología", "Psicología"],
+    notes: "Sin línea fija publicada en Región Sanitaria I; turnos y consultas presenciales en la sala.",
+    mapQuery: "Av. Tucuman 829, Punta Alta"
+  },
+  {
+    id: "caps-villa-laura",
+    name: "Sala Médica Villa Laura",
+    shortNeighborhood: "Villa Laura",
+    address: "Dufour y Rosario (Dafaur 2165)",
+    locality: "Villa Laura · Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8789057,
+    lng: -62.0516402,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 15-616485",
+    directDial: "02932616485",
+    hoursSummary: "Enfermería: lun a vie 7:00 a 13:00 hs · Pediatría: mié y vie 8:00 a 12:00 hs · Odontología: lun a jue 7:00 a 12:00 hs.",
+    specialties: ["Enfermería", "Pediatría", "Odontología", "Trabajo Social"],
+    mapQuery: "Dafaur 2165, Punta Alta"
+  },
+  {
+    id: "caps-ing-luiggi",
+    name: "Sala Médica Ingeniero Luiggi",
+    shortNeighborhood: "Atepam / Luiggi",
+    address: "De la Madre 1050 (esq. Jujuy)",
+    locality: "Atepam / Luiggi · Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8676882,
+    lng: -62.0756796,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 42-5648",
+    directDial: "02932425648",
+    hoursSummary: "Enfermería: lun a vie 6:00 a 13:00 hs (y lun/mié/vie 14:00 a 17:00 hs) · Vacunatorio: 7:30 a 16:30 hs · Pediatría: lun a vie 8:00 a 12:00 hs.",
+    specialties: ["Enfermería", "Vacunatorio", "Pediatría"],
+    mapQuery: "De la Madre 1050, Punta Alta"
+  },
+  {
+    id: "caps-el-trebol",
+    name: "Sala Médica El Trébol",
+    shortNeighborhood: "Ciudad Atlántida (CAPS Nº 2)",
+    address: "Hipólito Yrigoyen 175",
+    locality: "Ciudad Atlántida · Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8850148,
+    lng: -62.0612725,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 61-5571",
+    directDial: "02932615571",
+    hoursSummary: "Enfermería y vacunatorio: lun a vie 7:30 a 15:00 hs.",
+    specialties: ["Enfermería", "Vacunatorio"],
+    mapQuery: "Hipolito Yrigoyen 175, Punta Alta"
+  },
+  {
+    id: "caps-el-congreso",
+    name: "Sala Médica El Congreso",
+    shortNeighborhood: "Barrio El Congreso",
+    address: "Corrientes 1051",
+    locality: "Barrio El Congreso · Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8914467,
+    lng: -62.0604387,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    hoursSummary: "Enfermería y pediatría: mar y vie 8:00 a 13:00 hs.",
+    specialties: ["Enfermería", "Pediatría"],
+    notes: "Sin línea fija oficial asignada en Región Sanitaria I; consultas presenciales o vía Hospital Eva Perón.",
+    mapQuery: "Corrientes 1051, Punta Alta"
+  },
+  {
+    id: "caps-los-rosales",
+    name: "Sala Médica Los Rosales",
+    shortNeighborhood: "Barrio Los Rosales",
+    address: "12 de Octubre 646",
+    locality: "Barrio Los Rosales · Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8932139,
+    lng: -62.0670438,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 43-4583",
+    directDial: "02932434583",
+    hoursSummary: "Atención primaria y enfermería barrial; confirmar horarios de especialidades por teléfono.",
+    specialties: ["Enfermería", "Atención Primaria"],
+    mapQuery: "12 de Octubre 646, Punta Alta"
+  },
+  {
+    id: "caps-nueva-bahia",
+    name: "Sala Médica Nueva Bahía Blanca",
+    shortNeighborhood: "Nueva Bahía Blanca",
+    address: "Tierra del Fuego 584",
+    locality: "Nueva Bahía Blanca · Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8660504,
+    lng: -62.0608282,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 15-618198",
+    directDial: "02932618198",
+    hoursSummary: "Enfermería y vacunatorio: lun a vie 7:00 a 15:00 hs · Clínica médica: lun, mié, jue y vie 8:00 a 12:00 hs · Odontología: mar y jue 8:00 a 12:00 hs.",
+    specialties: ["Enfermería", "Vacunatorio", "Clínica Médica", "Odontología", "Psicología"],
+    mapQuery: "Tierra del Fuego 584, Punta Alta"
+  },
+  {
+    id: "caps-centenario",
+    name: "Sala Médica Barrio Centenario",
+    shortNeighborhood: "Barrio Centenario",
+    address: "Mario Vicente Curzi / Dr. Carlos Solari",
+    locality: "Barrio Centenario · Punta Alta",
+    areaGroup: "punta_alta",
+    lat: -38.8613793,
+    lng: -62.0811959,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    hoursSummary: "Consultorios barriales; turnos presenciales o coordinación vía Secretaría de Salud.",
+    specialties: ["Atención Primaria", "Consultorios"],
+    notes: "Sin línea fija centralizada publicada; consultar presencialmente o vía Hospital Eva Perón.",
+    mapQuery: "Mario Vicente Curzi, Barrio Centenario, Punta Alta"
+  },
+  {
+    id: "caps-villa-del-mar",
+    name: "Sala Médica Villa del Mar",
+    shortNeighborhood: "Villa del Mar",
+    address: "Rivadavia 355",
+    locality: "Villa del Mar",
+    areaGroup: "partido",
+    lat: -38.8533368,
+    lng: -62.1171048,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 42-3250",
+    directDial: "02932423250",
+    hoursSummary: "Enfermería: lun a vie 7:00 a 17:00 hs · Vacunatorio: lun a vie 8:00 a 14:00 hs · Pediatría: lun 8:00 a 12:00 hs.",
+    specialties: ["Enfermería", "Vacunatorio", "Pediatría"],
+    mapQuery: "Rivadavia 355, Villa del Mar, Coronel Rosales"
+  },
+  {
+    id: "caps-villa-arias",
+    name: "Sala Médica Villa General Arias",
+    shortNeighborhood: "Villa General Arias",
+    address: "M. A. Cané y Venezuela",
+    locality: "Villa General Arias",
+    areaGroup: "partido",
+    lat: -38.8069511,
+    lng: -62.1016301,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 49-3219",
+    directDial: "02932493219",
+    hoursSummary: "Enfermería y vacunatorio: lun a vie 7:30 a 20:00 hs.",
+    specialties: ["Enfermería", "Vacunatorio"],
+    mapQuery: "M. A. Cane y Venezuela, Villa General Arias, Coronel Rosales"
+  },
+  {
+    id: "caps-pehuen-co",
+    name: "Sala Médica Pehuen-Có",
+    shortNeighborhood: "Balneario Pehuen-Có",
+    address: "Villanueva y Espora",
+    locality: "Pehuen-Có",
+    areaGroup: "partido",
+    lat: -38.9954,
+    lng: -61.5532,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 49-7110",
+    directDial: "02932497110",
+    hoursSummary: "Guardia de enfermería 24 hs · Médico clínico: lun a vie 9:00 a 12:00 hs · Odontología: lun y vie 8:00 a 13:00 hs.",
+    specialties: ["Enfermería 24 hs", "Clínica Médica", "Odontología"],
+    mapQuery: "Villanueva y Espora, Pehuen Co, Buenos Aires"
+  },
+  {
+    id: "caps-bajo-hondo",
+    name: "Sala Médica Bajo Hondo",
+    shortNeighborhood: "Bajo Hondo",
+    address: "Enzo Testani S/N",
+    locality: "Bajo Hondo",
+    areaGroup: "partido",
+    lat: -38.7627963,
+    lng: -61.920685,
+    serviceGroup: "caps",
+    roleLabel: "CAPS · Depende de Hosp. Eva Perón",
+    phoneDisplay: "(02932) 49-1134",
+    directDial: "02932491134",
+    hoursSummary: "Atención primaria rural; confirmar horarios de atención por teléfono o en la sala.",
+    specialties: ["Enfermería", "Atención Primaria"],
+    mapQuery: "Sala Medica Bajo Hondo, Enzo Testani, Bajo Hondo, Coronel Rosales"
   }
 ];

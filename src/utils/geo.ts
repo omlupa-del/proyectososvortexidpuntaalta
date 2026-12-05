@@ -1,6 +1,7 @@
 /**
  * Geolocation and Distance Utilities for Punta Alta
  */
+import { PUNTA_ALTA_PHARMACIES, PUNTA_ALTA_HEALTH_CENTERS } from '../data/puntaAltaData';
 
 export type LocationSource = 'gps' | 'network' | 'ip' | 'manual' | 'fallback';
 
@@ -1397,9 +1398,169 @@ export interface NearbyServiceResult {
   lng: number;
   distMeters: number;
   distKm: number;
+  serviceGroup?: 'guardia' | 'caps';
+  roleLabel?: string;
 }
 
 const nearbyServiceCache = new Map<string, NearbyServiceResult[]>();
+
+function normalizePharmacyStem(name: string): string {
+  return normalizeGeoText(name)
+    .replace(/\b(nueva|farmacia|y perfumeria|perfumeria|del|de la|de|el|la|los|las)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Additional verified non-municipal pharmacies in the Punta Alta / Puerto Belgrano urban area
+ * (such as military/Obra Social IOSFA branches) for Traveler Mode proximity results only.
+ */
+const PUNTA_ALTA_TRAVELER_EXTRA_PHARMACIES = [
+  {
+    id: 'iosfa-puerto-belgrano',
+    name: 'Farmacia IOSFA (Puerto Belgrano)',
+    address: 'Av. a la Estación · Puesto 1',
+    locality: 'Puerto Belgrano / Punta Alta',
+    lat: -38.8818662,
+    lng: -62.0849590
+  },
+  {
+    id: 'iosfa-hospital-naval',
+    name: 'Farmacia IOSFA (Hospital Naval)',
+    address: 'Av. al Hospital Naval',
+    locality: 'Puerto Belgrano / Punta Alta',
+    lat: -38.8924660,
+    lng: -62.0936483
+  }
+];
+
+/**
+ * Inside Punta Alta / Coronel Rosales, merges all 20 verified local pharmacies
+ * plus verified IOSFA Puerto Belgrano branches and any non-duplicate OSM hits
+ * so the closest real pharmacies (including Farmacia del León, El Águila, IOSFA) always appear.
+ */
+function mergeVerifiedPuntaAltaPharmacies(
+  origin: Coordinates,
+  remoteItems: NearbyServiceResult[]
+): NearbyServiceResult[] {
+  if (!isWithinPuntaAltaArea(origin)) return remoteItems;
+
+  const verifiedItems: NearbyServiceResult[] = [
+    ...PUNTA_ALTA_PHARMACIES.map((p) => {
+      const distMeters = calculateHaversineDistanceMeters(origin.lat, origin.lng, p.lat, p.lng);
+      return {
+        id: `pa-${p.id}`,
+        name: p.name,
+        address: p.address,
+        locality: 'Punta Alta',
+        lat: p.lat,
+        lng: p.lng,
+        distMeters,
+        distKm: distMeters / 1000
+      };
+    }),
+    ...PUNTA_ALTA_TRAVELER_EXTRA_PHARMACIES.map((p) => {
+      const distMeters = calculateHaversineDistanceMeters(origin.lat, origin.lng, p.lat, p.lng);
+      return {
+        id: `pa-${p.id}`,
+        name: p.name,
+        address: p.address,
+        locality: p.locality,
+        lat: p.lat,
+        lng: p.lng,
+        distMeters,
+        distKm: distMeters / 1000
+      };
+    })
+  ];
+
+  const merged: NearbyServiceResult[] = [...verifiedItems];
+
+  for (const remote of remoteItems) {
+    const remoteStem = normalizePharmacyStem(remote.name);
+    const isDuplicate = verifiedItems.some((local) => {
+      const localStem = normalizePharmacyStem(local.name);
+      const proximity = calculateHaversineDistanceMeters(local.lat, local.lng, remote.lat, remote.lng);
+      if (proximity <= 120) return true;
+      if (remoteStem && localStem && (localStem.includes(remoteStem) || remoteStem.includes(localStem))) {
+        return true;
+      }
+      return false;
+    });
+    if (!isDuplicate) {
+      const distMeters = calculateHaversineDistanceMeters(origin.lat, origin.lng, remote.lat, remote.lng);
+      merged.push({
+        ...remote,
+        distMeters,
+        distKm: distMeters / 1000
+      });
+    }
+  }
+
+  return merged.sort((a, b) => a.distMeters - b.distMeters).slice(0, 10);
+}
+
+// PUNTA_ALTA_HEALTH_CENTERS imported from ../data/puntaAltaData (single source of truth)
+
+function mergeVerifiedPuntaAltaHealthCenters(
+  origin: Coordinates,
+  remoteItems: NearbyServiceResult[]
+): NearbyServiceResult[] {
+  if (!isWithinPuntaAltaArea(origin)) return remoteItems;
+
+  const verifiedItems: NearbyServiceResult[] = PUNTA_ALTA_HEALTH_CENTERS.map((center) => {
+    const distMeters = calculateHaversineDistanceMeters(origin.lat, origin.lng, center.lat, center.lng);
+    return {
+      id: center.id,
+      name: center.name,
+      address: center.address,
+      locality: center.locality,
+      lat: center.lat,
+      lng: center.lng,
+      distMeters,
+      distKm: distMeters / 1000,
+      serviceGroup: center.serviceGroup,
+      roleLabel: center.roleLabel
+    };
+  });
+
+  const extraRemote: NearbyServiceResult[] = [];
+  for (const remote of remoteItems) {
+    const remoteNorm = normalizeGeoText(remote.name);
+    const isDuplicate = verifiedItems.some((local) => {
+      const localNorm = normalizeGeoText(local.name);
+      const proximity = calculateHaversineDistanceMeters(local.lat, local.lng, remote.lat, remote.lng);
+      if (proximity <= 220) return true;
+      if (
+        (remoteNorm.includes('eva peron') && localNorm.includes('eva peron')) ||
+        (remoteNorm.includes('naval') && localNorm.includes('naval')) ||
+        (remoteNorm.includes('centenario') && localNorm.includes('centenario'))
+      ) {
+        return true;
+      }
+      return false;
+    });
+    if (!isDuplicate) {
+      const distMeters = calculateHaversineDistanceMeters(origin.lat, origin.lng, remote.lat, remote.lng);
+      extraRemote.push({
+        ...remote,
+        distMeters,
+        distKm: distMeters / 1000,
+        serviceGroup: /sala|caps|posta|sanatorio|clinica/i.test(remote.name) ? 'caps' : 'guardia'
+      });
+    }
+  }
+
+  const all = [...verifiedItems, ...extraRemote];
+  const guardias = all
+    .filter((x) => x.serviceGroup === 'guardia')
+    .sort((a, b) => a.distMeters - b.distMeters);
+  const caps = all
+    .filter((x) => x.serviceGroup === 'caps')
+    .sort((a, b) => a.distMeters - b.distMeters);
+
+  return [...guardias, ...caps];
+}
 
 /**
  * Queries real nearby emergency services (hospitals, pharmacies, police stations, fuel stations)
@@ -1410,15 +1571,31 @@ export async function fetchNearbyTravelerServices(
   origin: Coordinates
 ): Promise<NearbyServiceResult[]> {
   if (!origin || typeof fetch === 'undefined') return [];
-  const cacheKey = `${category}:${origin.lat.toFixed(2)},${origin.lng.toFixed(2)}`;
+  const cacheKey = `${category}:${origin.lat.toFixed(3)},${origin.lng.toFixed(3)}`;
   const cached = nearbyServiceCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached && cached.length > 0) {
+    if (category === 'pharmacy') return mergeVerifiedPuntaAltaPharmacies(origin, cached);
+    if (category === 'hospital') return mergeVerifiedPuntaAltaHealthCenters(origin, cached);
+    return cached;
+  }
+
+  // Inside Punta Alta, merge all verified local pharmacies or health centers + CAPS immediately
+  if (category === 'pharmacy' && isWithinPuntaAltaArea(origin)) {
+    const localSorted = mergeVerifiedPuntaAltaPharmacies(origin, []);
+    nearbyServiceCache.set(cacheKey, localSorted);
+    return localSorted;
+  }
+  if (category === 'hospital' && isWithinPuntaAltaArea(origin)) {
+    const localHealth = mergeVerifiedPuntaAltaHealthCenters(origin, []);
+    nearbyServiceCache.set(cacheKey, localHealth);
+    return localHealth;
+  }
 
   // 1. Backend Nominatim proxy first (strictly bounded viewbox around origin)
   if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
+      const timer = setTimeout(() => controller.abort(), 6500);
       const resp = await fetch(
         `/api/traveler/nearby?category=${encodeURIComponent(category)}&lat=${encodeURIComponent(String(origin.lat))}&lng=${encodeURIComponent(String(origin.lng))}`,
         { signal: controller.signal }
@@ -1427,21 +1604,36 @@ export async function fetchNearbyTravelerServices(
       if (resp.ok) {
         const data = await resp.json();
         if (data?.success && Array.isArray(data.items) && data.items.length > 0) {
-          nearbyServiceCache.set(cacheKey, data.items);
-          return data.items;
+          const items =
+            category === 'pharmacy'
+              ? mergeVerifiedPuntaAltaPharmacies(origin, data.items)
+              : category === 'hospital'
+                ? mergeVerifiedPuntaAltaHealthCenters(origin, data.items)
+                : data.items;
+          nearbyServiceCache.set(cacheKey, items);
+          return items;
         }
       }
     } catch {
-      // continue to Photon fallback
+      // continue to client fallback
     }
   }
 
-  // 2. Fallback via Photon OSM tagged amenity query centered at origin
+  // 2. Fallback via Photon OSM search using Spanish queries + amenity tag (avoid English q="fuel")
+  const spanishQuery =
+    category === 'hospital'
+      ? 'hospital'
+      : category === 'pharmacy'
+        ? 'farmacia'
+        : category === 'police'
+          ? 'comisaria'
+          : 'estacion de servicio';
+
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4200);
+    const timer = setTimeout(() => controller.abort(), 4500);
     const url =
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(category)}&osm_tag=amenity:${encodeURIComponent(category)}` +
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(spanishQuery)}&osm_tag=amenity:${encodeURIComponent(category)}` +
       `&lat=${encodeURIComponent(String(origin.lat))}&lon=${encodeURIComponent(String(origin.lng))}&limit=10`;
     const resp = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
@@ -1456,7 +1648,7 @@ export async function fetchNearbyTravelerServices(
         const [lng, lat] = coordsArr;
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
         const distMeters = calculateHaversineDistanceMeters(origin.lat, origin.lng, lat, lng);
-        if (distMeters > 35000) continue;
+        if (distMeters > 45000) continue;
         const props = feat.properties || {};
         const fallbackName =
           category === 'hospital'
@@ -1484,13 +1676,21 @@ export async function fetchNearbyTravelerServices(
         });
       }
       const sorted = items.sort((a, b) => a.distMeters - b.distMeters).slice(0, 5);
-      if (sorted.length > 0) nearbyServiceCache.set(cacheKey, sorted);
-      return sorted;
+      const finalItems =
+        category === 'pharmacy'
+          ? mergeVerifiedPuntaAltaPharmacies(origin, sorted)
+          : category === 'hospital'
+            ? mergeVerifiedPuntaAltaHealthCenters(origin, sorted)
+            : sorted;
+      if (finalItems.length > 0) nearbyServiceCache.set(cacheKey, finalItems);
+      return finalItems;
     }
   } catch {
     // ignore offline/timeout
   }
 
+  if (category === 'pharmacy') return mergeVerifiedPuntaAltaPharmacies(origin, []);
+  if (category === 'hospital') return mergeVerifiedPuntaAltaHealthCenters(origin, []);
   return [];
 }
 
@@ -1514,15 +1714,30 @@ export async function fetchTravelerOverview(
   };
   if (!origin || typeof fetch === 'undefined') return empty;
 
-  const coordKey = `${origin.lat.toFixed(2)},${origin.lng.toFixed(2)}`;
+  const coordKey = `${origin.lat.toFixed(3)},${origin.lng.toFixed(3)}`;
   const revKey = `${origin.lat.toFixed(3)},${origin.lng.toFixed(3)}`;
   const cached = travelerOverviewCache.get(coordKey);
-  if (cached) return cached;
+  if (
+    cached &&
+    cached.services.hospital.length > 0 &&
+    cached.services.pharmacy.length > 0 &&
+    cached.services.police.length > 0 &&
+    cached.services.fuel.length > 0
+  ) {
+    return {
+      place: cached.place,
+      services: {
+        ...cached.services,
+        hospital: mergeVerifiedPuntaAltaHealthCenters(origin, cached.services.hospital),
+        pharmacy: mergeVerifiedPuntaAltaPharmacies(origin, cached.services.pharmacy)
+      }
+    };
+  }
 
   if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7500);
+      const timer = setTimeout(() => controller.abort(), 9000);
       const resp = await fetch(
         `/api/traveler/overview?lat=${encodeURIComponent(String(origin.lat))}&lng=${encodeURIComponent(String(origin.lng))}`,
         { signal: controller.signal }
@@ -1533,24 +1748,30 @@ export async function fetchTravelerOverview(
         if (data?.success && data?.services) {
           const place: ResolvedPlaceInfo | null = data.place || null;
           if (place) detailedLocationCache.set(revKey, place);
+          const rawHospital = Array.isArray(data.services.hospital) ? data.services.hospital : [];
+          const rawPharmacy = Array.isArray(data.services.pharmacy) ? data.services.pharmacy : [];
           const services: Record<TravelerServiceCategory, NearbyServiceResult[]> = {
-            hospital: Array.isArray(data.services.hospital) ? data.services.hospital : [],
-            pharmacy: Array.isArray(data.services.pharmacy) ? data.services.pharmacy : [],
+            hospital: mergeVerifiedPuntaAltaHealthCenters(origin, rawHospital),
+            pharmacy: mergeVerifiedPuntaAltaPharmacies(origin, rawPharmacy),
             police: Array.isArray(data.services.police) ? data.services.police : [],
             fuel: Array.isArray(data.services.fuel) ? data.services.fuel : []
           };
+          let totalCount = 0;
           (['hospital', 'pharmacy', 'police', 'fuel'] as TravelerServiceCategory[]).forEach((cat) => {
+            totalCount += services[cat].length;
             if (services[cat].length > 0) {
               nearbyServiceCache.set(`${cat}:${coordKey}`, services[cat]);
             }
           });
           const result: TravelerOverviewResult = { place, services };
-          travelerOverviewCache.set(coordKey, result);
+          if (totalCount > 0) {
+            travelerOverviewCache.set(coordKey, result);
+          }
           return result;
         }
       }
     } catch {
-      // continue to client-side Photon fallback
+      // continue to client-side fallback
     }
   }
 
@@ -1564,8 +1785,15 @@ export async function fetchTravelerOverview(
 
   const result: TravelerOverviewResult = {
     place,
-    services: { hospital, pharmacy, police, fuel }
+    services: {
+      hospital: mergeVerifiedPuntaAltaHealthCenters(origin, hospital),
+      pharmacy: mergeVerifiedPuntaAltaPharmacies(origin, pharmacy),
+      police,
+      fuel
+    }
   };
-  travelerOverviewCache.set(coordKey, result);
+  if (result.services.hospital.length + result.services.pharmacy.length + police.length + fuel.length > 0) {
+    travelerOverviewCache.set(coordKey, result);
+  }
   return result;
 }
