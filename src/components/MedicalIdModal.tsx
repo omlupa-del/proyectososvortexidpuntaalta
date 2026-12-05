@@ -97,6 +97,7 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
   const [pinError, setPinError] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [showCertErrors, setShowCertErrors] = useState<boolean>(false);
+  const [showFieldErrors, setShowFieldErrors] = useState<boolean>(false);
   const [showUnlockPin, setShowUnlockPin] = useState<boolean>(false);
   const [showRecoveryMode, setShowRecoveryMode] = useState<boolean>(false);
   const [showChangePin, setShowChangePin] = useState<boolean>(false);
@@ -142,6 +143,7 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
 
   useEffect(() => {
     setEditForm(record || {});
+    setShowFieldErrors(false);
   }, [record]);
 
   useEffect(() => {
@@ -193,6 +195,20 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
 
   const isFichaComplete = hasCompletePersonalFicha(record);
   const missingFichaFields = getMissingCoreFichaFields(record);
+
+  const missingEditFields = getMissingCoreFichaFields(editForm);
+  const hasNombreError = showFieldErrors && !editForm.nombre?.trim();
+  const hasDniError = showFieldErrors && !editForm.dni?.trim();
+  const hasDomicilioError = showFieldErrors && !editForm.domicilio?.trim();
+  const hasSangreError = showFieldErrors && !editForm.sangre?.trim();
+  const hasContactoError =
+    showFieldErrors &&
+    !(
+      editForm.tel?.trim() ||
+      editForm.cfam?.trim() ||
+      editForm.cami?.trim() ||
+      editForm.cmed?.trim()
+    );
 
   const activeEmergencyCoords =
     manualAccidentCoords || (isVerifiedEmergencyCoords(coords) ? coords : null);
@@ -275,8 +291,28 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!hasMedicalData(editForm)) {
-      setStatusMessage('Completá al menos el nombre y un dato de salud.');
+    const missing = getMissingCoreFichaFields(editForm);
+    if (missing.length > 0) {
+      setShowFieldErrors(true);
+      setStatusMessage(
+        `Faltan campos críticos para activar todas las funciones SOS (WhatsApp de auxilio, Mi QR y Llavero): ${missing.join(', ')}.`
+      );
+      playChirp('click');
+      const firstMissingId = !editForm.nombre?.trim()
+        ? 'modal-field-nombre'
+        : !editForm.dni?.trim()
+          ? 'modal-field-dni'
+          : !editForm.domicilio?.trim()
+            ? 'modal-field-domicilio'
+            : !editForm.sangre?.trim()
+              ? 'modal-field-sangre'
+              : 'modal-field-contactos';
+      setTimeout(() => {
+        document.getElementById(firstMissingId)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center'
+        });
+      }, 60);
       return;
     }
 
@@ -306,6 +342,8 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
       savePinHash(hashed);
     }
 
+    setShowFieldErrors(false);
+
     let recordToSave: MedicalRecord = editForm;
     if (recordToSave.foto) {
       recordToSave = await optimizeRecordPhoto(recordToSave, true);
@@ -331,6 +369,9 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
       const next = { ...prev, [field]: value };
       if (showCertErrors && validateMandatoryCertificates(next).valid) {
         setShowCertErrors(false);
+      }
+      if (showFieldErrors && getMissingCoreFichaFields(next).length === 0) {
+        setStatusMessage('');
       }
       return next;
     });
@@ -396,7 +437,7 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
 
         {/* VIEW 1: In-Place Editing Form (when unlocked by owner with PIN) */}
         {isEditing ? (
-          <form onSubmit={handleSaveEdit} className={`mt-4 space-y-3 max-h-[60vh] overflow-y-auto pr-1 ${largeTextMode ? 'vortex-large-text' : ''}`}>
+          <form noValidate onSubmit={handleSaveEdit} className={`mt-4 space-y-3 max-h-[60vh] overflow-y-auto pr-1 ${largeTextMode ? 'vortex-large-text' : ''}`}>
             {/* Accessibility: Large Text Toggle */}
             <div className="p-2.5 rounded-xl bg-white dark:bg-[#071536] border border-sky-300 dark:border-cyan-400/60 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs text-sky-800 dark:text-cyan-200 font-bold">
@@ -424,43 +465,79 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">Nombre y apellido</label>
+              <div id="modal-field-nombre">
+                <label className={`block text-xs font-semibold mb-1 ${hasNombreError ? 'text-red-700 dark:text-red-300 font-bold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
+                  Nombre y apellido *
+                </label>
                 <input
                   type="text"
                   value={editForm.nombre || ''}
                   onChange={(e) => handleChange('nombre', e.target.value)}
-                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white"
-                  required
+                  aria-invalid={hasNombreError}
+                  className={`w-full py-2 px-3 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none ${
+                    hasNombreError
+                      ? 'bg-red-50/50 dark:bg-red-950/30 border-2 border-red-500 ring-2 ring-red-500/20'
+                      : 'bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f]'
+                  }`}
                 />
+                {hasNombreError && (
+                  <p className="mt-1 text-[11px] font-semibold text-red-700 dark:text-red-300">Obligatorio para activar funciones SOS</p>
+                )}
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">DNI / Documento</label>
+              <div id="modal-field-dni">
+                <label className={`block text-xs font-semibold mb-1 ${hasDniError ? 'text-red-700 dark:text-red-300 font-bold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
+                  DNI / Documento *
+                </label>
                 <input
                   type="text"
                   value={editForm.dni || ''}
                   onChange={(e) => handleChange('dni', e.target.value)}
-                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white"
+                  aria-invalid={hasDniError}
+                  className={`w-full py-2 px-3 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none ${
+                    hasDniError
+                      ? 'bg-red-50/50 dark:bg-red-950/30 border-2 border-red-500 ring-2 ring-red-500/20'
+                      : 'bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f]'
+                  }`}
                 />
+                {hasDniError && (
+                  <p className="mt-1 text-[11px] font-semibold text-red-700 dark:text-red-300">Obligatorio para identificar al titular</p>
+                )}
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">Domicilio en Punta Alta</label>
+              <div id="modal-field-domicilio" className="sm:col-span-2">
+                <label className={`block text-xs font-semibold mb-1 ${hasDomicilioError ? 'text-red-700 dark:text-red-300 font-bold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
+                  Domicilio en Punta Alta *
+                </label>
                 <input
                   type="text"
                   value={editForm.domicilio || ''}
                   onChange={(e) => handleChange('domicilio', e.target.value)}
-                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white"
+                  aria-invalid={hasDomicilioError}
+                  className={`w-full py-2 px-3 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none ${
+                    hasDomicilioError
+                      ? 'bg-red-50/50 dark:bg-red-950/30 border-2 border-red-500 ring-2 ring-red-500/20'
+                      : 'bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f]'
+                  }`}
                 />
+                {hasDomicilioError && (
+                  <p className="mt-1 text-[11px] font-semibold text-red-700 dark:text-red-300">Obligatorio para referencia de auxilio</p>
+                )}
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">Grupo Sanguíneo</label>
+              <div id="modal-field-sangre">
+                <label className={`block text-xs font-semibold mb-1 ${hasSangreError ? 'text-red-700 dark:text-red-300 font-bold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
+                  Grupo Sanguíneo *
+                </label>
                 <select
                   value={editForm.sangre || ''}
                   onChange={(e) => handleChange('sangre', e.target.value)}
-                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white"
+                  aria-invalid={hasSangreError}
+                  className={`w-full py-2 px-3 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none ${
+                    hasSangreError
+                      ? 'bg-red-50/50 dark:bg-red-950/30 border-2 border-red-500 ring-2 ring-red-500/20'
+                      : 'bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f]'
+                  }`}
                 >
                   <option value="">Seleccionar</option>
                   {BLOOD_TYPES.map((bt) => (
@@ -469,6 +546,9 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
                     </option>
                   ))}
                 </select>
+                {hasSangreError && (
+                  <p className="mt-1 text-[11px] font-semibold text-red-700 dark:text-red-300">Seleccioná tu grupo sanguíneo</p>
+                )}
               </div>
             </div>
 
@@ -539,46 +619,72 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">Teléfono principal de auxilio</label>
-                <input
-                  type="tel"
-                  value={editForm.tel || ''}
-                  onChange={(e) => handleChange('tel', e.target.value)}
-                  placeholder="2932420000"
-                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">WhatsApp Familiar</label>
-                <input
-                  type="tel"
-                  value={editForm.cfam || ''}
-                  onChange={(e) => handleChange('cfam', e.target.value)}
-                  placeholder="2932123456"
-                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-emerald-300 dark:border-emerald-500/60 text-sm text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">Contacto Amigo / Vecino</label>
-                <input
-                  type="tel"
-                  value={editForm.cami || ''}
-                  onChange={(e) => handleChange('cami', e.target.value)}
-                  placeholder="2932654321"
-                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">Teléfono Médico / Guardia</label>
-                <input
-                  type="tel"
-                  value={editForm.cmed || ''}
-                  onChange={(e) => handleChange('cmed', e.target.value)}
-                  placeholder="2932421234"
-                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white"
-                />
+            <div
+              id="modal-field-contactos"
+              className={`p-3 rounded-xl space-y-2 transition ${
+                hasContactoError
+                  ? 'bg-red-50/40 dark:bg-red-950/25 border-2 border-red-500 ring-2 ring-red-500/20'
+                  : 'bg-white/60 dark:bg-[#07122c]/60 border border-slate-300 dark:border-[#1e3f8f]'
+              }`}
+            >
+              <p className={`text-[11px] font-bold ${hasContactoError ? 'text-red-700 dark:text-red-300' : 'text-sky-700 dark:text-[#37c8ff]'}`}>
+                {hasContactoError
+                  ? 'Falta un contacto de emergencia: completá al menos un teléfono o WhatsApp *'
+                  : 'Contactos de emergencia * (al menos 1 obligatorio para activar WhatsApp SOS y QR)'}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">Teléfono principal de auxilio</label>
+                  <input
+                    type="tel"
+                    value={editForm.tel || ''}
+                    onChange={(e) => handleChange('tel', e.target.value)}
+                    placeholder="2932420000"
+                    aria-invalid={hasContactoError}
+                    className={`w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white ${
+                      hasContactoError ? 'border-2 border-red-500' : 'border border-slate-300 dark:border-[#1e3f8f]'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">WhatsApp Familiar</label>
+                  <input
+                    type="tel"
+                    value={editForm.cfam || ''}
+                    onChange={(e) => handleChange('cfam', e.target.value)}
+                    placeholder="2932123456"
+                    aria-invalid={hasContactoError}
+                    className={`w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white ${
+                      hasContactoError ? 'border-2 border-red-500' : 'border border-emerald-300 dark:border-emerald-500/60'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">Contacto Amigo / Vecino</label>
+                  <input
+                    type="tel"
+                    value={editForm.cami || ''}
+                    onChange={(e) => handleChange('cami', e.target.value)}
+                    placeholder="2932654321"
+                    aria-invalid={hasContactoError}
+                    className={`w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white ${
+                      hasContactoError ? 'border-2 border-red-500' : 'border border-slate-300 dark:border-[#1e3f8f]'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">Teléfono Médico / Guardia</label>
+                  <input
+                    type="tel"
+                    value={editForm.cmed || ''}
+                    onChange={(e) => handleChange('cmed', e.target.value)}
+                    placeholder="2932421234"
+                    aria-invalid={hasContactoError}
+                    className={`w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white ${
+                      hasContactoError ? 'border-2 border-red-500' : 'border border-slate-300 dark:border-[#1e3f8f]'
+                    }`}
+                  />
+                </div>
               </div>
             </div>
 
@@ -625,6 +731,26 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
               </div>
             </div>
 
+            {showFieldErrors && missingEditFields.length > 0 && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-red-50 dark:bg-red-950/85 border-2 border-red-500 text-xs text-red-900 dark:text-red-100 space-y-1 animate-fade-in"
+              >
+                <div className="flex items-center gap-1.5 font-black uppercase tracking-wide text-red-700 dark:text-red-300">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Faltan campos críticos para activar las funciones SOS</span>
+                </div>
+                <p className="leading-snug">
+                  Completá los campos resaltados en rojo para habilitar alertas por WhatsApp, Mi QR y Llavero:
+                </p>
+                <ul className="list-disc list-inside font-bold space-y-0.5 text-red-800 dark:text-red-200">
+                  {missingEditFields.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {showCertErrors && !validateMandatoryCertificates(editForm).valid && (
               <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/85 border border-red-400 dark:border-red-500 text-xs font-bold text-red-800 dark:text-red-200 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" />
@@ -641,7 +767,11 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setIsEditing(false)}
+                onClick={() => {
+                  setIsEditing(false);
+                  setShowFieldErrors(false);
+                  setStatusMessage('');
+                }}
                 className="py-3 px-4 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-gray-700 text-slate-700 dark:text-gray-300 text-xs font-semibold"
               >
                 Cancelar

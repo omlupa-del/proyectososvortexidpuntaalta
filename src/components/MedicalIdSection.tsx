@@ -94,6 +94,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   const [pinError, setPinError] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [showCertErrors, setShowCertErrors] = useState<boolean>(false);
+  const [showFieldErrors, setShowFieldErrors] = useState<boolean>(false);
 
   // Form state
   const [formData, setFormData] = useState<MedicalRecord>({});
@@ -133,6 +134,29 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   const isFichaComplete = hasCompletePersonalFicha(medicalRecord);
   const missingFields = getMissingCoreFichaFields(medicalRecord);
   const hasPinConfigured = Boolean(getStoredPinHash());
+
+  const missingFormFields = getMissingCoreFichaFields(formData);
+  const hasNombreError = showFieldErrors && !formData.nombre?.trim();
+  const hasDniError = showFieldErrors && !formData.dni?.trim();
+  const hasDomicilioError = showFieldErrors && !formData.domicilio?.trim();
+  const hasSangreError = showFieldErrors && !formData.sangre?.trim();
+  const hasContactoError =
+    showFieldErrors &&
+    !(
+      formData.tel?.trim() ||
+      formData.cfam?.trim() ||
+      formData.cami?.trim() ||
+      formData.cmed?.trim()
+    );
+  const hasPinLengthError =
+    showFieldErrors &&
+    ((!hasPinConfigured && !/^\d{4,6}$/.test(newPin.trim())) ||
+      (Boolean(newPin.trim()) && !/^\d{4,6}$/.test(newPin.trim())));
+  const hasPinMismatchError =
+    showFieldErrors &&
+    (!hasPinConfigured || Boolean(newPin.trim())) &&
+    Boolean(newPin.trim()) &&
+    newPin !== confirmPin;
 
   useEffect(() => {
     if (medicalRecord && hasMedicalData(medicalRecord)) {
@@ -178,6 +202,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   const handleLock = () => {
     setIsUnlocked(false);
     setShowPinDialog(false);
+    setShowFieldErrors(false);
     setPinInput('');
     setPinError('');
     setNewPin('');
@@ -192,6 +217,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
     setIsUnlocked(true);
     setShowClearConfirm(false);
     setShowPinDialog(false);
+    setShowFieldErrors(false);
     if (onRecordCleared) onRecordCleared();
     setStatusMessage('✔ Ficha reiniciada. Podés cargar tu propia foto y tus datos desde cero.');
     playChirp('success');
@@ -201,6 +227,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   // Helper to load sample test data if user wants to preview or test scanning
   const handleLoadDemo = () => {
     setFormData({ ...SAMPLE_DEMO_RECORD });
+    setShowFieldErrors(false);
     setStatusMessage('ℹ️ Datos de prueba cargados. Creá tu PIN abajo y tocá "GUARDAR DATOS Y BLOQUEAR FORMULARIO" para generar tu QR y Fondo de Bloqueo.');
     playChirp('click');
     setTimeout(() => setStatusMessage(''), 7000);
@@ -209,6 +236,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   // Helper to clear form in edit mode
   const handleClearForm = () => {
     setFormData({});
+    setShowFieldErrors(false);
     setStatusMessage('Formulario en blanco listo para completar.');
     playChirp('click');
     setTimeout(() => setStatusMessage(''), 3000);
@@ -224,6 +252,9 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
       if (showCertErrors && validateMandatoryCertificates(next).valid) {
         setShowCertErrors(false);
       }
+      if (showFieldErrors && getMissingCoreFichaFields(next).length === 0) {
+        setStatusMessage('');
+      }
       return next;
     });
   };
@@ -232,8 +263,28 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!hasMedicalData(formData)) {
-      setStatusMessage('Completá al menos el nombre y un dato médico para guardar tu ficha.');
+    const missing = getMissingCoreFichaFields(formData);
+    if (missing.length > 0) {
+      setShowFieldErrors(true);
+      setStatusMessage(
+        `Faltan campos críticos para activar todas las funciones SOS (WhatsApp de auxilio, Mi QR y Llavero): ${missing.join(', ')}.`
+      );
+      playChirp('click');
+      const firstMissingId = !formData.nombre?.trim()
+        ? 'ficha-field-nombre'
+        : !formData.dni?.trim()
+          ? 'ficha-field-dni'
+          : !formData.domicilio?.trim()
+            ? 'ficha-field-domicilio'
+            : !formData.sangre?.trim()
+              ? 'ficha-field-sangre'
+              : 'ficha-field-contactos';
+      setTimeout(() => {
+        document.getElementById(firstMissingId)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center'
+        });
+      }, 60);
       return;
     }
 
@@ -253,11 +304,15 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
     // If no PIN configured yet, require one
     if (!hasPinConfigured) {
       if (!newPin.trim() || !/^\d{4,6}$/.test(newPin.trim())) {
+        setShowFieldErrors(true);
         setStatusMessage('Es obligatorio crear una clave de 4 a 6 números para proteger tus datos.');
+        document.getElementById('ficha-field-pin')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
       if (newPin !== confirmPin) {
+        setShowFieldErrors(true);
         setStatusMessage('Las dos claves ingresadas no coinciden.');
+        document.getElementById('ficha-field-pin')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
       const hashed = await hashPin(newPin.trim());
@@ -265,16 +320,22 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
     } else if (newPin.trim()) {
       // User is updating their PIN
       if (!/^\d{4,6}$/.test(newPin.trim())) {
+        setShowFieldErrors(true);
         setStatusMessage('La nueva clave debe tener de 4 a 6 números.');
+        document.getElementById('ficha-field-pin')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
       if (newPin !== confirmPin) {
+        setShowFieldErrors(true);
         setStatusMessage('Las dos claves ingresadas no coinciden.');
+        document.getElementById('ficha-field-pin')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
       const hashed = await hashPin(newPin.trim());
       savePinHash(hashed);
     }
+
+    setShowFieldErrors(false);
 
     let recordToSave: MedicalRecord = formData;
     if (recordToSave.foto) {
@@ -828,7 +889,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             </button>
           </div>
 
-          <form onSubmit={handleSave} className={`space-y-3 ${largeTextMode ? 'vortex-large-text' : ''}`}>
+          <form noValidate onSubmit={handleSave} className={`space-y-3 ${largeTextMode ? 'vortex-large-text' : ''}`}>
             {/* Profile Photo Uploader */}
             <PhotoUploader
               currentPhoto={formData.foto}
@@ -838,8 +899,8 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
+              <div id="ficha-field-nombre">
+                <label className={`block text-xs font-semibold mb-1 ${hasNombreError ? 'text-red-700 dark:text-red-300 font-bold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
                   Nombre y apellido completo *
                 </label>
                 <input
@@ -847,13 +908,22 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                   placeholder="Ej: Juan Carlos Pérez"
                   value={formData.nombre || ''}
                   onChange={(e) => handleChange('nombre', e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
-                  required
+                  aria-invalid={hasNombreError}
+                  className={`w-full py-2.5 px-3 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none transition ${
+                    hasNombreError
+                      ? 'bg-red-50/50 dark:bg-red-950/30 border-2 border-red-500 ring-2 ring-red-500/20 focus:border-red-600 dark:focus:border-red-400'
+                      : 'bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
+                  }`}
                 />
+                {hasNombreError && (
+                  <p className="mt-1 text-[11px] font-semibold text-red-700 dark:text-red-300">
+                    Ingresá tu nombre y apellido completo.
+                  </p>
+                )}
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
+              <div id="ficha-field-dni">
+                <label className={`block text-xs font-semibold mb-1 ${hasDniError ? 'text-red-700 dark:text-red-300 font-bold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
                   DNI / Documento de identidad *
                 </label>
                 <input
@@ -861,14 +931,24 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                   placeholder="Ej: 28.456.789"
                   value={formData.dni || ''}
                   onChange={(e) => handleChange('dni', e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
+                  aria-invalid={hasDniError}
+                  className={`w-full py-2.5 px-3 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none transition ${
+                    hasDniError
+                      ? 'bg-red-50/50 dark:bg-red-950/30 border-2 border-red-500 ring-2 ring-red-500/20 focus:border-red-600 dark:focus:border-red-400'
+                      : 'bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
+                  }`}
                 />
+                {hasDniError && (
+                  <p className="mt-1 text-[11px] font-semibold text-red-700 dark:text-red-300">
+                    Ingresá tu DNI para identificación en guardia.
+                  </p>
+                )}
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
+              <div id="ficha-field-domicilio" className="sm:col-span-2">
+                <label className={`block text-xs font-semibold mb-1 ${hasDomicilioError ? 'text-red-700 dark:text-red-300 font-bold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
                   Domicilio en Punta Alta *
                 </label>
                 <input
@@ -876,18 +956,33 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                   placeholder="Ej: Paso 1234, Punta Alta"
                   value={formData.domicilio || ''}
                   onChange={(e) => handleChange('domicilio', e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
+                  aria-invalid={hasDomicilioError}
+                  className={`w-full py-2.5 px-3 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none transition ${
+                    hasDomicilioError
+                      ? 'bg-red-50/50 dark:bg-red-950/30 border-2 border-red-500 ring-2 ring-red-500/20 focus:border-red-600 dark:focus:border-red-400'
+                      : 'bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
+                  }`}
                 />
+                {hasDomicilioError && (
+                  <p className="mt-1 text-[11px] font-semibold text-red-700 dark:text-red-300">
+                    Ingresá tu domicilio declarado de referencia.
+                  </p>
+                )}
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
+              <div id="ficha-field-sangre">
+                <label className={`block text-xs font-semibold mb-1 ${hasSangreError ? 'text-red-700 dark:text-red-300 font-bold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
                   Grupo Sanguíneo *
                 </label>
                 <select
                   value={formData.sangre || ''}
                   onChange={(e) => handleChange('sangre', e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
+                  aria-invalid={hasSangreError}
+                  className={`w-full py-2.5 px-3 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none transition ${
+                    hasSangreError
+                      ? 'bg-red-50/50 dark:bg-red-950/30 border-2 border-red-500 ring-2 ring-red-500/20 focus:border-red-600 dark:focus:border-red-400'
+                      : 'bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
+                  }`}
                 >
                   <option value="">Seleccionar</option>
                   {BLOOD_TYPES.map((bt) => (
@@ -896,6 +991,11 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                     </option>
                   ))}
                 </select>
+                {hasSangreError && (
+                  <p className="mt-1 text-[11px] font-semibold text-red-700 dark:text-red-300">
+                    Seleccioná tu grupo sanguíneo.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -977,12 +1077,21 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             </div>
 
             {/* Contact Phones */}
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f]/80 space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-[#37c8ff]">
+            <div
+              id="ficha-field-contactos"
+              className={`p-3.5 rounded-2xl space-y-3 transition ${
+                hasContactoError
+                  ? 'bg-red-50/40 dark:bg-red-950/25 border-2 border-red-500 ring-2 ring-red-500/20'
+                  : 'bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f]/80'
+              }`}
+            >
+              <h4 className={`text-xs font-bold uppercase tracking-wider ${hasContactoError ? 'text-red-700 dark:text-red-300' : 'text-sky-700 dark:text-[#37c8ff]'}`}>
                 Teléfonos y WhatsApp para auxilio de emergencia *
               </h4>
-              <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
-                Cargá al menos un teléfono o WhatsApp con código de área (ej: 2932123456) junto con tu Nombre, DNI, Domicilio y Grupo sanguíneo (*) para activar los envíos de auxilio y el QR.
+              <p className={`text-[11px] ${hasContactoError ? 'text-red-700 dark:text-red-200 font-semibold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
+                {hasContactoError
+                  ? 'Falta un contacto de emergencia: ingresá al menos un teléfono o número de WhatsApp en cualquiera de las 4 casillas.'
+                  : 'Cargá al menos un teléfono o WhatsApp con código de área (ej: 2932123456) junto con tu Nombre, DNI, Domicilio y Grupo sanguíneo (*) para activar los envíos de auxilio y el QR.'}
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -993,7 +1102,12 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                     placeholder="Ej: 2932420000"
                     value={formData.tel || ''}
                     onChange={(e) => handleChange('tel', e.target.value)}
-                    className="w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
+                    aria-invalid={hasContactoError}
+                    className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                      hasContactoError
+                        ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
+                        : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
+                    }`}
                   />
                 </div>
 
@@ -1004,7 +1118,12 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                     placeholder="Ej: 2932123456"
                     value={formData.cfam || ''}
                     onChange={(e) => handleChange('cfam', e.target.value)}
-                    className="w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 dark:focus:border-emerald-400"
+                    aria-invalid={hasContactoError}
+                    className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                      hasContactoError
+                        ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
+                        : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-emerald-500 dark:focus:border-emerald-400'
+                    }`}
                   />
                 </div>
 
@@ -1015,7 +1134,12 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                     placeholder="Ej: 2932654321"
                     value={formData.cami || ''}
                     onChange={(e) => handleChange('cami', e.target.value)}
-                    className="w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 dark:focus:border-emerald-400"
+                    aria-invalid={hasContactoError}
+                    className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                      hasContactoError
+                        ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
+                        : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-emerald-500 dark:focus:border-emerald-400'
+                    }`}
                   />
                 </div>
 
@@ -1026,7 +1150,12 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                     placeholder="Ej: 2932987654"
                     value={formData.cmed || ''}
                     onChange={(e) => handleChange('cmed', e.target.value)}
-                    className="w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 dark:focus:border-emerald-400"
+                    aria-invalid={hasContactoError}
+                    className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                      hasContactoError
+                        ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
+                        : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-emerald-500 dark:focus:border-emerald-400'
+                    }`}
                   />
                 </div>
               </div>
@@ -1041,9 +1170,16 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             />
 
             {/* Clave de Seguridad OBLIGATORIA */}
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#091535] border-2 border-[#37c8ff]/60 space-y-2">
+            <div
+              id="ficha-field-pin"
+              className={`p-3.5 rounded-2xl space-y-2 transition ${
+                hasPinLengthError || hasPinMismatchError
+                  ? 'bg-red-50/40 dark:bg-red-950/25 border-2 border-red-500 ring-2 ring-red-500/20'
+                  : 'bg-white dark:bg-[#091535] border-2 border-[#37c8ff]/60'
+              }`}
+            >
               <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-sky-700 dark:text-[#37c8ff]" />
+                <KeyRound className={`w-4 h-4 ${hasPinLengthError || hasPinMismatchError ? 'text-red-600 dark:text-red-400' : 'text-sky-700 dark:text-[#37c8ff]'}`} />
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
                   {hasPinConfigured ? 'Cambiar clave PIN de seguridad (opcional)' : 'Crear clave PIN de seguridad (obligatoria)'}
                 </span>
@@ -1060,8 +1196,11 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                   placeholder="Clave (4 a 6 números)"
                   value={newPin}
                   onChange={(e) => setNewPin(e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
-                  required={!hasPinConfigured}
+                  className={`w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                    hasPinLengthError
+                      ? 'border-2 border-red-500 focus:border-red-600'
+                      : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
+                  }`}
                 />
                 <input
                   type="password"
@@ -1070,11 +1209,41 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                   placeholder="Repetir clave para confirmar"
                   value={confirmPin}
                   onChange={(e) => setConfirmPin(e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
-                  required={!hasPinConfigured || Boolean(newPin)}
+                  className={`w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                    hasPinMismatchError
+                      ? 'border-2 border-red-500 focus:border-red-600'
+                      : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
+                  }`}
                 />
               </div>
+              {(hasPinLengthError || hasPinMismatchError) && (
+                <p className="text-[11px] font-semibold text-red-700 dark:text-red-300">
+                  {hasPinLengthError
+                    ? 'Ingresá una clave numérica de 4 a 6 dígitos.'
+                    : 'Las dos claves ingresadas deben coincidir.'}
+                </p>
+              )}
             </div>
+
+            {showFieldErrors && missingFormFields.length > 0 && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/85 border-2 border-red-500 text-xs text-red-900 dark:text-red-100 space-y-1.5 animate-fade-in"
+              >
+                <div className="flex items-center gap-2 font-black uppercase tracking-wide text-red-700 dark:text-red-300">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Completá los campos obligatorios para activar las funciones SOS</span>
+                </div>
+                <p className="leading-snug">
+                  Para habilitar el envío por WhatsApp, la descarga de Mi QR y el Llavero Físico, completá los campos resaltados en rojo:
+                </p>
+                <ul className="list-disc list-inside font-bold space-y-0.5 text-red-800 dark:text-red-200">
+                  {missingFormFields.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {showCertErrors && !validateMandatoryCertificates(formData).valid && (
               <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/85 border border-red-400 dark:border-red-500 text-xs font-bold text-red-800 dark:text-red-200 flex items-center gap-2">
