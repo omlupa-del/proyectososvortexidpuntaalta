@@ -25,7 +25,7 @@ import {
   POPULAR_PUNTA_ALTA_SPOTS,
   fetchGeocodedLocation
 } from '../utils/geo';
-import { MedicalRecord, buildSosMessage } from '../utils/medicalData';
+import { MedicalRecord, buildSosMessage, hasMedicalData } from '../utils/medicalData';
 import {
   AlertHistoryEntry,
   ALERT_HISTORY_CHANGED_EVENT,
@@ -70,6 +70,21 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
       window.removeEventListener('storage', syncHistory);
     };
   }, []);
+
+  const hasFichaData = Boolean(
+    medicalRecord &&
+      hasMedicalData(medicalRecord) &&
+      ((medicalRecord.historialClinico && medicalRecord.historialClinico.length > 0) ||
+        Object.entries(medicalRecord).some(
+          ([k, v]) => k !== 'keychainId' && typeof v === 'string' && v.trim().length > 0
+        ))
+  );
+
+  useEffect(() => {
+    if (!hasFichaData && copiedAlert) {
+      setCopiedAlert(false);
+    }
+  }, [hasFichaData, copiedAlert]);
 
   const activeEmergencyCoords =
     manualAccidentCoords || (isVerifiedEmergencyCoords(coords) ? coords : null);
@@ -134,6 +149,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
   };
 
   const handleCopyAlert = async () => {
+    if (!hasFichaData) return;
     const message = buildSosMessage(medicalRecord, activeEmergencyCoords, ipFallback);
     try {
       if (navigator?.clipboard?.writeText) {
@@ -393,32 +409,49 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
         )}
 
         {/* Compartir alerta con cualquier contacto o copiar para SMS/grupo (sin duplicar contactos personales) */}
-        <div className="pt-2.5 border-t border-slate-200 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-xl mx-auto">
-          <button
-            type="button"
-            onClick={() => openWhatsAppMessage()}
-            className="min-h-[42px] py-2 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-500/70 dark:border-[#1e5bff] text-sky-800 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap"
-          >
-            <Share2 className="w-3.5 h-3.5 text-sky-600 dark:text-[#37c8ff] shrink-0" />
-            <span>Elegir contacto en WhatsApp</span>
-          </button>
+        <div className="pt-2.5 border-t border-slate-200 dark:border-white/10 space-y-2 max-w-xl mx-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => openWhatsAppMessage()}
+              className="min-h-[42px] py-2 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-[#0a1f55] dark:hover:bg-[#122e7a] border border-sky-500/70 dark:border-[#1e5bff] text-sky-800 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap"
+            >
+              <Share2 className="w-3.5 h-3.5 text-sky-600 dark:text-[#37c8ff] shrink-0" />
+              <span>Elegir contacto en WhatsApp</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleCopyAlert}
-            className={`min-h-[42px] py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap ${
-              copiedAlert
-                ? 'bg-emerald-600 border-emerald-500 text-white'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border-slate-300 dark:border-[#1e3f8f] text-slate-800 dark:text-slate-100'
-            }`}
-          >
-            {copiedAlert ? (
-              <Check className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Copy className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>{copiedAlert ? 'Alerta y mapa copiados' : 'Copiar alerta y mapa'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={handleCopyAlert}
+              disabled={!hasFichaData}
+              aria-disabled={!hasFichaData}
+              title={
+                !hasFichaData
+                  ? 'Completá primero tu Ficha Médica para activar Copiar alerta y mapa'
+                  : 'Copiar alerta médica y enlace de mapa'
+              }
+              className={`min-h-[42px] py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                !hasFichaData
+                  ? 'bg-slate-100/70 dark:bg-[#060f26] border-slate-200 dark:border-[#162b63] text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                  : copiedAlert
+                    ? 'bg-emerald-600 border-emerald-500 text-white active:scale-95'
+                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border-slate-300 dark:border-[#1e3f8f] text-slate-800 dark:text-slate-100 active:scale-95'
+              }`}
+            >
+              {copiedAlert ? (
+                <Check className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{copiedAlert ? 'Alerta y mapa copiados' : 'Copiar alerta y mapa'}</span>
+            </button>
+          </div>
+
+          {!hasFichaData && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-300 text-center">
+              «Copiar alerta y mapa» permanece desactivado hasta completar tu Ficha Médica.
+            </p>
+          )}
         </div>
       </div>
 
