@@ -68,50 +68,50 @@ export const SosBanner: React.FC<SosBannerProps> = ({
         </div>
       </button>
 
-      {/* 2. Dual Tactical Dispatch Triggers: 107 AMBULANCIA | 911 POLICÍA */}
+      {/* 2. Dual Tactical Dispatch Triggers: AMBULANCIA (107) | POLICÍA (911) */}
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={() => triggerDirectCall('107', '107 · Ambulancia y Hospital', 'emergency')}
           aria-label="Llamar al 107 Ambulancia y Hospital"
-          className="relative min-h-[60px] px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-[#051a14] dark:hover:bg-[#082820] active:scale-[0.98] border border-emerald-500/70 dark:border-emerald-500/65 text-left transition-all duration-150 flex items-center justify-between gap-2 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+          className="relative min-h-[76px] px-3 py-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-[#051a14] dark:hover:bg-[#082820] active:scale-[0.98] border border-emerald-500/70 dark:border-emerald-500/65 text-center transition-all duration-150 flex flex-col items-center justify-center gap-1.5 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
         >
           <span aria-hidden="true" className="pointer-events-none absolute top-1.5 left-1.5 w-2 h-2 border-t border-l border-emerald-600/70 dark:border-emerald-400/70" />
           <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 w-2 h-2 border-b border-r border-emerald-600/70 dark:border-emerald-400/70" />
 
-          <div className="min-w-0">
-            <span className="block font-mono tabular-nums text-xl sm:text-2xl font-bold text-emerald-700 dark:text-emerald-400 leading-none">
-              107
-            </span>
-            <span className="block text-xs sm:text-sm font-heading font-bold tracking-wider text-emerald-950 dark:text-emerald-100 uppercase mt-1 truncate">
+          <div className="inline-flex items-center justify-center gap-1.5">
+            <div className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-600/40 dark:border-emerald-400/40 flex items-center justify-center shrink-0">
+              <Phone className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+            </div>
+            <span className="text-lg sm:text-xl font-heading font-black tracking-wider text-emerald-950 dark:text-emerald-50 uppercase leading-none">
               AMBULANCIA
             </span>
           </div>
-          <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-600/40 dark:border-emerald-400/40 flex items-center justify-center shrink-0">
-            <Phone className="w-4 h-4 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
-          </div>
+          <span className="block font-mono tabular-nums text-lg sm:text-xl font-bold text-emerald-700 dark:text-emerald-400 leading-none">
+            107
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => triggerDirectCall('911', '911 · Policía y Emergencias', 'emergency')}
           aria-label="Llamar al 911 Policía y Emergencias"
-          className="relative min-h-[60px] px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-[#1a070f] dark:hover:bg-[#270b17] active:scale-[0.98] border border-rose-500/70 dark:border-rose-500/65 text-left transition-all duration-150 flex items-center justify-between gap-2 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+          className="relative min-h-[76px] px-3 py-3 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-[#1a070f] dark:hover:bg-[#270b17] active:scale-[0.98] border border-rose-500/70 dark:border-rose-500/65 text-center transition-all duration-150 flex flex-col items-center justify-center gap-1.5 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
         >
           <span aria-hidden="true" className="pointer-events-none absolute top-1.5 left-1.5 w-2 h-2 border-t border-l border-rose-600/70 dark:border-rose-400/70" />
           <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 w-2 h-2 border-b border-r border-rose-600/70 dark:border-rose-400/70" />
 
-          <div className="min-w-0">
-            <span className="block font-mono tabular-nums text-xl sm:text-2xl font-bold text-rose-700 dark:text-rose-400 leading-none">
-              911
-            </span>
-            <span className="block text-xs sm:text-sm font-heading font-bold tracking-wider text-rose-950 dark:text-rose-100 uppercase mt-1 truncate">
+          <div className="inline-flex items-center justify-center gap-1.5">
+            <div className="w-7 h-7 rounded-lg bg-rose-100 dark:bg-rose-500/15 border border-rose-600/40 dark:border-rose-400/40 flex items-center justify-center shrink-0">
+              <Phone className="w-3.5 h-3.5 text-rose-700 dark:text-rose-300" aria-hidden="true" />
+            </div>
+            <span className="text-lg sm:text-xl font-heading font-black tracking-wider text-rose-950 dark:text-rose-50 uppercase leading-none">
               POLICÍA
             </span>
           </div>
-          <div className="w-8 h-8 rounded-lg bg-rose-100 dark:bg-rose-500/15 border border-rose-600/40 dark:border-rose-400/40 flex items-center justify-center shrink-0">
-            <Phone className="w-4 h-4 text-rose-700 dark:text-rose-300" aria-hidden="true" />
-          </div>
+          <span className="block font-mono tabular-nums text-lg sm:text-xl font-bold text-rose-700 dark:text-rose-400 leading-none">
+            911
+          </span>
         </button>
       </div>
 
