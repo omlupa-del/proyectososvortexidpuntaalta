@@ -559,124 +559,11 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
         domicilioText={medicalRecord?.domicilio}
       />
 
-      {/* 2. TARJETA DESTACADA PRINCIPAL: FARMACIA DE TURNO (GUARDIA 24 HS) MÁS CERCANA */}
-      {closestDutyPharmacy ? (
-        <div className="p-4 sm:p-6 rounded-2xl bg-gradient-to-b from-emerald-50 dark:from-[#06241a] via-teal-50/70 dark:via-[#082a20] to-slate-50 dark:to-[#061838] border-2 border-emerald-400 dark:border-emerald-400 shadow-xl relative overflow-hidden">
-          <div className="flex flex-col items-center text-center gap-3">
-            <div className="w-full pb-2.5 border-b border-emerald-200/80 dark:border-emerald-500/30 flex flex-col items-center text-center gap-1">
-              <div className="flex items-center justify-center gap-2">
-                <Star className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-600 dark:text-emerald-400 fill-emerald-500 dark:fill-emerald-400 shrink-0" />
-                <h2 className="text-lg sm:text-2xl font-black font-heading uppercase tracking-wide text-emerald-900 dark:text-emerald-300 text-balance leading-tight">
-                  FARMACIA DE TURNO MÁS CERCANA
-                </h2>
-              </div>
-              <div className="flex items-center justify-center gap-2 flex-wrap text-xs font-bold text-emerald-700 dark:text-emerald-300/90 tabular-nums">
-                <span>
-                  {dutyInfo.shiftLabel}
-                </span>
-                {closestDutyPharmacy.distMeters != null && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono">
-                      {formatPharmacyDistanceBadge(closestDutyPharmacy.distMeters, { includeApprox: true })} de {currentOriginDescription}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <h3 className="text-2xl sm:text-3xl font-black font-heading text-slate-900 dark:text-white leading-tight">
-                {closestDutyPharmacy.name}
-              </h3>
-
-              <p className="text-sm text-slate-700 dark:text-[#c8e2ff] flex items-center justify-center gap-1.5 flex-wrap">
-                <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                <span className="font-semibold">{closestDutyPharmacy.address}</span>
-                {closestDutyPharmacy.notes && (
-                  <span className="text-slate-700 dark:text-gray-300 text-xs hidden sm:inline">({closestDutyPharmacy.notes})</span>
-                )}
-              </p>
-            </div>
-
-            {/* Acciones directas para urgencias */}
-            <div className="flex items-center justify-center gap-2 flex-wrap pt-0.5">
-              {closestDutyPharmacy.phones[0] && (
-                <button
-                  type="button"
-                  onClick={() => triggerDirectCall(closestDutyPharmacy.phones[0], closestDutyPharmacy.name, 'pharmacy')}
-                  className="min-h-[42px] py-2 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-400 hover:to-green-400 text-gray-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg active:scale-95 transition"
-                >
-                  <Phone className="w-4 h-4 fill-current" />
-                  <span>Llamar {closestDutyPharmacy.phones[0]}</span>
-                </button>
-              )}
-
-              {closestDutyPharmacy.whatsapp && (
-                <a
-                  href={`https://wa.me/${formatWhatsAppNumber(closestDutyPharmacy.whatsapp)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[42px] py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-400 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5 active:scale-95 transition shadow"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  <span>WhatsApp</span>
-                </a>
-              )}
-
-              <a
-                href={getDirectionsUrl({
-                  name: closestDutyPharmacy.name,
-                  address: closestDutyPharmacy.address,
-                  lat: closestDutyPharmacy.lat,
-                  lng: closestDutyPharmacy.lng
-                }, effectiveCoords)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[42px] py-2 px-3.5 rounded-xl bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-400 dark:border-cyan-400 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center gap-1.5 active:scale-95 transition shadow"
-              >
-                <Navigation className="w-4 h-4" />
-                <span>Cómo llegar</span>
-              </a>
-
-              <button
-                type="button"
-                onClick={handleSpeakDutyPharmacies}
-                className={`min-h-[42px] py-2 px-3.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow ${
-                  isSpeaking && currentlySpeakingId === 'pharmacy_section_duty'
-                    ? 'bg-red-600 hover:bg-red-500 text-white border border-red-300'
-                    : 'bg-sky-50 dark:bg-[#09214f] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-400 dark:border-cyan-300 text-sky-800 dark:text-cyan-100'
-                }`}
-                aria-label={isSpeaking ? 'Detener lectura por voz de farmacias de turno' : 'Escuchar farmacias de turno por voz'}
-              >
-                {isSpeaking && currentlySpeakingId === 'pharmacy_section_duty' ? (
-                  <VolumeX className="w-4 h-4 shrink-0" />
-                ) : (
-                  <Volume2 className="w-4 h-4 text-sky-700 dark:text-cyan-300 shrink-0" />
-                )}
-                <span>{isSpeaking && currentlySpeakingId === 'pharmacy_section_duty' ? 'Detener voz' : 'Escuchar turno'}</span>
-              </button>
-            </div>
-
-            {isSpeaking && spokenSubtitle && (
-              <p className="text-xs text-emerald-800 dark:text-emerald-200 bg-emerald-100/80 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-500/40 rounded-lg px-3 py-1.5 max-w-xl">
-                “{spokenSubtitle}”
-              </p>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="p-4 rounded-xl bg-white dark:bg-[#071330] border border-amber-300 dark:border-amber-500/40 text-center text-amber-800 dark:text-amber-200 text-xs">
-          <AlertCircle className="w-5 h-5 mx-auto mb-1.5 text-amber-700 dark:text-amber-400" />
-          No se encontraron farmacias de turno registradas para esta fecha.
-        </div>
-      )}
-
-      {/* 3. CONTROL DE TURNO Y OTRAS FARMACIAS DE GUARDIA (SIN REDUNDANCIAS) */}
-      <div className="pt-1 space-y-3">
+      {/* 2. CONTROL DE TURNO Y HORARIO DE GUARDIA (ARRIBA DE LA FARMACIA MÁS CERCANA) */}
+      <div className="space-y-3">
         <div className="p-3.5 sm:p-4 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] space-y-3">
           {/* Información unificada y centrada de horario + hora local + fuente oficial */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2 text-xs">
             <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap text-slate-700 dark:text-[#9db6dd] tabular-nums flex-1">
               <span className="font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -1109,8 +996,122 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
             </div>
           </div>
         )}
+      </div>
 
-        {/* OTRAS FARMACIAS DE GUARDIA (ADAPTATIVO AUTOMÁTICO: CENTRADO SI ES 1, GRILLA SI SON MÁS) */}
+      {/* 3. TARJETA DESTACADA PRINCIPAL: FARMACIA DE TURNO (GUARDIA 24 HS) MÁS CERCANA */}
+      {closestDutyPharmacy ? (
+        <div className="p-4 sm:p-6 rounded-2xl bg-gradient-to-b from-emerald-50 dark:from-[#06241a] via-teal-50/70 dark:via-[#082a20] to-slate-50 dark:to-[#061838] border-2 border-emerald-400 dark:border-emerald-400 shadow-xl relative overflow-hidden">
+          <div className="flex flex-col items-center text-center gap-3">
+            <div className="w-full pb-2.5 border-b border-emerald-200/80 dark:border-emerald-500/30 flex flex-col items-center text-center gap-1">
+              <div className="flex items-center justify-center gap-2">
+                <Star className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-600 dark:text-emerald-400 fill-emerald-500 dark:fill-emerald-400 shrink-0" />
+                <h2 className="text-lg sm:text-2xl font-black font-heading uppercase tracking-wide text-emerald-900 dark:text-emerald-300 text-balance leading-tight">
+                  FARMACIA DE TURNO MÁS CERCANA
+                </h2>
+              </div>
+              <div className="flex items-center justify-center gap-2 flex-wrap text-xs font-bold text-emerald-700 dark:text-emerald-300/90 tabular-nums">
+                <span>
+                  {dutyInfo.shiftLabel}
+                </span>
+                {closestDutyPharmacy.distMeters != null && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono">
+                      {formatPharmacyDistanceBadge(closestDutyPharmacy.distMeters, { includeApprox: true })} de {currentOriginDescription}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="text-2xl sm:text-3xl font-black font-heading text-slate-900 dark:text-white leading-tight">
+                {closestDutyPharmacy.name}
+              </h3>
+
+              <p className="text-sm text-slate-700 dark:text-[#c8e2ff] flex items-center justify-center gap-1.5 flex-wrap">
+                <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                <span className="font-semibold">{closestDutyPharmacy.address}</span>
+                {closestDutyPharmacy.notes && (
+                  <span className="text-slate-700 dark:text-gray-300 text-xs hidden sm:inline">({closestDutyPharmacy.notes})</span>
+                )}
+              </p>
+            </div>
+
+            {/* Acciones directas para urgencias */}
+            <div className="flex items-center justify-center gap-2 flex-wrap pt-0.5">
+              {closestDutyPharmacy.phones[0] && (
+                <button
+                  type="button"
+                  onClick={() => triggerDirectCall(closestDutyPharmacy.phones[0], closestDutyPharmacy.name, 'pharmacy')}
+                  className="min-h-[42px] py-2 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-400 hover:to-green-400 text-gray-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg active:scale-95 transition"
+                >
+                  <Phone className="w-4 h-4 fill-current" />
+                  <span>Llamar {closestDutyPharmacy.phones[0]}</span>
+                </button>
+              )}
+
+              {closestDutyPharmacy.whatsapp && (
+                <a
+                  href={`https://wa.me/${formatWhatsAppNumber(closestDutyPharmacy.whatsapp)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-400 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5 active:scale-95 transition shadow"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  <span>WhatsApp</span>
+                </a>
+              )}
+
+              <a
+                href={getDirectionsUrl({
+                  name: closestDutyPharmacy.name,
+                  address: closestDutyPharmacy.address,
+                  lat: closestDutyPharmacy.lat,
+                  lng: closestDutyPharmacy.lng
+                }, effectiveCoords)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[42px] py-2 px-3.5 rounded-xl bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-400 dark:border-cyan-400 text-sky-800 dark:text-cyan-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center gap-1.5 active:scale-95 transition shadow"
+              >
+                <Navigation className="w-4 h-4" />
+                <span>Cómo llegar</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={handleSpeakDutyPharmacies}
+                className={`min-h-[42px] py-2 px-3.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow ${
+                  isSpeaking && currentlySpeakingId === 'pharmacy_section_duty'
+                    ? 'bg-red-600 hover:bg-red-500 text-white border border-red-300'
+                    : 'bg-sky-50 dark:bg-[#09214f] hover:bg-sky-100 dark:hover:bg-[#12368a] border border-sky-400 dark:border-cyan-300 text-sky-800 dark:text-cyan-100'
+                }`}
+                aria-label={isSpeaking ? 'Detener lectura por voz de farmacias de turno' : 'Escuchar farmacias de turno por voz'}
+              >
+                {isSpeaking && currentlySpeakingId === 'pharmacy_section_duty' ? (
+                  <VolumeX className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-sky-700 dark:text-cyan-300 shrink-0" />
+                )}
+                <span>{isSpeaking && currentlySpeakingId === 'pharmacy_section_duty' ? 'Detener voz' : 'Escuchar turno'}</span>
+              </button>
+            </div>
+
+            {isSpeaking && spokenSubtitle && (
+              <p className="text-xs text-emerald-800 dark:text-emerald-200 bg-emerald-100/80 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-500/40 rounded-lg px-3 py-1.5 max-w-xl">
+                “{spokenSubtitle}”
+              </p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="p-4 rounded-xl bg-white dark:bg-[#071330] border border-amber-300 dark:border-amber-500/40 text-center text-amber-800 dark:text-amber-200 text-xs">
+          <AlertCircle className="w-5 h-5 mx-auto mb-1.5 text-amber-700 dark:text-amber-400" />
+          No se encontraron farmacias de turno registradas para esta fecha.
+        </div>
+      )}
+
+        {/* 4. OTRAS FARMACIAS DE GUARDIA (ADAPTATIVO AUTOMÁTICO: CENTRADO SI ES 1, GRILLA SI SON MÁS) */}
         {dutyPharmaciesWithDist.length > 1 && (() => {
           const otherDutyPharmacies = dutyPharmaciesWithDist.slice(1);
           const otherCount = otherDutyPharmacies.length;
@@ -1218,7 +1219,6 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
             </div>
           );
         })()}
-      </div>
 
       {/* 4. DIRECTORIO COMPLETO DE LAS 20 FARMACIAS (HORARIO COMERCIAL DIURNO) */}
       <div className="pt-2 border-t border-slate-300 dark:border-[#1e4594]/40">
