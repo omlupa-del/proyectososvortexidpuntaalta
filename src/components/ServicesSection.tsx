@@ -32,7 +32,7 @@ import {
   FeaturedBusiness
 } from '../data/featuredSponsors';
 import { triggerDirectCall, playChirp } from '../utils/callHandler';
-import { getDirectionsUrl, calculateDistanceKm, Coordinates } from '../utils/geo';
+import { getDirectionsUrl, calculateDistanceKm, formatPharmacyDistanceBadge, Coordinates } from '../utils/geo';
 import { speakNaturalSpanish, stopVoiceAssistant, buildSinglePharmacySpeech } from '../utils/voiceAssistant';
 import {
   FeaturedAdOverride,
@@ -597,7 +597,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 </span>
                 {pharmacyDistKm != null && (
                   <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-bold">
-                    · a {pharmacyDistKm < 1 ? `${Math.round(pharmacyDistKm * 1000)} m` : `${pharmacyDistKm.toFixed(1).replace('.', ',')} km`}
+                    · {formatPharmacyDistanceBadge(Math.round(pharmacyDistKm * 1000), { includeApprox: true })}
                   </span>
                 )}
               </div>

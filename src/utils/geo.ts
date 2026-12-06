@@ -821,6 +821,11 @@ export function formatPharmacyDistanceBadge(
   if (meters == null || isNaN(meters)) return '';
   if (meters >= 1000) {
     const kmStr = (meters / 1000).toFixed(1).replace('.', ',');
+    if (meters < 10000) {
+      const cuadras = Math.max(10, Math.round(meters / 100));
+      const tilde = options.includeApprox ? '~' : '';
+      return `a ${kmStr} km (${tilde}${cuadras} cuadras)`;
+    }
     return `a ${kmStr} km`;
   }
   const cuadras = Math.max(1, Math.round(meters / 100));

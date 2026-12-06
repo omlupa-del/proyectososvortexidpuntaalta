@@ -587,6 +587,23 @@ async function startServer() {
     return res.status(400).json({ error: 'Formato esperado: { schedule: { "YYYY-MM-DD": ["f1", "f2"] } }' });
   });
 
+  // Delete a duty override for a single date (protected by admin PIN)
+  app.delete('/api/pharmacies/duty-schedule/:dateKey', (req: Request, res: Response) => {
+    if (!isValidAdminPin(req)) {
+      return res.status(401).json({ error: 'PIN de administrador requerido para restablecer guardias.' });
+    }
+    const cleanDateKey = String(req.params.dateKey || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDateKey)) {
+      return res.status(400).json({ error: 'Fecha inválida (esperado YYYY-MM-DD).' });
+    }
+    if (customDutySchedule[cleanDateKey]) {
+      delete customDutySchedule[cleanDateKey];
+      persistDutySchedule();
+      console.log(`[Vortex ID Duty] Cleared duty override for ${cleanDateKey}`);
+    }
+    return res.json({ success: true, schedule: customDutySchedule });
+  });
+
   // --- Colegio Farmacéutico Yahoo IMAP & Webhook Draft Watcher ---
   interface ColegioDraftPayload {
     id: string;

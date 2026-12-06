@@ -1156,7 +1156,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                             {pharmacy.name}
                           </h5>
                           <span className="text-xs text-emerald-700 dark:text-emerald-300 font-bold font-mono tabular-nums shrink-0">
-                            {formatPharmacyDistanceBadge(pharmacy.distMeters)}
+                            {formatPharmacyDistanceBadge(pharmacy.distMeters, { includeApprox: true })}
                           </span>
                         </div>
 
@@ -1257,7 +1257,7 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                     <span className="text-slate-600 dark:text-gray-400">{p.address}</span>
                     {p.distMeters != null && (
                       <span className="text-emerald-700 dark:text-emerald-400 font-semibold font-mono tabular-nums ml-2">
-                        · {formatPharmacyDistanceBadge(p.distMeters)}
+                        · {formatPharmacyDistanceBadge(p.distMeters, { includeApprox: true })}
                       </span>
                     )}
                   </div>

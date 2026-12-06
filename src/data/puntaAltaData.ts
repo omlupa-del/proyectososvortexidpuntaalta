@@ -1,3 +1,10 @@
+import {
+  fetchDutySchedulesFromFirestore,
+  saveDutyScheduleToFirestore,
+  deleteDutyScheduleFromFirestore,
+  saveBulkDutySchedulesToFirestore
+} from '../firebase/firestoreService';
+
 export interface Pharmacy {
   id: string;
   name: string;
@@ -351,100 +358,406 @@ export {
   parseColegioDutyRoster
 } from './colegioParser';
 
-/**
- * Saves a user-confirmed override for duty pharmacies on a specific dateKey (YYYY-MM-DD)
- */
-export function saveCustomDutyOverride(dateKey: string, pharmacyIds: string[], adminPin?: string): void {
+const VORTEX_CUSTOM_DUTY_META_KEY = 'vortex_custom_duty_meta_v2';
+
+interface DutySyncMeta {
+  pendingUpserts: Record<string, { pharmacyIds: string[]; updatedAt: number }>;
+  pendingDeletes: Record<string, number>;
+  syncedUpdatedAt: Record<string, number>;
+}
+
+function loadDutySyncMeta(): DutySyncMeta {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return { pendingUpserts: {}, pendingDeletes: {}, syncedUpdatedAt: {} };
+    }
+    const raw = localStorage.getItem(VORTEX_CUSTOM_DUTY_META_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        pendingUpserts: parsed?.pendingUpserts && typeof parsed.pendingUpserts === 'object' ? parsed.pendingUpserts : {},
+        pendingDeletes: parsed?.pendingDeletes && typeof parsed.pendingDeletes === 'object' ? parsed.pendingDeletes : {},
+        syncedUpdatedAt: parsed?.syncedUpdatedAt && typeof parsed.syncedUpdatedAt === 'object' ? parsed.syncedUpdatedAt : {}
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { pendingUpserts: {}, pendingDeletes: {}, syncedUpdatedAt: {} };
+}
+
+function saveDutySyncMeta(meta: DutySyncMeta): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    const raw = localStorage.getItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY) || '{}';
-    const store = JSON.parse(raw);
-    store[dateKey] = pharmacyIds;
-    localStorage.setItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY, JSON.stringify(store));
-    window.dispatchEvent(new CustomEvent('vortex_duty_updated', { detail: { dateKey, pharmacyIds } }));
+    localStorage.setItem(VORTEX_CUSTOM_DUTY_META_KEY, JSON.stringify(meta));
+  } catch {
+    // ignore
+  }
+}
 
-    // Sync in background to server
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (adminPin) {
-      headers['x-admin-pin'] = adminPin;
+export function getPendingDutySyncCount(): number {
+  const meta = loadDutySyncMeta();
+  return Object.keys(meta.pendingUpserts).length + Object.keys(meta.pendingDeletes).length;
+}
+
+/**
+ * Saves a user-confirmed override for duty pharmacies on a specific dateKey (YYYY-MM-DD)
+ * to localStorage, Express dev server (if running), and Firebase Firestore (for Netlify & mobile).
+ */
+export async function saveCustomDutyOverride(
+  dateKey: string,
+  pharmacyIds: string[],
+  adminPin?: string
+): Promise<{ okLocal: boolean; syncedToCloud: boolean; syncedToServer: boolean; error?: string }> {
+  let okLocal = false;
+  const nowMs = Date.now();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY) || '{}';
+      const store = JSON.parse(raw);
+      store[dateKey] = pharmacyIds;
+      localStorage.setItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY, JSON.stringify(store));
+
+      const meta = loadDutySyncMeta();
+      delete meta.pendingDeletes[dateKey];
+      meta.pendingUpserts[dateKey] = { pharmacyIds, updatedAt: nowMs };
+      saveDutySyncMeta(meta);
+
+      okLocal = true;
+      window.dispatchEvent(new CustomEvent('vortex_duty_updated', { detail: { dateKey, pharmacyIds } }));
     }
+  } catch {
+    // ignore local write failure
+  }
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (adminPin) {
+    headers['x-admin-pin'] = adminPin;
+  }
+
+  const [serverRes, cloudRes] = await Promise.all([
     fetch('/api/pharmacies/duty-schedule', {
       method: 'POST',
       headers,
       body: JSON.stringify({ dateKey, pharmacyIds })
-    }).catch(() => {});
-  } catch {}
+    })
+      .then(async (res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        return res.ok && ct.includes('application/json');
+      })
+      .catch(() => false),
+    saveDutyScheduleToFirestore(dateKey, pharmacyIds).catch((err) => ({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error al sincronizar con la nube.'
+    }))
+  ]);
+
+  if (cloudRes.ok) {
+    const meta = loadDutySyncMeta();
+    delete meta.pendingUpserts[dateKey];
+    meta.syncedUpdatedAt[dateKey] = Date.now();
+    saveDutySyncMeta(meta);
+  }
+
+  return {
+    okLocal,
+    syncedToCloud: Boolean(cloudRes.ok),
+    syncedToServer: Boolean(serverRes),
+    error: !cloudRes.ok ? cloudRes.error : undefined
+  };
 }
 
 /**
- * Saves a complete multi-day schedule to localStorage and the server
+ * Saves a complete multi-day schedule to localStorage, Express server, and Firebase Firestore
  */
 export async function saveFullDutySchedule(
   newSchedule: Record<string, string[]>,
   adminPin?: string
-): Promise<boolean> {
+): Promise<{
+  ok: boolean;
+  syncedToCloud: boolean;
+  syncedToServer: boolean;
+  savedCount: number;
+  error?: string;
+}> {
+  const nowMs = Date.now();
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY) || '{}';
       const store = { ...JSON.parse(raw), ...newSchedule };
       localStorage.setItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY, JSON.stringify(store));
+
+      const meta = loadDutySyncMeta();
+      for (const [dk, ids] of Object.entries(newSchedule)) {
+        if (Array.isArray(ids) && ids.length > 0) {
+          delete meta.pendingDeletes[dk];
+          meta.pendingUpserts[dk] = { pharmacyIds: ids, updatedAt: nowMs };
+        }
+      }
+      saveDutySyncMeta(meta);
+
       window.dispatchEvent(new CustomEvent('vortex_duty_updated', { detail: { schedule: newSchedule } }));
     }
+  } catch {
+    // ignore local error
+  }
 
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (adminPin) {
-      headers['x-admin-pin'] = adminPin;
-    }
-    const res = await fetch('/api/pharmacies/duty-schedule', {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (adminPin) {
+    headers['x-admin-pin'] = adminPin;
+  }
+
+  const [serverOk, cloudRes] = await Promise.all([
+    fetch('/api/pharmacies/duty-schedule', {
       method: 'POST',
       headers,
       body: JSON.stringify({ schedule: newSchedule })
-    });
-    return res.ok;
-  } catch {
-    return false;
+    })
+      .then((res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        return res.ok && ct.includes('application/json');
+      })
+      .catch(() => false),
+    saveBulkDutySchedulesToFirestore(newSchedule).catch((err) => ({
+      ok: false,
+      savedCount: 0,
+      error: err instanceof Error ? err.message : 'Error al sincronizar con la nube.'
+    }))
+  ]);
+
+  if (cloudRes.ok) {
+    const meta = loadDutySyncMeta();
+    for (const dk of Object.keys(newSchedule)) {
+      delete meta.pendingUpserts[dk];
+      meta.syncedUpdatedAt[dk] = Date.now();
+    }
+    saveDutySyncMeta(meta);
   }
+
+  return {
+    ok: Boolean(cloudRes.ok || serverOk),
+    syncedToCloud: Boolean(cloudRes.ok),
+    syncedToServer: Boolean(serverOk),
+    savedCount: cloudRes.savedCount || Object.keys(newSchedule).length,
+    error: !cloudRes.ok ? cloudRes.error : undefined
+  };
 }
 
 /**
- * Synchronizes duty schedule from server into local memory / localStorage
+ * Synchronizes duty schedule from Firebase Firestore (global cloud) and Express server API
+ * into localStorage so Netlify and all mobile devices receive the latest confirmed schedule.
  */
 export async function syncDutyScheduleFromServer(): Promise<Record<string, string[]>> {
-  try {
-    const res = await fetch('/api/pharmacies/duty-schedule');
-    if (res.ok) {
+  const fetchExpressSchedule = async (): Promise<Record<string, string[]> | null> => {
+    try {
+      const res = await fetch('/api/pharmacies/duty-schedule', { cache: 'no-store' });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/json')) return null;
       const data = await res.json();
       if (data && data.schedule && typeof data.schedule === 'object') {
-        if (typeof localStorage !== 'undefined') {
-          const raw = localStorage.getItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY) || '{}';
-          const localStore = JSON.parse(raw);
-          const merged = { ...data.schedule, ...localStore };
-          localStorage.setItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY, JSON.stringify(merged));
-          return merged;
-        }
-        return data.schedule;
+        return data.schedule as Record<string, string[]>;
+      }
+    } catch {
+      // Express not reachable (e.g. static Netlify hosting)
+    }
+    return null;
+  };
+
+  const [cloudDocsRes, expressScheduleRes] = await Promise.allSettled([
+    fetchDutySchedulesFromFirestore(),
+    fetchExpressSchedule()
+  ]);
+
+  const cloudDocs = cloudDocsRes.status === 'fulfilled' ? cloudDocsRes.value : [];
+  const expressSchedule = expressScheduleRes.status === 'fulfilled' ? expressScheduleRes.value : null;
+
+  if (cloudDocs.length === 0 && !expressSchedule) {
+    return getCustomDutyOverrides();
+  }
+
+  const remoteSchedule: Record<string, string[]> = {};
+  const cloudTimestamps: Record<string, number> = {};
+
+  if (expressSchedule) {
+    for (const [dk, ids] of Object.entries(expressSchedule)) {
+      if (Array.isArray(ids) && ids.length > 0) {
+        remoteSchedule[dk] = ids;
       }
     }
-  } catch {}
-  return getCustomDutyOverrides();
+  }
+
+  // Cloud (Firestore) overrides static/express values whenever present
+  for (const docItem of cloudDocs) {
+    remoteSchedule[docItem.dateKey] = docItem.pharmacyIds;
+    cloudTimestamps[docItem.dateKey] = Date.parse(docItem.updatedAt || '') || 0;
+  }
+
+  const meta = loadDutySyncMeta();
+  const finalSchedule: Record<string, string[]> = { ...remoteSchedule };
+
+  // Keep only newer unsynced local edits that have not yet been overwritten by a newer cloud save
+  for (const [dk, pending] of Object.entries(meta.pendingUpserts)) {
+    const cloudTime = cloudTimestamps[dk] || 0;
+    if (pending.updatedAt > cloudTime) {
+      finalSchedule[dk] = pending.pharmacyIds;
+    } else {
+      delete meta.pendingUpserts[dk];
+    }
+  }
+
+  // Keep only newer unsynced local deletes until confirmed deleted in cloud
+  for (const [dk, deletedAt] of Object.entries(meta.pendingDeletes)) {
+    if (!remoteSchedule[dk]) {
+      delete meta.pendingDeletes[dk];
+    } else {
+      const cloudTime = cloudTimestamps[dk] || 0;
+      if (deletedAt > cloudTime) {
+        delete finalSchedule[dk];
+      } else {
+        delete meta.pendingDeletes[dk];
+      }
+    }
+  }
+
+  saveDutySyncMeta(meta);
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const prevRaw = localStorage.getItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY) || '{}';
+      const nextRaw = JSON.stringify(finalSchedule);
+      localStorage.setItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY, nextRaw);
+      if (prevRaw !== nextRaw) {
+        window.dispatchEvent(new CustomEvent('vortex_duty_updated', { detail: { schedule: finalSchedule } }));
+      }
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+
+  return finalSchedule;
 }
 
 /**
- * Resets user-confirmed override for a specific dateKey or clears all
+ * Pushes any locally saved pending duty overrides or deletions up to Firebase Firestore once admin signs in.
  */
-export function clearCustomDutyOverride(dateKey?: string): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    if (!dateKey) {
-      localStorage.removeItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY);
-    } else {
-      const raw = localStorage.getItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY) || '{}';
-      const store = JSON.parse(raw);
-      delete store[dateKey];
-      localStorage.setItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY, JSON.stringify(store));
+export async function syncPendingDutyOverridesToCloud(): Promise<{
+  pushedCount: number;
+  deletedCount: number;
+  error?: string;
+}> {
+  const meta = loadDutySyncMeta();
+  const upserts = Object.entries(meta.pendingUpserts);
+  const deletes = Object.keys(meta.pendingDeletes);
+
+  if (upserts.length === 0 && deletes.length === 0) {
+    return { pushedCount: 0, deletedCount: 0 };
+  }
+
+  let pushedCount = 0;
+  let deletedCount = 0;
+  let firstError: string | undefined;
+
+  if (upserts.length > 0) {
+    const scheduleToPush: Record<string, string[]> = {};
+    for (const [dk, entry] of upserts) {
+      scheduleToPush[dk] = entry.pharmacyIds;
     }
-    window.dispatchEvent(new CustomEvent('vortex_duty_updated', { detail: { dateKey } }));
-  } catch {}
+    const res = await saveBulkDutySchedulesToFirestore(scheduleToPush);
+    pushedCount = res.savedCount;
+    if (res.ok) {
+      for (const [dk] of upserts) {
+        delete meta.pendingUpserts[dk];
+        meta.syncedUpdatedAt[dk] = Date.now();
+      }
+    } else if (res.error) {
+      firstError = res.error;
+    }
+  }
+
+  for (const dk of deletes) {
+    const res = await deleteDutyScheduleFromFirestore(dk);
+    if (res.ok) {
+      deletedCount++;
+      delete meta.pendingDeletes[dk];
+    } else if (!firstError && res.error) {
+      firstError = res.error;
+    }
+  }
+
+  saveDutySyncMeta(meta);
+  if (pushedCount > 0 || deletedCount > 0) {
+    window.dispatchEvent(new CustomEvent('vortex_duty_updated'));
+  }
+
+  return { pushedCount, deletedCount, error: firstError };
+}
+
+/**
+ * Resets user-confirmed override for a specific dateKey (or clears all local overrides)
+ * and deletes the override from Express + Firestore cloud.
+ */
+export async function clearCustomDutyOverride(
+  dateKey?: string,
+  adminPin?: string
+): Promise<{ syncedToCloud: boolean; syncedToServer: boolean; error?: string }> {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const meta = loadDutySyncMeta();
+      if (!dateKey) {
+        localStorage.removeItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY);
+        meta.pendingUpserts = {};
+        meta.pendingDeletes = {};
+      } else {
+        const raw = localStorage.getItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY) || '{}';
+        const store = JSON.parse(raw);
+        delete store[dateKey];
+        localStorage.setItem(VORTEX_CUSTOM_DUTY_STORAGE_KEY, JSON.stringify(store));
+        delete meta.pendingUpserts[dateKey];
+        meta.pendingDeletes[dateKey] = Date.now();
+      }
+      saveDutySyncMeta(meta);
+      window.dispatchEvent(new CustomEvent('vortex_duty_updated', { detail: { dateKey } }));
+    }
+  } catch {
+    // ignore
+  }
+
+  if (!dateKey) {
+    return { syncedToCloud: false, syncedToServer: false };
+  }
+
+  const headers: Record<string, string> = {};
+  if (adminPin) {
+    headers['x-admin-pin'] = adminPin;
+  }
+
+  const [serverOk, cloudRes] = await Promise.all([
+    fetch(`/api/pharmacies/duty-schedule/${encodeURIComponent(dateKey)}`, {
+      method: 'DELETE',
+      headers
+    })
+      .then((res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        return res.ok && ct.includes('application/json');
+      })
+      .catch(() => false),
+    deleteDutyScheduleFromFirestore(dateKey).catch((err) => ({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error al borrar en la nube.'
+    }))
+  ]);
+
+  if (cloudRes.ok) {
+    const meta = loadDutySyncMeta();
+    delete meta.pendingDeletes[dateKey];
+    saveDutySyncMeta(meta);
+  }
+
+  return {
+    syncedToCloud: Boolean(cloudRes.ok),
+    syncedToServer: Boolean(serverOk),
+    error: !cloudRes.ok ? cloudRes.error : undefined
+  };
 }
 
 export function getCustomDutyOverrides(): Record<string, string[]> {

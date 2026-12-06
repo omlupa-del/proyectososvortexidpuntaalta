@@ -5,7 +5,10 @@ import {
   deleteDoc,
   collection,
   getDocs,
-  onSnapshot
+  onSnapshot,
+  query,
+  orderBy,
+  limit
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType } from './firebase';
@@ -173,24 +176,168 @@ export async function fetchKeychainFromFirestore(
   }
 }
 
+export interface DutyScheduleDoc {
+  dateKey: string;
+  pharmacyIds: string[];
+  updatedAt: string;
+}
+
+const DUTY_DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function sanitizeDutyIds(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return [];
+  return ids
+    .filter((id): id is string => typeof id === 'string')
+    .map((id) => id.trim().slice(0, 32))
+    .filter((id) => /^[a-zA-Z0-9_-]+$/.test(id))
+    .slice(0, 20);
+}
+
 /**
- * Saves duty schedule for a date to Firestore (admin operation)
+ * Fetches duty pharmacy schedules from Firestore (readable publicly for Netlify & mobile devices)
+ */
+export async function fetchDutySchedulesFromFirestore(): Promise<DutyScheduleDoc[]> {
+  const path = 'dutySchedules';
+  try {
+    const q = query(collection(db, path), orderBy('updatedAt', 'desc'), limit(120));
+    const snap = await getDocs(q);
+    const docs: DutyScheduleDoc[] = [];
+    snap.forEach((d) => {
+      const data = d.data() as Partial<DutyScheduleDoc>;
+      const dateKey = typeof data?.dateKey === 'string' ? data.dateKey : d.id;
+      const pharmacyIds = sanitizeDutyIds(data?.pharmacyIds);
+      if (DUTY_DATE_KEY_RE.test(dateKey) && pharmacyIds.length > 0) {
+        docs.push({
+          dateKey,
+          pharmacyIds,
+          updatedAt: typeof data?.updatedAt === 'string' ? data.updatedAt : ''
+        });
+      }
+    });
+    return docs;
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.LIST, path);
+    } catch {
+      // keep non-fatal on offline/initial load
+    }
+    return [];
+  }
+}
+
+/**
+ * Saves duty schedule for a single date to Firestore (admin operation)
  */
 export async function saveDutyScheduleToFirestore(
   dateKey: string,
   pharmacyIds: string[]
-): Promise<void> {
-  const path = `dutySchedules/${dateKey}`;
+): Promise<{ ok: boolean; error?: string }> {
+  const cleanDateKey = dateKey.trim();
+  const cleanIds = sanitizeDutyIds(pharmacyIds);
+  const path = `dutySchedules/${cleanDateKey}`;
+
+  if (!DUTY_DATE_KEY_RE.test(cleanDateKey) || cleanIds.length === 0) {
+    return { ok: false, error: 'Fecha o farmacias inválidas para sincronizar.' };
+  }
+
+  if (!auth.currentUser) {
+    return {
+      ok: false,
+      error: 'Conectá Google Admin (omlupa@gmail.com) para publicar la guardia en Netlify y celulares.'
+    };
+  }
+
   try {
-    const ref = doc(db, 'dutySchedules', dateKey);
+    const ref = doc(db, 'dutySchedules', cleanDateKey);
     await setDoc(ref, {
-      dateKey,
-      pharmacyIds,
+      dateKey: cleanDateKey,
+      pharmacyIds: cleanIds,
       updatedAt: new Date().toISOString()
     });
+    return { ok: true };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    try {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    } catch {
+      // structured telemetry logged inside handleFirestoreError
+    }
+    if (/permission/i.test(rawMsg)) {
+      return {
+        ok: false,
+        error: `Permiso denegado en Firestore: iniciá sesión con omlupa@gmail.com (${auth.currentUser?.email || 'sin email'}).`
+      };
+    }
+    return { ok: false, error: `No se pudo publicar en la nube: ${rawMsg.slice(0, 120)}` };
   }
+}
+
+/**
+ * Deletes a custom duty schedule override from Firestore (restoring official rotation/table)
+ */
+export async function deleteDutyScheduleFromFirestore(
+  dateKey: string
+): Promise<{ ok: boolean; error?: string }> {
+  const cleanDateKey = dateKey.trim();
+  const path = `dutySchedules/${cleanDateKey}`;
+
+  if (!DUTY_DATE_KEY_RE.test(cleanDateKey)) {
+    return { ok: false, error: 'Fecha inválida.' };
+  }
+  if (!auth.currentUser) {
+    return {
+      ok: false,
+      error: 'Conectá Google Admin (omlupa@gmail.com) para restablecer la guardia en Netlify y celulares.'
+    };
+  }
+
+  try {
+    await deleteDoc(doc(db, 'dutySchedules', cleanDateKey));
+    return { ok: true };
+  } catch (error) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    try {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    } catch {
+      // ignore rethrow
+    }
+    return { ok: false, error: `No se pudo restablecer en la nube: ${rawMsg.slice(0, 120)}` };
+  }
+}
+
+/**
+ * Saves multiple duty schedule dates to Firestore (admin operation)
+ */
+export async function saveBulkDutySchedulesToFirestore(
+  schedule: Record<string, string[]>
+): Promise<{ ok: boolean; savedCount: number; error?: string }> {
+  if (!auth.currentUser) {
+    return {
+      ok: false,
+      savedCount: 0,
+      error: 'Conectá Google Admin (omlupa@gmail.com) para publicar el cronograma en Netlify y celulares.'
+    };
+  }
+
+  const entries = Object.entries(schedule)
+    .map(([dk, ids]) => [dk.trim(), sanitizeDutyIds(ids)] as const)
+    .filter(([dk, ids]) => DUTY_DATE_KEY_RE.test(dk) && ids.length > 0);
+
+  if (entries.length === 0) {
+    return { ok: false, savedCount: 0, error: 'No hay fechas válidas para publicar.' };
+  }
+
+  const results = await Promise.all(
+    entries.map(([dk, ids]) => saveDutyScheduleToFirestore(dk, ids))
+  );
+  const savedCount = results.filter((r) => r.ok).length;
+  const firstError = results.find((r) => !r.ok)?.error;
+
+  return {
+    ok: savedCount === entries.length,
+    savedCount,
+    error: firstError
+  };
 }
 
 /**

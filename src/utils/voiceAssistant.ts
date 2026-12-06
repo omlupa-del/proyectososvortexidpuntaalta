@@ -96,13 +96,16 @@ export function formatDistanceForSpeech(distKm: number | null | undefined): stri
 
   const kmInt = Math.floor(distKm);
   const remainderMeters = Math.round((distKm - kmInt) * 1000);
+  const approxCuadras = distKm < 10 ? Math.max(10, Math.round(distKm * 10)) : null;
+  const cuadrasSuffix = approxCuadras ? `, aproximadamente ${approxCuadras} cuadras` : '';
 
   if (remainderMeters < 100) {
-    return kmInt === 1 ? 'a un kilómetro de distancia' : `a ${kmInt} kilómetros de distancia`;
+    const base = kmInt === 1 ? 'a un kilómetro de distancia' : `a ${kmInt} kilómetros de distancia`;
+    return `${base}${cuadrasSuffix}`;
   }
 
   const kmWord = kmInt === 1 ? 'un kilómetro' : `${kmInt} kilómetros`;
-  return `a ${kmWord} con ${remainderMeters} metros`;
+  return `a ${kmWord} con ${remainderMeters} metros${cuadrasSuffix}`;
 }
 
 /**
