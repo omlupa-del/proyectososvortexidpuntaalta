@@ -288,7 +288,8 @@ export const TURNOS_PUNTA_ALTA: Record<string, string[]> = {
   "2026-12-01": ["f3", "f19"],         // El Águila - Punta Alta
   "2026-12-02": ["f10", "f11"],        // Del Puerto - Galeno
   "2026-12-03": ["f12", "f13"],        // Curie - Del Barrio
-  "2026-12-04": ["f4", "f14"]          // Fontanarrosa - Marqués
+  "2026-12-04": ["f4", "f14"],         // Fontanarrosa - Marqués
+  "2026-12-06": ["f9", "f14", "f4"]    // Verón - Marqués - Fontanarrosa (cambio oficial)
 };
 
 // 10 Balanced rotation pairs for Punta Alta (covers central and outer zones)

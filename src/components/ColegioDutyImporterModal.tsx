@@ -19,7 +19,6 @@ import {
 } from '../data/puntaAltaData';
 import { playChirp } from '../utils/callHandler';
 import { useAuth } from '../context/AuthContext';
-import { saveDutyScheduleToFirestore } from '../firebase/firestoreService';
 
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -57,7 +56,7 @@ export const ColegioDutyImporterModal: React.FC<ColegioDutyImporterModalProps> =
   initialDraft,
   adminPin
 }) => {
-  const { user, isAdmin } = useAuth();
+  const { isAdmin, signInWithGoogle } = useAuth();
   const nowParts = getPuntaAltaTimeParts(new Date());
   const [selectedMonth, setSelectedMonth] = useState<number>(nowParts.month);
   const [selectedYear, setSelectedYear] = useState<number>(nowParts.year);
@@ -66,12 +65,12 @@ export const ColegioDutyImporterModal: React.FC<ColegioDutyImporterModalProps> =
   const [unrecognized, setUnrecognized] = useState<string[]>([]);
   const [isProcessed, setIsProcessed] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [successMessage, setSuccessMessage] = useState<string>('');
+  const [saveFeedback, setSaveFeedback] = useState<{ type: 'cloud' | 'local' | 'error'; text: string } | null>(null);
   const wasDraftModeRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!isOpen) return;
-    setSuccessMessage('');
+    setSaveFeedback(null);
 
     if (initialDraft) {
       wasDraftModeRef.current = true;
@@ -138,42 +137,64 @@ export const ColegioDutyImporterModal: React.FC<ColegioDutyImporterModalProps> =
   };
 
   const handleSave = async () => {
-    if (Object.keys(parsedSchedule).length === 0) return;
+    const dayCount = Object.keys(parsedSchedule).length;
+    if (dayCount === 0) return;
     setIsSaving(true);
+    setSaveFeedback(null);
     playChirp('click');
     try {
-      const ok = await saveFullDutySchedule(parsedSchedule, adminPin);
+      const res = await saveFullDutySchedule(parsedSchedule, adminPin);
 
-      // If signed in as Firebase admin, also mirror duty schedule dates to Firestore
-      if (user && isAdmin) {
-        Promise.all(
-          Object.entries(parsedSchedule).map(([dateKey, pharmacyIds]) =>
-            saveDutyScheduleToFirestore(dateKey, pharmacyIds).catch(() => {})
-          )
-        ).catch(() => {});
-      }
-
-      if (ok) {
+      if (res.syncedToCloud) {
         playChirp('success');
         if (initialDraft) {
           onDraftApplied?.();
         }
-        setSuccessMessage(`✔ ¡Se guardó y sincronizó el cronograma oficial de ${Object.keys(parsedSchedule).length} días con éxito!`);
+        setSaveFeedback({
+          type: 'cloud',
+          text: `Cronograma de ${dayCount} días publicado en la nube. Ya se ve en Netlify y en todos los celulares.`
+        });
         setTimeout(() => {
           onImportComplete?.();
           onClose();
         }, 1600);
       } else {
-        setSuccessMessage('✔ Cronograma guardado localmente (sin autorización o conexión de servidor).');
-        setTimeout(() => {
-          onImportComplete?.();
-          onClose();
-        }, 1600);
+        playChirp('click');
+        onImportComplete?.();
+        setSaveFeedback({
+          type: 'local',
+          text:
+            res.error ||
+            'Se guardó solo en este dispositivo. Conectá Google Admin para publicarlo en Netlify y celulares.'
+        });
       }
     } catch {
-      setSuccessMessage('Error al sincronizar.');
+      setSaveFeedback({
+        type: 'error',
+        text: 'Error al guardar o sincronizar el cronograma.'
+      });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleConnectGoogleAndRetry = async () => {
+    try {
+      await signInWithGoogle();
+      await handleSave();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/unauthorized-domain/i.test(msg)) {
+        setSaveFeedback({
+          type: 'error',
+          text: 'Este dominio todavía no está autorizado en Firebase Auth (Authorized domains). Agregalo en Firebase Console o publicá desde el panel de vista previa.'
+        });
+      } else {
+        setSaveFeedback({
+          type: 'error',
+          text: 'No se pudo completar el inicio de sesión con Google Admin.'
+        });
+      }
     }
   };
 
@@ -471,9 +492,27 @@ LUNES 30: ZANDONADI - BARRESI`;
           )}
 
           {/* Feedback message */}
-          {successMessage && (
-            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950 border border-emerald-400 dark:border-emerald-400 text-emerald-800 dark:text-emerald-200 text-xs font-bold text-center">
-              {successMessage}
+          {saveFeedback && (
+            <div
+              className={`p-3 rounded-xl border text-xs font-semibold flex flex-col sm:flex-row items-center justify-between gap-2.5 ${
+                saveFeedback.type === 'cloud'
+                  ? 'bg-emerald-50 dark:bg-emerald-950 border-emerald-400 text-emerald-800 dark:text-emerald-200'
+                  : saveFeedback.type === 'local'
+                    ? 'bg-amber-50 dark:bg-amber-950/70 border-amber-400 text-amber-900 dark:text-amber-200'
+                    : 'bg-red-50 dark:bg-red-950/70 border-red-400 text-red-800 dark:text-red-200'
+              }`}
+            >
+              <span>{saveFeedback.text}</span>
+              {saveFeedback.type === 'local' && !isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleConnectGoogleAndRetry}
+                  disabled={isSaving}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-950 font-bold text-xs border border-amber-400 shrink-0 transition"
+                >
+                  Conectar Google Admin y publicar
+                </button>
+              )}
             </div>
           )}
         </div>

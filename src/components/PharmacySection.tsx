@@ -36,6 +36,8 @@ import {
   clearCustomDutyOverride,
   getCustomDutyOverrides,
   syncDutyScheduleFromServer,
+  syncPendingDutyOverridesToCloud,
+  getPendingDutySyncCount,
   DutyShiftInfo
 } from '../data/puntaAltaData';
 import {
@@ -97,6 +99,14 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
   const [showDutyRecPin, setShowDutyRecPin] = useState<boolean>(false);
   const [dutyRecError, setDutyRecError] = useState<string>('');
   const [dutyRecBusy, setDutyRecBusy] = useState<boolean>(false);
+  const [isSavingDuty, setIsSavingDuty] = useState<boolean>(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
+  const [pendingCloudCount, setPendingCloudCount] = useState<number>(() => getPendingDutySyncCount());
+  const [dutyCloudStatus, setDutyCloudStatus] = useState<{
+    ok: boolean;
+    msg: string;
+    needsGoogleSignIn?: boolean;
+  } | null>(null);
 
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [currentlySpeakingId, setCurrentlySpeakingId] = useState<string | null>(null);
@@ -265,18 +275,40 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
     );
   }, [searchQuery, allPharmaciesWithDist]);
 
-  // Listen to duty updates & 60s shift transitions
+  // Listen to duty updates, 60s shift transitions, and live cloud sync on return/focus
   useEffect(() => {
+    const refreshPendingCount = () => {
+      setPendingCloudCount(getPendingDutySyncCount());
+    };
+
     const handleDutyUpdated = () => {
       setDutyVersion((v) => v + 1);
+      refreshPendingCount();
     };
 
     window.addEventListener('vortex_duty_updated', handleDutyUpdated);
 
-    // Initial sync of duty schedule from server
+    // Initial sync of duty schedule from Firestore / Express server
     syncDutyScheduleFromServer().then(() => {
       setDutyVersion((v) => v + 1);
+      refreshPendingCount();
     });
+
+    // Re-sync when user switches back to the PWA/tab (Netlify live updates)
+    let lastVisibilitySyncAt = Date.now();
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastVisibilitySyncAt < 15000) return;
+      lastVisibilitySyncAt = now;
+      syncDutyScheduleFromServer().then(() => {
+        setDutyVersion((v) => v + 1);
+        refreshPendingCount();
+      });
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
 
     // Live 60s clock tick so 08:30 hs duty transitions update automatically without reload
     const tickTimer = setInterval(() => {
@@ -286,8 +318,43 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
     return () => {
       clearInterval(tickTimer);
       window.removeEventListener('vortex_duty_updated', handleDutyUpdated);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
     };
   }, []);
+
+  // Automatically push any locally pending duty edits to Firestore once Google Admin is signed in
+  useEffect(() => {
+    if (!isAdmin) return;
+    const count = getPendingDutySyncCount();
+    setPendingCloudCount(count);
+    if (count === 0) return;
+
+    let cancelled = false;
+    setIsSyncingCloud(true);
+    syncPendingDutyOverridesToCloud()
+      .then((res) => {
+        if (cancelled) return;
+        const remaining = getPendingDutySyncCount();
+        setPendingCloudCount(remaining);
+        if (res.pushedCount > 0 || res.deletedCount > 0) {
+          setDutyVersion((v) => v + 1);
+          setDutyCloudStatus({
+            ok: true,
+            msg: `Se publicaron ${res.pushedCount + res.deletedCount} cambio(s) en la nube. Ya se ven en Netlify y celulares.`
+          });
+        } else if (res.error) {
+          setDutyCloudStatus({ ok: false, msg: res.error });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsSyncingCloud(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   // Stop voice assistant on unmount or date change
   useEffect(() => {
@@ -323,24 +390,112 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
     });
   };
 
-  const handleSaveDutyCustom = () => {
+  const handleSaveDutyCustom = async () => {
     if (editingSelectedIds.length === 0) {
       setDutyEditError('Seleccioná al menos una farmacia de guardia antes de guardar.');
       return;
     }
-    playChirp('success');
+    setIsSavingDuty(true);
     setDutyEditError('');
-    saveCustomDutyOverride(dutyInfo.dateKey, editingSelectedIds, verifiedAdminPin);
-    setDutyVersion((v) => v + 1);
-    setIsEditingDuty(false);
+    setDutyCloudStatus(null);
+    playChirp('click');
+    try {
+      const res = await saveCustomDutyOverride(dutyInfo.dateKey, editingSelectedIds, verifiedAdminPin);
+      setDutyVersion((v) => v + 1);
+      setPendingCloudCount(getPendingDutySyncCount());
+      setIsEditingDuty(false);
+
+      if (res.syncedToCloud) {
+        playChirp('success');
+        setDutyCloudStatus({
+          ok: true,
+          msg: `Guardia del ${dutyInfo.dateKey} publicada en la nube. Ya se ve en Netlify y celulares sin republish.`
+        });
+      } else {
+        setDutyCloudStatus({
+          ok: false,
+          needsGoogleSignIn: !isAdmin,
+          msg:
+            res.error ||
+            'Guardado solo en este equipo (pendiente de subir a la nube). Conectá Google Admin para reflejarlo en Netlify.'
+        });
+      }
+    } finally {
+      setIsSavingDuty(false);
+    }
   };
 
-  const handleResetDutyOfficial = () => {
-    playChirp('click');
+  const handleResetDutyOfficial = async () => {
+    setIsSavingDuty(true);
     setDutyEditError('');
-    clearCustomDutyOverride(dutyInfo.dateKey);
-    setDutyVersion((v) => v + 1);
-    setIsEditingDuty(false);
+    setDutyCloudStatus(null);
+    playChirp('click');
+    try {
+      const res = await clearCustomDutyOverride(dutyInfo.dateKey, verifiedAdminPin);
+      setDutyVersion((v) => v + 1);
+      setPendingCloudCount(getPendingDutySyncCount());
+      setIsEditingDuty(false);
+
+      if (res.syncedToCloud) {
+        playChirp('success');
+        setDutyCloudStatus({
+          ok: true,
+          msg: `Se restableció la guardia oficial del ${dutyInfo.dateKey} en la nube y en Netlify.`
+        });
+      } else {
+        setDutyCloudStatus({
+          ok: false,
+          needsGoogleSignIn: !isAdmin,
+          msg:
+            res.error ||
+            'Restablecido solo en este equipo. Conectá Google Admin para actualizar Netlify.'
+        });
+      }
+    } finally {
+      setIsSavingDuty(false);
+    }
+  };
+
+  const handleConnectGoogleAndPublishDuties = async () => {
+    setDutyCloudStatus(null);
+    setIsSyncingCloud(true);
+    playChirp('click');
+    try {
+      if (!isAdmin) {
+        await signInWithGoogle();
+      }
+      const res = await syncPendingDutyOverridesToCloud();
+      setPendingCloudCount(getPendingDutySyncCount());
+      setDutyVersion((v) => v + 1);
+      if (res.error) {
+        setDutyCloudStatus({ ok: false, msg: res.error });
+      } else {
+        playChirp('success');
+        const total = res.pushedCount + res.deletedCount;
+        setDutyCloudStatus({
+          ok: true,
+          msg:
+            total > 0
+              ? `Se publicaron ${total} cambio(s) en Firebase. Ya se ven en Netlify y celulares.`
+              : 'Google Admin conectado: los próximos cambios se publicarán en vivo en Netlify.'
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/unauthorized-domain/i.test(msg)) {
+        setDutyCloudStatus({
+          ok: false,
+          msg: 'Para iniciar sesión desde Netlify, agregá el dominio de Netlify en Firebase Auth → Authorized domains (o publicá desde la vista previa de AI Studio).'
+        });
+      } else {
+        setDutyCloudStatus({
+          ok: false,
+          msg: 'No se pudo conectar con Google Admin (omlupa@gmail.com).'
+        });
+      }
+    } finally {
+      setIsSyncingCloud(false);
+    }
   };
 
   const handleVerifyAdminGlyphPin = async () => {
@@ -800,32 +955,84 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
 
           {/* Barra oculta de gestión exclusiva de administrador */}
           {isAdminDutyUnlocked && (
-            <div className="pt-2 border-t border-sky-300 dark:border-cyan-400/30 flex items-center justify-between gap-2 flex-wrap animate-fade-in">
-              <span className="text-[11px] font-mono text-sky-700 dark:text-cyan-300 uppercase tracking-wider">
-                Gestión de Turnos (Admin)
-              </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    playChirp('click');
-                    setIsImporterOpen(true);
-                  }}
-                  className="py-1.5 px-3 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-500 hover:to-blue-600 border border-cyan-400 text-white text-xs font-black flex items-center gap-1.5 active:scale-95 transition shadow-md"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-cyan-200" />
-                  <span>Cargar Turnos Colegio</span>
-                </button>
+            <div className="pt-2 border-t border-sky-300 dark:border-cyan-400/30 space-y-2 animate-fade-in">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-mono text-sky-700 dark:text-cyan-300 uppercase tracking-wider">
+                    Gestión de Turnos (Admin)
+                  </span>
+                  {isAdmin ? (
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>Nube conectada · Impacta en Netlify</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleConnectGoogleAndPublishDuties}
+                      disabled={isSyncingCloud}
+                      className="min-h-[34px] py-1 px-2.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/70 dark:hover:bg-amber-900 border border-amber-400 text-amber-900 dark:text-amber-200 text-[11px] font-bold transition"
+                    >
+                      {isSyncingCloud ? 'Conectando...' : 'Conectar Google Admin (para Netlify)'}
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {pendingCloudCount > 0 && isAdmin && (
+                    <button
+                      type="button"
+                      onClick={handleConnectGoogleAndPublishDuties}
+                      disabled={isSyncingCloud}
+                      className="min-h-[34px] py-1.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition"
+                    >
+                      {isSyncingCloud ? 'Publicando...' : `Publicar ${pendingCloudCount} en Netlify`}
+                    </button>
+                  )}
 
-                <button
-                  type="button"
-                  onClick={handleOpenDutyEditor}
-                  className="py-1.5 px-3 rounded-lg bg-sky-50 dark:bg-[#0c2356] hover:bg-sky-100 dark:hover:bg-[#143b91] border border-sky-300 dark:border-cyan-400/80 text-sky-800 dark:text-cyan-200 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition shadow"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Corregir guardia</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playChirp('click');
+                      setIsImporterOpen(true);
+                    }}
+                    className="min-h-[36px] py-1.5 px-3 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-500 hover:to-blue-600 border border-cyan-400 text-white text-xs font-black flex items-center gap-1.5 active:scale-95 transition shadow-md"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-200" />
+                    <span>Cargar Turnos Colegio</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenDutyEditor}
+                    className="min-h-[36px] py-1.5 px-3 rounded-lg bg-sky-50 dark:bg-[#0c2356] hover:bg-sky-100 dark:hover:bg-[#143b91] border border-sky-300 dark:border-cyan-400/80 text-sky-800 dark:text-cyan-200 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition shadow"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Corregir guardia</span>
+                  </button>
+                </div>
               </div>
+
+              {dutyCloudStatus && (
+                <div
+                  className={`p-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                    dutyCloudStatus.ok
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 text-emerald-800 dark:text-emerald-200 font-semibold'
+                      : 'bg-amber-50 dark:bg-amber-950/70 border-amber-400 text-amber-900 dark:text-amber-200 font-semibold'
+                  }`}
+                >
+                  <span>{dutyCloudStatus.msg}</span>
+                  {!dutyCloudStatus.ok && dutyCloudStatus.needsGoogleSignIn && (
+                    <button
+                      type="button"
+                      onClick={handleConnectGoogleAndPublishDuties}
+                      disabled={isSyncingCloud}
+                      className="min-h-[34px] px-3 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-950 border border-amber-400 font-bold text-xs shrink-0"
+                    >
+                      {isSyncingCloud ? 'Publicando...' : 'Conectar Google Admin y publicar'}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -987,10 +1194,11 @@ export const PharmacySection: React.FC<PharmacySectionProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveDutyCustom}
-                  className="py-1.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center gap-1.5 shadow"
+                  disabled={isSavingDuty}
+                  className="min-h-[38px] py-1.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs flex items-center gap-1.5 shadow"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Guardar guardia ({editingSelectedIds.length} farmacias)</span>
+                  <span>{isSavingDuty ? 'Guardando...' : `Guardar guardia (${editingSelectedIds.length} farmacias)`}</span>
                 </button>
               </div>
             </div>
