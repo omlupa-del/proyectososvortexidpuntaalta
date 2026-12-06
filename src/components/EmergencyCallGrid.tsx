@@ -289,7 +289,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
 
   const openHealthTab = (tab: HealthTabId, scrollToPanel = false) => {
     playChirp('click');
-    if (healthPanelOpen && activeHealthTab === tab && !scrollToPanel) {
+    if (healthPanelOpen && activeHealthTab === tab) {
       setHealthPanelOpen(false);
       return;
     }
@@ -422,37 +422,54 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
             </p>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Información del Hospital Municipal Eva Perón y Salas Médicas"
-            className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0a1838] border border-slate-200 dark:border-[#1e3f8f] shrink-0 self-start sm:self-auto"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={healthPanelOpen && activeHealthTab === 'hospital'}
-              onClick={() => openHealthTab('hospital')}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                healthPanelOpen && activeHealthTab === 'hospital'
-                  ? 'bg-white dark:bg-[#0e265e] text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
+          <div className="flex items-center gap-1.5 flex-wrap shrink-0 self-start sm:self-auto">
+            <div
+              role="tablist"
+              aria-label="Información del Hospital Municipal Eva Perón y Salas Médicas"
+              className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0a1838] border border-slate-200 dark:border-[#1e3f8f]"
             >
-              Hospital Central
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={healthPanelOpen && activeHealthTab === 'salas'}
-              onClick={() => openHealthTab('salas')}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                healthPanelOpen && activeHealthTab === 'salas'
-                  ? 'bg-teal-600 text-white shadow-sm'
-                  : 'text-teal-800 dark:text-teal-200 hover:bg-teal-50 dark:hover:bg-teal-950/60'
-              }`}
-            >
-              Salas Médicas ({allCapsCenters.length})
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={healthPanelOpen && activeHealthTab === 'hospital'}
+                onClick={() => openHealthTab('hospital')}
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 ${
+                  healthPanelOpen && activeHealthTab === 'hospital'
+                    ? 'bg-white dark:bg-[#0e265e] text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Hospital Central
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={healthPanelOpen && activeHealthTab === 'salas'}
+                onClick={() => openHealthTab('salas')}
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 ${
+                  healthPanelOpen && activeHealthTab === 'salas'
+                    ? 'bg-teal-600 text-white shadow-sm'
+                    : 'text-teal-800 dark:text-teal-200 hover:bg-teal-50 dark:hover:bg-teal-950/60'
+                }`}
+              >
+                Salas Médicas ({allCapsCenters.length})
+              </button>
+            </div>
+
+            {healthPanelOpen && (
+              <button
+                type="button"
+                onClick={() => {
+                  playChirp('click');
+                  setHealthPanelOpen(false);
+                }}
+                aria-label="Cerrar panel de Hospital Eva Perón y Salas Médicas"
+                className="min-h-[44px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#0a1838] dark:hover:bg-[#122e7a] border border-slate-300 dark:border-[#1e3f8f] text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 transition whitespace-nowrap shrink-0"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Cerrar</span>
+              </button>
+            )}
           </div>
         </div>
 
