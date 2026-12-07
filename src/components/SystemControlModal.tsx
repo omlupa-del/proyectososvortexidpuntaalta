@@ -50,7 +50,9 @@ import {
   getCachedAdminActivationCode,
   setCachedAdminActivationCode,
   clearMembershipUnlockLocally,
-  DEFAULT_ACTIVATION_CODE
+  DEFAULT_ACTIVATION_CODE,
+  fetchMercadoPagoStatus,
+  MercadoPagoStatusResponse
 } from '../utils/systemConfig';
 import { triggerPushNotification, PushAlertType } from '../utils/pushNotifications';
 import { playChirp } from '../utils/callHandler';
@@ -173,6 +175,8 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   const [resolvingDraft, setResolvingDraft] = useState<boolean>(false);
   const [showYahooGuide, setShowYahooGuide] = useState<boolean>(false);
   const [yahooNotice, setYahooNotice] = useState<string>('');
+  const [mpGatewayStatus, setMpGatewayStatus] = useState<MercadoPagoStatusResponse | null>(null);
+  const [checkingMpStatus, setCheckingMpStatus] = useState<boolean>(false);
 
   // PIN visibility & recovery state
   const [showUnlockPin, setShowUnlockPin] = useState<boolean>(false);
@@ -221,6 +225,17 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
       mainViewportRef.current?.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, [activeModule, isUnlocked]);
+
+  useEffect(() => {
+    if (!isOpen || !isUnlocked || activeModule !== 'membresia') return;
+    let active = true;
+    fetchMercadoPagoStatus().then((status) => {
+      if (active) setMpGatewayStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isUnlocked, activeModule]);
 
   const runTelemetryProbe = useCallback(async (force = false) => {
     setProbing(true);
@@ -1569,7 +1584,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                           maxLength={24}
                           value={activationCodeInput}
                           onChange={(e) => setActivationCodeInput(e.target.value.toUpperCase())}
-                          placeholder="VORTEXPA"
+                          placeholder="Ej: PA2026"
                           className="flex-1 py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-sm font-mono font-bold tracking-widest text-amber-700 dark:text-amber-300 uppercase text-center focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                         />
                         <button
@@ -1605,6 +1620,49 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                         </>
                       )}
                     </div>
+                  </section>
+
+                  {/* Estado de Cobro Automático con Mercado Pago */}
+                  <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <CreditCard className="w-4 h-4 text-sky-600 dark:text-cyan-400" />
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                          Cobro Automático con Mercado Pago (Desbloqueo sin código)
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={checkingMpStatus}
+                        onClick={async () => {
+                          setCheckingMpStatus(true);
+                          try {
+                            const status = await fetchMercadoPagoStatus();
+                            setMpGatewayStatus(status);
+                          } finally {
+                            setCheckingMpStatus(false);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] text-[11px] font-semibold text-sky-700 dark:text-cyan-300 hover:bg-slate-200/70 dark:hover:bg-[#111C33] flex items-center gap-1"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${checkingMpStatus ? 'animate-spin' : ''}`} />
+                        <span>Verificar conexión</span>
+                      </button>
+                    </div>
+
+                    {mpGatewayStatus?.configured ? (
+                      <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-500/40 text-xs text-emerald-800 dark:text-emerald-200">
+                        ● <strong>Mercado Pago Automático Activo</strong> ({mpGatewayStatus.mode === 'sandbox' ? 'Modo Pruebas (Sandbox)' : 'Modo Producción'}). Los usuarios que paguen con tarjeta o dinero en cuenta se desbloquean automáticamente sin esperar WhatsApp.
+                      </div>
+                    ) : (
+                      <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-500/40 text-[11px] text-amber-900 dark:text-amber-200 space-y-1 leading-snug">
+                        <p>
+                          <strong>Pendiente de credencial privada:</strong> Para habilitar el cobro automático con Mercado Pago (además del Alias manual), agregá la variable{' '}
+                          <code className="px-1 py-0.5 rounded bg-black/10 dark:bg-black/50 font-mono">MERCADOPAGO_ACCESS_TOKEN</code>{' '}
+                          con tu <em>Access Token de Producción</em> en los Secretos del proyecto y en las Environment Variables de Netlify.
+                        </p>
+                      </div>
+                    )}
                   </section>
 
                   {/* Cuota Mensual */}

@@ -51,7 +51,7 @@ import {
   validateMandatoryCertificates
 } from './BloodAndDonorFields';
 import { SystemConfig, getStoredSystemConfig, isMembershipUnlockedLocally } from '../utils/systemConfig';
-import { MembershipGateCard } from './MembershipGateCard';
+import { MembershipGateCard, MercadoPagoReturnFeedback } from './MembershipGateCard';
 import { PersonalPinRecoveryBox } from './PersonalPinRecoveryBox';
 import { DailyMedicationSection } from './DailyMedicationSection';
 
@@ -66,6 +66,7 @@ interface MedicalIdSectionProps {
   isMembershipUnlocked?: boolean;
   onMembershipUnlocked?: () => void;
   onPreviewDemoSos?: () => void;
+  mpFeedback?: MercadoPagoReturnFeedback | null;
 }
 
 export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
@@ -78,7 +79,8 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   systemConfig,
   isMembershipUnlocked,
   onMembershipUnlocked,
-  onPreviewDemoSos
+  onPreviewDemoSos,
+  mpFeedback
 }) => {
   const effectiveConfig = systemConfig || getStoredSystemConfig();
   const [localUnlocked, setLocalUnlocked] = useState<boolean>(() => isMembershipUnlockedLocally());
@@ -811,6 +813,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
               if (onMembershipUnlocked) onMembershipUnlocked();
             }}
             onPreviewDemoSos={onPreviewDemoSos}
+            mpFeedback={mpFeedback}
           />
 
           {isGateBlocked ? null : (

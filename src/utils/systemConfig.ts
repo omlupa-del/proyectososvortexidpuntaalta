@@ -169,9 +169,15 @@ export function isMembershipUnlockedLocally(): boolean {
 }
 
 /**
- * Mark device as membership-activated after code verification
+ * Mark device as membership-activated after code or Mercado Pago verification
  */
-export function unlockMembershipLocally(meta?: { holderName?: string; phone?: string }): void {
+export function unlockMembershipLocally(meta?: {
+  holderName?: string;
+  phone?: string;
+  paymentId?: string;
+  method?: 'code' | 'mercadopago';
+  amount?: number;
+}): void {
   try {
     localStorage.setItem(
       MEMBERSHIP_UNLOCKED_KEY,
@@ -179,7 +185,10 @@ export function unlockMembershipLocally(meta?: { holderName?: string; phone?: st
         unlocked: true,
         unlockedAt: new Date().toISOString(),
         holderName: meta?.holderName || '',
-        phone: meta?.phone || ''
+        phone: meta?.phone || '',
+        paymentId: meta?.paymentId || '',
+        method: meta?.method || 'code',
+        amount: typeof meta?.amount === 'number' ? meta.amount : undefined
       })
     );
     window.dispatchEvent(new CustomEvent('vortex_membership_unlocked'));
@@ -698,3 +707,238 @@ export async function saveSystemConfig(
     error: cloudSync.error || 'Guardado solo en este navegador. Conectá Google Admin para publicarlo en Netlify y otros celulares.'
   };
 }
+
+// --- Mercado Pago Automatic Checkout & Verification Client Helpers ---
+
+const MP_PENDING_CHECKOUT_KEY = 'vortexid_mp_pending_checkout_v1';
+
+export interface MercadoPagoStatusResponse {
+  configured: boolean;
+  mode: 'production' | 'sandbox' | 'unconfigured';
+  webhookSecretConfigured?: boolean;
+  monthlyFee?: number;
+}
+
+export interface PendingMercadoPagoCheckout {
+  externalReference: string;
+  holderName?: string;
+  dni?: string;
+  phone?: string;
+  createdAt: string;
+}
+
+export function getPendingMercadoPagoCheckout(): PendingMercadoPagoCheckout | null {
+  try {
+    const raw = localStorage.getItem(MP_PENDING_CHECKOUT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingMercadoPagoCheckout;
+    return parsed?.externalReference ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingMercadoPagoCheckout(): void {
+  try {
+    localStorage.removeItem(MP_PENDING_CHECKOUT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchMercadoPagoStatus(): Promise<MercadoPagoStatusResponse> {
+  try {
+    const res = await fetch('/api/payments/mercadopago/status', {
+      cache: 'no-store'
+    });
+    if (!res.ok) {
+      return { configured: false, mode: 'unconfigured' };
+    }
+    const data = (await res.json()) as Partial<MercadoPagoStatusResponse>;
+    return {
+      configured: Boolean(data?.configured),
+      mode: data?.mode === 'production' || data?.mode === 'sandbox' ? data.mode : 'unconfigured',
+      webhookSecretConfigured: Boolean(data?.webhookSecretConfigured),
+      monthlyFee: typeof data?.monthlyFee === 'number' ? data.monthlyFee : undefined
+    };
+  } catch {
+    return { configured: false, mode: 'unconfigured' };
+  }
+}
+
+export async function createMercadoPagoCheckout(params: {
+  holderName?: string;
+  dni?: string;
+  phone?: string;
+}): Promise<{
+  ok: boolean;
+  initPoint?: string;
+  externalReference?: string;
+  amount?: number;
+  mode?: 'production' | 'sandbox';
+  error?: string;
+}> {
+  try {
+    const returnOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : getEffectiveOrigin();
+
+    const res = await fetch('/api/payments/mercadopago/create-preference', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        holderName: (params.holderName || '').trim(),
+        dni: (params.dni || '').trim(),
+        phone: (params.phone || '').trim(),
+        returnOrigin
+      })
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      initPoint?: string;
+      externalReference?: string;
+      amount?: number;
+      mode?: 'production' | 'sandbox';
+      error?: string;
+    };
+
+    if (!res.ok || !data?.success || !data?.initPoint) {
+      return {
+        ok: false,
+        error: data?.error || 'No se pudo generar el link de pago con Mercado Pago.'
+      };
+    }
+
+    if (data.externalReference) {
+      try {
+        localStorage.setItem(
+          MP_PENDING_CHECKOUT_KEY,
+          JSON.stringify({
+            externalReference: data.externalReference,
+            holderName: (params.holderName || '').trim(),
+            dni: (params.dni || '').trim(),
+            phone: (params.phone || '').trim(),
+            createdAt: new Date().toISOString()
+          } satisfies PendingMercadoPagoCheckout)
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    return {
+      ok: true,
+      initPoint: data.initPoint,
+      externalReference: data.externalReference,
+      amount: data.amount,
+      mode: data.mode
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Error de red al conectar con Mercado Pago. Verificá tu conexión e intentá de nuevo.'
+    };
+  }
+}
+
+export async function verifyMercadoPagoPaymentClient(params: {
+  paymentId: string;
+  externalReference?: string;
+  holderName?: string;
+  dni?: string;
+  phone?: string;
+}): Promise<{
+  ok: boolean;
+  verified: boolean;
+  pending?: boolean;
+  paymentId?: string;
+  amount?: number;
+  holderName?: string;
+  payerName?: string;
+  error?: string;
+}> {
+  const cleanId = (params.paymentId || '').trim();
+  if (!/^\d{5,20}$/.test(cleanId)) {
+    return {
+      ok: false,
+      verified: false,
+      error: 'El número de operación debe tener solo dígitos (ej: 1234567890).'
+    };
+  }
+
+  const pendingCtx = getPendingMercadoPagoCheckout();
+  const effectiveRef = (params.externalReference || pendingCtx?.externalReference || '').trim();
+  const effectiveHolder = (params.holderName || pendingCtx?.holderName || '').trim();
+  const effectiveDni = (params.dni || pendingCtx?.dni || '').trim();
+  const effectivePhone = (params.phone || pendingCtx?.phone || '').trim();
+
+  try {
+    const res = await fetch('/api/payments/mercadopago/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paymentId: cleanId,
+        externalReference: effectiveRef || undefined,
+        holderName: effectiveHolder || undefined,
+        dni: effectiveDni || undefined,
+        phone: effectivePhone || undefined
+      })
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      verified?: boolean;
+      pending?: boolean;
+      paymentId?: string;
+      amount?: number;
+      payerName?: string;
+      holderName?: string;
+      dni?: string;
+      phone?: string;
+      error?: string;
+    };
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        verified: false,
+        error: data?.error || 'No se pudo verificar el pago en Mercado Pago.'
+      };
+    }
+
+    if (data.verified) {
+      unlockMembershipLocally({
+        holderName: data.holderName || data.payerName || effectiveHolder,
+        phone: data.phone || effectiveDni,
+        paymentId: data.paymentId || cleanId,
+        method: 'mercadopago',
+        amount: data.amount
+      });
+      clearPendingMercadoPagoCheckout();
+      return {
+        ok: true,
+        verified: true,
+        paymentId: data.paymentId || cleanId,
+        amount: data.amount,
+        holderName: data.holderName || data.payerName,
+        payerName: data.payerName
+      };
+    }
+
+    return {
+      ok: true,
+      verified: false,
+      pending: Boolean(data.pending),
+      error: data?.error || 'El pago todavía no figura aprobado en Mercado Pago.'
+    };
+  } catch {
+    return {
+      ok: false,
+      verified: false,
+      error: 'No se pudo comunicar con el servidor para validar el pago.'
+    };
+  }
+}
+

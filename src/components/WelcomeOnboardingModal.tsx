@@ -429,7 +429,7 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
               </span>
             </div>
             <p className="text-amber-800 dark:text-amber-100/90 leading-snug">
-              Al continuar verás el Alias oficial (<code className="text-sky-700 dark:text-cyan-300 font-mono font-bold">{systemConfig.paymentAlias}</code>), envío directo del comprobante por WhatsApp e ingreso del Código de Alta.
+              Al continuar podés abonar al instante con Mercado Pago (activación automática) o transferir al Alias oficial (<code className="text-sky-700 dark:text-cyan-300 font-mono font-bold">{systemConfig.paymentAlias}</code>) y activar con tu Código de Alta.
             </p>
           </div>
         )}

@@ -63,8 +63,10 @@ import {
   getStoredSystemConfig,
   formatCurrency,
   isMembershipUnlockedLocally,
+  verifyMercadoPagoPaymentClient,
   SystemConfig
 } from './utils/systemConfig';
+import { MercadoPagoReturnFeedback } from './components/MembershipGateCard';
 import { subscribeToActiveCall, ActiveCall, closeActiveCall, playChirp } from './utils/callHandler';
 import {
   PUNTA_ALTA_PHARMACIES,
@@ -167,6 +169,7 @@ export default function App() {
   const [isMembershipUnlocked, setIsMembershipUnlocked] = useState<boolean>(() =>
     isMembershipUnlockedLocally()
   );
+  const [mpReturnFeedback, setMpReturnFeedback] = useState<MercadoPagoReturnFeedback | null>(null);
   const [isDemoPreviewOpen, setIsDemoPreviewOpen] = useState<boolean>(false);
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [scannedUnlinkedId, setScannedUnlinkedId] = useState<string | null>(null);
@@ -452,6 +455,91 @@ export default function App() {
         installQueryTimer = setTimeout(() => {
           setIsInstallModalOpen(true);
         }, 250);
+      }
+
+      // Handle Mercado Pago automatic checkout return (verify payment truth strictly on backend)
+      const isMpReturn =
+        searchParams.get('mp_return') === '1' ||
+        searchParams.has('payment_id') ||
+        searchParams.has('collection_id');
+      if (isMpReturn) {
+        const rawPaymentId =
+          searchParams.get('payment_id') || searchParams.get('collection_id') || '';
+        const mpStatusParam = (
+          searchParams.get('mp_status') ||
+          searchParams.get('status') ||
+          searchParams.get('collection_status') ||
+          ''
+        ).toLowerCase();
+        const extRefParam =
+          searchParams.get('external_reference') || searchParams.get('ref') || '';
+
+        const mpKeys = [
+          'mp_return',
+          'mp_status',
+          'ref',
+          'collection_id',
+          'collection_status',
+          'payment_id',
+          'status',
+          'external_reference',
+          'payment_type',
+          'merchant_order_id',
+          'preference_id',
+          'site_id',
+          'processing_mode',
+          'merchant_account_id'
+        ];
+        mpKeys.forEach((k) => searchParams.delete(k));
+        const cleanQuery = searchParams.toString();
+        const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', cleanUrl);
+
+        setTimeout(() => {
+          document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
+        }, 280);
+
+        if (rawPaymentId && /^\d{5,20}$/.test(rawPaymentId.trim())) {
+          setMpReturnFeedback({
+            state: 'verifying',
+            message: 'Verificando tu pago con Mercado Pago para activar tu membresía…'
+          });
+          verifyMercadoPagoPaymentClient({
+            paymentId: rawPaymentId.trim(),
+            externalReference: extRefParam.trim() || undefined
+          }).then((res) => {
+            if (res.verified) {
+              setIsMembershipUnlocked(true);
+              playChirp('success');
+              setMpReturnFeedback({
+                state: 'approved',
+                message: `✔ Pago aprobado en Mercado Pago (#${res.paymentId}). ¡Tu Membresía Vortex ID ya quedó activa automáticamente!`
+              });
+            } else if (res.pending) {
+              setMpReturnFeedback({
+                state: 'pending',
+                message:
+                  res.error ||
+                  'Tu pago está en proceso de acreditación. Apenas se apruebe podés validar con tu N° de operación.'
+              });
+            } else {
+              setMpReturnFeedback({
+                state: 'error',
+                message: res.error || 'No pudimos confirmar la aprobación del pago en Mercado Pago.'
+              });
+            }
+          });
+        } else if (mpStatusParam === 'failure' || mpStatusParam === 'rejected') {
+          setMpReturnFeedback({
+            state: 'error',
+            message: 'El pago en Mercado Pago no se completó o fue cancelado. Podés reintentar cuando quieras.'
+          });
+        } else if (mpStatusParam === 'pending' || mpStatusParam === 'in_process') {
+          setMpReturnFeedback({
+            state: 'pending',
+            message: 'Tu pago quedó pendiente en Mercado Pago. Apenas se acredite podés validarlo con tu N° de operación.'
+          });
+        }
       }
     } catch {
       // ignore URL cleanup errors
@@ -1346,7 +1434,7 @@ export default function App() {
                   ¿Querés cargar tu Ficha Médica SOS y descargar tu QR de bloqueo?
                 </p>
                 <p className="text-[11px] text-amber-900 dark:text-amber-100/90">
-                  Aboná al Alias <strong className="text-sky-700 dark:text-cyan-300 font-mono">{systemConfig.paymentAlias}</strong>, mandá el comprobante por WhatsApp e ingresá tu Código de Alta.
+                  Pagá al instante con Mercado Pago (activación automática) o transferí al Alias <strong className="text-sky-700 dark:text-cyan-300 font-mono">{systemConfig.paymentAlias}</strong> e ingresá tu Código de Alta.
                 </p>
               </div>
               <button
@@ -1633,6 +1721,7 @@ export default function App() {
           isMembershipUnlocked={isMembershipUnlocked}
           onMembershipUnlocked={() => setIsMembershipUnlocked(true)}
           onPreviewDemoSos={() => setIsDemoPreviewOpen(true)}
+          mpFeedback={mpReturnFeedback}
         />
       )}
 

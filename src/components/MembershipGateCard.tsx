@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ShieldCheck,
   CreditCard,
@@ -12,22 +12,35 @@ import {
   Eye,
   HeartPulse,
   CheckCircle2,
-  ExternalLink
+  ExternalLink,
+  Zap,
+  Loader2,
+  AlertCircle
 } from 'lucide-react';
 import {
   SystemConfig,
+  MercadoPagoStatusResponse,
   formatCurrency,
   buildMembershipWhatsAppUrl,
   verifyActivationCode,
-  unlockMembershipLocally
+  unlockMembershipLocally,
+  fetchMercadoPagoStatus,
+  createMercadoPagoCheckout,
+  verifyMercadoPagoPaymentClient
 } from '../utils/systemConfig';
 import { playChirp, openExternalUrl } from '../utils/callHandler';
+
+export interface MercadoPagoReturnFeedback {
+  state: 'idle' | 'verifying' | 'approved' | 'pending' | 'error';
+  message?: string;
+}
 
 interface MembershipGateCardProps {
   systemConfig: SystemConfig;
   isUnlocked: boolean;
   onUnlocked: () => void;
   onPreviewDemoSos?: () => void;
+  mpFeedback?: MercadoPagoReturnFeedback | null;
   compact?: boolean;
 }
 
@@ -36,6 +49,7 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
   isUnlocked,
   onUnlocked,
   onPreviewDemoSos,
+  mpFeedback,
   compact = false
 }) => {
   const [copiedAlias, setCopiedAlias] = useState<boolean>(false);
@@ -46,6 +60,31 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
   const [verifying, setVerifying] = useState<boolean>(false);
   const [codeError, setCodeError] = useState<string>('');
   const [justUnlockedMsg, setJustUnlockedMsg] = useState<string>('');
+
+  // Mercado Pago Automatic Checkout state
+  const [mpStatus, setMpStatus] = useState<MercadoPagoStatusResponse>({
+    configured: false,
+    mode: 'unconfigured'
+  });
+  const [mpStatusChecked, setMpStatusChecked] = useState<boolean>(false);
+  const [mpCreating, setMpCreating] = useState<boolean>(false);
+  const [mpError, setMpError] = useState<string>('');
+  const [showManualOpVerify, setShowManualOpVerify] = useState<boolean>(false);
+  const [mpOperationId, setMpOperationId] = useState<string>('');
+  const [mpVerifyingOp, setMpVerifyingOp] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!systemConfig.isMembershipRequired || isUnlocked) return;
+    let active = true;
+    fetchMercadoPagoStatus().then((status) => {
+      if (!active) return;
+      setMpStatus(status);
+      setMpStatusChecked(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [systemConfig.isMembershipRequired, isUnlocked]);
 
   const feeFormatted = formatCurrency(systemConfig.monthlyFee);
   const alias = systemConfig.paymentAlias || 'vortex.id.auxilio';
@@ -84,6 +123,70 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
     openExternalUrl(url);
   };
 
+  const handleStartMercadoPagoCheckout = async () => {
+    playChirp('click');
+    setMpError('');
+    setMpCreating(true);
+    try {
+      const result = await createMercadoPagoCheckout({
+        holderName: applicantName,
+        dni: applicantDni
+      });
+      if (!result.ok || !result.initPoint) {
+        setMpError(result.error || 'No se pudo iniciar el pago con Mercado Pago.');
+        return;
+      }
+
+      const isInsideIframe = (() => {
+        try {
+          return window.self !== window.top;
+        } catch {
+          return true;
+        }
+      })();
+
+      if (isInsideIframe) {
+        openExternalUrl(result.initPoint);
+        setShowManualOpVerify(true);
+      } else {
+        window.location.assign(result.initPoint);
+      }
+    } finally {
+      setMpCreating(false);
+    }
+  };
+
+  const handleVerifyMpOperationId = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMpError('');
+    const clean = mpOperationId.replace(/\D/g, '').trim();
+    if (!clean) {
+      setMpError('Ingresá el número de operación que figura en tu comprobante de Mercado Pago.');
+      return;
+    }
+
+    setMpVerifyingOp(true);
+    try {
+      const res = await verifyMercadoPagoPaymentClient({
+        paymentId: clean,
+        holderName: applicantName,
+        dni: applicantDni
+      });
+      if (res.verified) {
+        playChirp('success');
+        setJustUnlockedMsg(
+          `✔ Pago aprobado en Mercado Pago (#${res.paymentId}). ¡Membresía activada automáticamente!`
+        );
+        onUnlocked();
+      } else {
+        playChirp('click');
+        setMpError(res.error || 'No pudimos confirmar la aprobación de ese pago todavía.');
+      }
+    } finally {
+      setMpVerifyingOp(false);
+    }
+  };
+
   const handleVerifyCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setCodeError('');
@@ -98,7 +201,8 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
       if (ok) {
         unlockMembershipLocally({
           holderName: applicantName.trim(),
-          phone: applicantDni.trim()
+          phone: applicantDni.trim(),
+          method: 'code'
         });
         playChirp('success');
         setJustUnlockedMsg('✔ ¡Membresía activada! Ya podés cargar tu foto, datos vitales y descargar tu QR.');
@@ -172,11 +276,16 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
 
   // CASE B: Membership required AND already unlocked on this device
   if (isUnlocked) {
+    const unlockedLabel =
+      justUnlockedMsg ||
+      (mpFeedback?.state === 'approved' ? mpFeedback.message : '') ||
+      'Membresía Vortex ID verificada · Carga de Ficha y QR habilitada';
+
     return (
       <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-500/60 flex items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-bold">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{justUnlockedMsg || 'Membresía Vortex ID verificada · Carga de Ficha y QR habilitada'}</span>
+          <span>{unlockedLabel}</span>
         </div>
         <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-black text-emerald-800 dark:text-emerald-200 uppercase">
           Activa
@@ -185,7 +294,7 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
     );
   }
 
-  // CASE C: Membership required AND NOT unlocked yet -> Trust-building 3-Step Payment + WhatsApp Gate
+  // CASE C: Membership required AND NOT unlocked yet -> Automatic Mercado Pago + Manual Alias/WhatsApp Gate
   return (
     <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-b from-white dark:from-[#0d2254] via-sky-50/70 dark:via-[#081638] to-slate-50 dark:to-[#050b1f] border-2 border-amber-400 dark:border-amber-400 shadow-2xl shadow-amber-950/40 space-y-4 text-slate-900 dark:text-white animate-fade-in">
       {/* Header */}
@@ -200,7 +309,8 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
                 Alta Oficial Punta Alta
               </span>
               <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-                <Lock className="w-3 h-3" /> Activación Personalizada
+                <Lock className="w-3 h-3" />{' '}
+                {mpStatus.configured ? 'Activación Automática 24hs' : 'Activación Personalizada'}
               </span>
             </div>
             <h3 className="text-base sm:text-lg font-black font-heading tracking-wide text-slate-900 dark:text-white mt-0.5">
@@ -216,6 +326,26 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
         </div>
       </div>
 
+      {/* Return-from-MercadoPago Verification Banner */}
+      {mpFeedback && mpFeedback.state !== 'idle' && (
+        <div
+          className={`p-3 rounded-2xl border text-xs flex items-start gap-2.5 ${
+            mpFeedback.state === 'verifying'
+              ? 'bg-sky-50 dark:bg-sky-950/70 border-sky-400 text-sky-800 dark:text-sky-200'
+              : mpFeedback.state === 'pending'
+                ? 'bg-amber-50 dark:bg-amber-950/70 border-amber-400 text-amber-900 dark:text-amber-200'
+                : 'bg-red-50 dark:bg-red-950/70 border-red-400 text-red-800 dark:text-red-200'
+          }`}
+        >
+          {mpFeedback.state === 'verifying' ? (
+            <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          )}
+          <span className="font-semibold leading-snug">{mpFeedback.message}</span>
+        </div>
+      )}
+
       {/* Non-invasive Free Emergency Promise */}
       <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-500/40 text-[11px] text-emerald-800 dark:text-emerald-100 flex items-start gap-2 leading-snug">
         <HeartPulse className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
@@ -224,7 +354,7 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
         </span>
       </div>
 
-      {/* Preview Demo before paying (Non-invasive trust builder) */}
+      {/* Preview Demo before paying */}
       {onPreviewDemoSos && !compact && (
         <div className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-white dark:bg-[#071330] border border-sky-300 dark:border-cyan-400/50">
           <div className="text-xs text-sky-800 dark:text-cyan-100 leading-snug">
@@ -245,12 +375,114 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
         </div>
       )}
 
-      {/* STEP 1: Alias & Transfer Info */}
+      {/* Applicant basic details (shared for Automatic MP & WhatsApp receipt) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <input
+          type="text"
+          placeholder="Tu nombre y apellido (para tu alta)"
+          value={applicantName}
+          onChange={(e) => setApplicantName(e.target.value)}
+          className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#0a1838] border border-slate-300 dark:border-[#1e3f8f] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+        />
+        <input
+          type="text"
+          placeholder="DNI o celular (opcional)"
+          value={applicantDni}
+          onChange={(e) => setApplicantDni(e.target.value)}
+          className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#0a1838] border border-slate-300 dark:border-[#1e3f8f] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+        />
+      </div>
+
+      {/* OPTION 1: Automatic Mercado Pago Checkout & Instant Auto-Unlock */}
+      {mpStatusChecked && mpStatus.configured && (
+        <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-cyan-50 dark:from-[#071e3d] dark:via-[#061834] dark:to-[#041127] border-2 border-[#009EE3] space-y-2.5 shadow-lg">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-black uppercase tracking-wider text-[#007eb5] dark:text-[#38bdf8] flex items-center gap-1.5">
+              <Zap className="w-4 h-4" />
+              <span>Opción Rápida · Pago Automático con Mercado Pago</span>
+            </span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-400/50">
+              Desbloqueo al instante
+            </span>
+          </div>
+
+          <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
+            Aboná con tu cuenta de Mercado Pago, débito o crédito. Apenas se aprueba el pago, el sistema verifica la operación y <strong>habilita tu ficha automáticamente sin esperar código</strong>.
+          </p>
+
+          <button
+            type="button"
+            disabled={mpCreating}
+            onClick={handleStartMercadoPagoCheckout}
+            className="w-full py-3 px-4 rounded-xl bg-[#009EE3] hover:bg-[#0089c7] text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-sky-950/30 active:scale-95 transition disabled:opacity-60"
+          >
+            {mpCreating ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Conectando con Mercado Pago…</span>
+              </>
+            ) : (
+              <>
+                <CreditCard className="w-4 h-4" />
+                <span>Pagar {feeFormatted} con Mercado Pago (Automático)</span>
+              </>
+            )}
+          </button>
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setShowManualOpVerify((v) => !v)}
+              className="text-[11px] text-[#007eb5] dark:text-cyan-300 hover:underline font-semibold"
+            >
+              {showManualOpVerify
+                ? 'Ocultar validación por N° de operación'
+                : '¿Ya pagaste en otra pestaña? Validar por N° de operación'}
+            </button>
+          </div>
+
+          {showManualOpVerify && (
+            <form onSubmit={handleVerifyMpOperationId} className="pt-2 border-t border-sky-200 dark:border-sky-800/60 flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={mpOperationId}
+                onChange={(e) => {
+                  setMpOperationId(e.target.value.replace(/\D/g, ''));
+                  if (mpError) setMpError('');
+                }}
+                placeholder="N° de operación de Mercado Pago (solo números)"
+                className="flex-1 py-2 px-3 rounded-xl bg-white dark:bg-[#050b1f] border border-sky-300 dark:border-cyan-500/50 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-[#009EE3]"
+              />
+              <button
+                type="submit"
+                disabled={mpVerifyingOp}
+                className="py-2 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
+              >
+                {mpVerifyingOp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                <span>{mpVerifyingOp ? 'Validando…' : 'Validar Pago'}</span>
+              </button>
+            </form>
+          )}
+
+          {mpError && (
+            <p className="text-xs text-red-700 dark:text-red-300 font-semibold bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-500/40 rounded-xl p-2">
+              {mpError}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* OPTION 2: Transfer by Alias + WhatsApp Receipt + Activation Code */}
       <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#050b1f] border border-blue-400 dark:border-[#1e5bff]/70 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-black uppercase tracking-wider text-sky-700 dark:text-[#37c8ff] flex items-center gap-1.5">
             <CreditCard className="w-4 h-4" />
-            <span>Paso 1 · Transferí {feeFormatted}</span>
+            <span>
+              {mpStatus.configured
+                ? `Opción Alternativa · Transferencia al Alias (${feeFormatted})`
+                : `Paso 1 · Transferí ${feeFormatted}`}
+            </span>
           </span>
           <a
             href="https://www.mercadopago.com.ar/"
@@ -294,36 +526,11 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
             )}
           </div>
         </div>
-      </div>
-
-      {/* STEP 2: Send Receipt to Admin WhatsApp */}
-      <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#050b1f] border border-emerald-300 dark:border-emerald-500/60 space-y-2.5">
-        <span className="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-          <Send className="w-4 h-4" />
-          <span>Paso 2 · Enviá el comprobante por WhatsApp</span>
-        </span>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input
-            type="text"
-            placeholder="Tu nombre y apellido (opcional)"
-            value={applicantName}
-            onChange={(e) => setApplicantName(e.target.value)}
-            className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#0a1838] border border-slate-300 dark:border-[#1e3f8f] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 dark:focus:border-emerald-400"
-          />
-          <input
-            type="text"
-            placeholder="DNI o celular (opcional)"
-            value={applicantDni}
-            onChange={(e) => setApplicantDni(e.target.value)}
-            className="w-full py-2 px-3 rounded-xl bg-white dark:bg-[#0a1838] border border-slate-300 dark:border-[#1e3f8f] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 dark:focus:border-emerald-400"
-          />
-        </div>
 
         <button
           type="button"
           onClick={handleSendWhatsAppReceipt}
-          className="w-full py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-gray-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/60 active:scale-95 transition"
+          className="w-full py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-gray-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md active:scale-95 transition"
         >
           <Send className="w-4 h-4 text-gray-950" />
           <span>Enviar Comprobante por WhatsApp y Pedir Código</span>
@@ -338,9 +545,9 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
         <div className="flex items-center justify-between gap-2">
           <label className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
             <KeyRound className="w-4 h-4" />
-            <span>Paso 3 · Ingresá tu Código de Alta</span>
+            <span>¿Tenés un Código de Alta? Ingresalo acá</span>
           </label>
-          <span className="text-[10px] text-slate-700 dark:text-gray-300">Lo recibís al instante por WhatsApp</span>
+          <span className="text-[10px] text-slate-700 dark:text-gray-300">Activación manual por WhatsApp</span>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2">
@@ -351,7 +558,7 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
               setActivationCode(e.target.value.toUpperCase());
               if (codeError) setCodeError('');
             }}
-            placeholder="Ej: VORTEXPA"
+            placeholder="Ingresá tu código recibido"
             className="flex-1 py-2.5 px-3.5 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-amber-300 dark:border-amber-400/70 text-sm font-mono font-black tracking-widest text-slate-900 dark:text-white uppercase text-center focus:outline-none focus:border-amber-500 dark:focus:border-amber-300"
           />
           <button

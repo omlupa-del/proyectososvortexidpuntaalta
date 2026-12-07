@@ -10,6 +10,11 @@
   SECRETS_SCAN_OMIT_PATHS = "node_modules/**,firebase-applet-config.json,public/assets/aistudio/**,dist/**"
 
 [[redirects]]
+  from = "/api/payments/mercadopago/*"
+  to = "/.netlify/functions/mp-payments/:splat"
+  status = 200
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
