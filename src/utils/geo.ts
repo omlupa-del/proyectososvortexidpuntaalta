@@ -839,12 +839,15 @@ export interface DirectionTarget {
   address: string;
   lat?: number;
   lng?: number;
+  travelMode?: 'walking' | 'driving';
 }
 
 /**
  * Generates Google Maps directions URL.
  * Prioritizes exact destination coordinates when available so Google Maps never routes
- * to the wrong house block on long avenues like Paso, Roca, or Brown.
+ * to the wrong house block on long avenues like Paso, Roca, or Brown, and automatically
+ * switches from walking to driving for routes > 1.5 km or out-of-town localities
+ * (Villa General Arias, Villa del Mar, Bajo Hondo, Pehuen-Có, etc.).
  */
 export function getDirectionsUrl(
   dest: DirectionTarget | number,
@@ -858,12 +861,14 @@ export function getDirectionsUrl(
   let origin: Coordinates | null | undefined = null;
   let lat: number | undefined;
   let lng: number | undefined;
+  let explicitTravelMode: 'walking' | 'driving' | undefined;
 
   if (typeof dest === 'object' && dest !== null) {
     address = dest.address || '';
     name = dest.name || '';
     lat = dest.lat;
     lng = dest.lng;
+    explicitTravelMode = dest.travelMode;
     origin = destLngOrOrigin as (Coordinates | null | undefined);
   } else if (typeof dest === 'number') {
     lat = dest;
@@ -874,9 +879,16 @@ export function getDirectionsUrl(
   }
 
   const cleanAddr = address.replace(/°/g, '').trim();
+  const hasDestCoords =
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat !== 0 &&
+    lng !== 0;
 
   let destinationQuery = '';
-  if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+  if (hasDestCoords) {
     destinationQuery = `${lat},${lng}`;
   } else if (cleanAddr) {
     const hasCity = cleanAddr.toLowerCase().includes('punta alta');
@@ -888,18 +900,42 @@ export function getDirectionsUrl(
     destinationQuery = 'Punta Alta, Buenos Aires, Argentina';
   }
 
-  const params = new URLSearchParams();
-  params.set('api', '1');
-  params.set('travelmode', 'walking');
-  params.set('destination', destinationQuery);
-
-  if (
+  const usableOrigin =
     origin &&
     typeof origin.lat === 'number' &&
     typeof origin.lng === 'number' &&
-    isVerifiedEmergencyCoords(origin)
-  ) {
-    params.set('origin', `${origin.lat},${origin.lng}`);
+    isVerifiedEmergencyCoords(origin) &&
+    !isCoarseLocation(origin)
+      ? origin
+      : null;
+
+  let travelMode: 'walking' | 'driving' = explicitTravelMode || 'walking';
+  if (!explicitTravelMode && hasDestCoords) {
+    if (usableOrigin) {
+      const distMeters = calculateHaversineDistanceMeters(usableOrigin.lat, usableOrigin.lng, lat!, lng!);
+      if (distMeters > 1500) {
+        travelMode = 'driving';
+      }
+    } else {
+      const distFromCentro = calculateHaversineDistanceMeters(
+        DEFAULT_PUNTA_ALTA_COORDS.lat,
+        DEFAULT_PUNTA_ALTA_COORDS.lng,
+        lat!,
+        lng!
+      );
+      if (distFromCentro > 2500) {
+        travelMode = 'driving';
+      }
+    }
+  }
+
+  const params = new URLSearchParams();
+  params.set('api', '1');
+  params.set('travelmode', travelMode);
+  params.set('destination', destinationQuery);
+
+  if (usableOrigin) {
+    params.set('origin', `${usableOrigin.lat},${usableOrigin.lng}`);
   }
 
   return `https://www.google.com/maps/dir/?${params.toString()}`;

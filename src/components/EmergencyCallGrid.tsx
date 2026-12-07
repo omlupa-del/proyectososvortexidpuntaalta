@@ -606,7 +606,13 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
 
                       <a
                         href={getDirectionsUrl(
-                          { name: center.name, address: center.address, lat: center.lat, lng: center.lng },
+                          {
+                            name: center.name,
+                            address: center.address,
+                            lat: center.lat,
+                            lng: center.lng,
+                            travelMode: center.areaGroup === 'partido' ? 'driving' : undefined
+                          },
                           healthReferenceOrigin
                         )}
                         target="_blank"
