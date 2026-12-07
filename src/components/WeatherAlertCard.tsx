@@ -1,3 +1,8 @@
+/**
+ * @module WEATHER_CORE (ENCAPSULATED / PROTECTED)
+ * Isolated UI card for Punta Alta live weather & alerts. Do NOT modify during
+ * unrelated changes unless explicitly requested by the user.
+ */
 import React, { useState, useEffect } from 'react';
 import {
   Wind,
@@ -80,29 +85,29 @@ export const WeatherAlertCard: React.FC = () => {
     );
   }
 
-  const currentReport = report || {
-    temperature: 20,
-    apparentTemperature: 19,
-    humidity: 55,
-    windSpeed: 12,
-    windGusts: 25,
-    windDirection: 75,
-    windDirectionText: 'E',
+  const currentReport: LiveWeatherReport = report || {
+    temperature: null,
+    apparentTemperature: null,
+    humidity: null,
+    windSpeed: null,
+    windGusts: null,
+    windDirection: 0,
+    windDirectionText: '—',
     precipitation: 0,
-    weatherCode: 2,
-    conditionText: 'Parcialmente nublado',
+    pressureHpa: null,
+    weatherCode: 0,
+    conditionText: 'Sin conexión con estación meteorológica',
     isDay: true,
-    alertLevel: 'verde' as const,
-    alertTitle: '🟢 ALERTA VERDE · CONDICIONES METEOROLÓGICAS ESTABLES',
-    alertDetail: 'Sin alertas meteorológicas activas en Punta Alta, Puerto Belgrano y Pehuen Co.',
+    alertLevel: 'verde',
+    alertTitle: 'SIN CONEXIÓN METEOROLÓGICA EN VIVO',
+    alertDetail: 'No se pudo obtener una lectura real desde la estación meteorológica en este momento.',
     recommendations: [
-      'Seguí los partes periódicos ante vientos del sudeste o temporales marítimos.',
-      'Línea 103 (Defensa Civil Punta Alta) disponible las 24 horas ante cualquier contingencia.',
-      'SAME 107 y Hospital Municipal Eva Perón con guardia médica abierta.'
+      'Presioná "Actualizar" para reintentar la conexión con la estación SAZB.',
+      'Verificá el mapa oficial del SMN en smn.gob.ar/alertas.'
     ],
-    lastUpdated: 'En vivo',
-    isLive: true,
-    source: 'SMN / Open-Meteo Punta Alta',
+    lastUpdated: 'Sin señal',
+    isLive: false,
+    source: 'Estación sin respuesta temporal',
     smnUrl: 'https://www.smn.gob.ar/alertas',
     defensaCivilPhone: '103',
     bomberosPhone: '100'
@@ -231,6 +236,11 @@ export const WeatherAlertCard: React.FC = () => {
             >
               {statusLabel}
             </span>
+            {currentReport.isLive && currentReport.lastUpdated && (
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                · {currentReport.stationId ? `${currentReport.stationId} ` : ''}{currentReport.lastUpdated} hs
+              </span>
+            )}
           </div>
 
           <h3 className={`text-lg sm:text-2xl font-black font-heading leading-tight text-balance ${alertTextColorClass}`}>
@@ -250,10 +260,10 @@ export const WeatherAlertCard: React.FC = () => {
             Temperatura
           </span>
           <span className="text-lg sm:text-2xl font-black font-heading tabular-nums text-slate-900 dark:text-white leading-tight">
-            {currentReport.temperature}°C
+            {currentReport.temperature !== null ? `${currentReport.temperature}°C` : '—°C'}
           </span>
           <span className="text-[11px] text-sky-700 dark:text-cyan-300 font-semibold tabular-nums leading-tight">
-            ST {currentReport.apparentTemperature}°C
+            ST {currentReport.apparentTemperature !== null ? `${currentReport.apparentTemperature}°C` : '—'}
           </span>
         </div>
 
@@ -266,10 +276,18 @@ export const WeatherAlertCard: React.FC = () => {
             Viento y Ráfagas
           </span>
           <span className="text-lg sm:text-2xl font-black font-heading tabular-nums text-slate-900 dark:text-white leading-tight">
-            {currentReport.windSpeed} <span className="text-xs sm:text-sm font-bold">km/h</span>
+            {currentReport.windSpeed !== null ? (
+              <>
+                {currentReport.windSpeed} <span className="text-xs sm:text-sm font-bold">km/h</span>
+              </>
+            ) : (
+              '—'
+            )}
           </span>
           <span className="text-[11px] text-amber-700 dark:text-amber-300 font-bold break-words w-full leading-tight">
-            Ráf. {currentReport.windGusts} km/h · {currentReport.windDirectionText}
+            {currentReport.windGusts !== null
+              ? `Ráf. ${currentReport.windGusts} km/h · ${currentReport.windDirectionText}`
+              : 'Sin dato de viento'}
           </span>
         </div>
 
@@ -295,13 +313,23 @@ export const WeatherAlertCard: React.FC = () => {
             Humedad / Lluvia
           </span>
           <span className="text-lg sm:text-2xl font-black font-heading tabular-nums text-slate-900 dark:text-white leading-tight">
-            {currentReport.humidity}%
+            {currentReport.humidity !== null ? `${currentReport.humidity}%` : '—'}
           </span>
           <span className="text-[11px] text-blue-700 dark:text-blue-300 font-semibold tabular-nums leading-tight">
-            Lluvia {currentReport.precipitation > 0 ? `${currentReport.precipitation} mm` : '0 mm'}
+            {currentReport.precipitation > 0
+              ? `Lluvia ${currentReport.precipitation} mm`
+              : currentReport.pressureHpa
+                ? `Presión ${currentReport.pressureHpa} hPa`
+                : 'Lluvia 0 mm'}
           </span>
         </div>
       </div>
+
+      {!currentReport.isLive && (
+        <div className="mt-3 max-w-xl mx-auto px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-500/50 text-[11px] text-amber-900 dark:text-amber-200 text-center font-semibold">
+          ⚠️ {currentReport.source}. Tocá <strong>Actualizar</strong> para volver a consultar la estación oficial.
+        </div>
+      )}
 
       {/* Centered Expand / Collapse Toggle Button (Always collapsed by default) */}
       <div className="mt-4 flex justify-center">

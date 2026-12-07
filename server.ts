@@ -19,6 +19,7 @@ import {
   verifyMercadoPagoWebhookSignature,
   VerifiedPaymentResult
 } from './server/mercadoPago.ts';
+import { getUnifiedPuntaAltaWeather } from './server/weather.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1898,6 +1899,19 @@ async function startServer() {
       console.log(`[Vortex ID MP Webhook] Approved payment #${verified.paymentId} ($${verified.amount})`);
     }
     return res.status(200).json({ received: true });
+  });
+
+  // --- Live Meteorological & Severe Weather Alert API (SMN SAZB + Multi-Model Fusion) ---
+  app.get('/api/weather/punta-alta', async (req: Request, res: Response) => {
+    try {
+      const force = req.query.force === '1';
+      const report = await getUnifiedPuntaAltaWeather(force);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ success: true, report });
+    } catch (err) {
+      console.error('[Weather API Error]', err);
+      return res.status(500).json({ success: false, error: 'Error al consultar la estación meteorológica.' });
+    }
   });
 
   // --- Push Notifications API ---
