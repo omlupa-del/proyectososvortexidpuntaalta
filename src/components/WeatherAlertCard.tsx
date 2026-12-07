@@ -93,7 +93,7 @@ export const WeatherAlertCard: React.FC = () => {
     conditionText: 'Parcialmente nublado',
     isDay: true,
     alertLevel: 'verde' as const,
-    alertTitle: 'NIVEL VERDE · CONDICIONES ESTABLES',
+    alertTitle: '🟢 ALERTA VERDE · CONDICIONES METEOROLÓGICAS ESTABLES',
     alertDetail: 'Sin alertas meteorológicas activas en Punta Alta, Puerto Belgrano y Pehuen Co.',
     recommendations: [
       'Seguí los partes periódicos ante vientos del sudeste o temporales marítimos.',
@@ -115,8 +115,20 @@ export const WeatherAlertCard: React.FC = () => {
 
   const statusLabel =
     currentReport.alertLevel === 'verde'
-      ? 'Nivel Verde · Estable'
-      : `Precaución ${currentReport.alertLevel.toUpperCase()}`;
+      ? 'Alerta Verde · Estable'
+      : currentReport.alertLevel === 'amarilla'
+        ? 'Alerta Amarilla'
+        : currentReport.alertLevel === 'naranja'
+          ? 'Alerta Naranja'
+          : 'Alerta Roja';
+
+  const alertTextColorClass = isRed
+    ? 'text-red-700 dark:text-red-400'
+    : isOrange
+      ? 'text-orange-700 dark:text-orange-400'
+      : isYellow
+        ? 'text-amber-700 dark:text-yellow-300'
+        : 'text-emerald-700 dark:text-emerald-400';
 
   return (
     <section
@@ -128,7 +140,7 @@ export const WeatherAlertCard: React.FC = () => {
             ? 'border-orange-500 bg-gradient-to-b from-orange-50 via-amber-50 to-white dark:from-[#291304] dark:via-[#1a0c02] dark:to-[#07122c] dark:shadow-orange-950/70'
             : isYellow
               ? 'border-yellow-500/80 bg-gradient-to-b from-yellow-50 via-amber-50/70 to-white dark:from-[#241c05] dark:via-[#141003] dark:to-[#07122c] dark:shadow-yellow-950/60'
-              : 'border-sky-300 dark:border-cyan-500/50 bg-gradient-to-b from-white via-sky-50/40 to-white dark:from-[#071738] dark:via-[#091b42] dark:to-[#07122c] dark:shadow-blue-950/50'
+              : 'border-emerald-400/80 dark:border-emerald-500/55 bg-gradient-to-b from-emerald-50/70 via-white to-white dark:from-[#06221b] dark:via-[#071738] dark:to-[#07122c] dark:shadow-emerald-950/40'
       } p-4 sm:p-6 text-slate-900 dark:text-white`}
     >
       {/* Centered Header */}
@@ -221,7 +233,7 @@ export const WeatherAlertCard: React.FC = () => {
             </span>
           </div>
 
-          <h3 className="text-lg sm:text-2xl font-black font-heading text-slate-900 dark:text-white leading-tight text-balance">
+          <h3 className={`text-lg sm:text-2xl font-black font-heading leading-tight text-balance ${alertTextColorClass}`}>
             {currentReport.alertTitle}
           </h3>
         </div>
@@ -269,7 +281,7 @@ export const WeatherAlertCard: React.FC = () => {
           <span className="text-[10px] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wide leading-none">
             Estado Actual
           </span>
-          <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white leading-tight break-words text-balance w-full">
+          <span className={`text-xs sm:text-sm font-extrabold leading-tight break-words text-balance w-full ${alertTextColorClass}`}>
             {currentReport.conditionText}
           </span>
         </div>

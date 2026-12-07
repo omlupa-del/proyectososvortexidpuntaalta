@@ -30,7 +30,7 @@ export interface LiveWeatherReport {
   bomberosPhone: string;
 }
 
-const STORAGE_KEY_WEATHER = 'vortex_weather_cache_v2';
+const STORAGE_KEY_WEATHER = 'vortex_weather_cache_v3';
 const STORAGE_KEY_ADMIN_ALERT = 'vortex_admin_weather_alert_v1';
 
 /**
@@ -104,7 +104,7 @@ function evaluateAlertLevel(
   if (windGusts >= 105 || windSpeed >= 75 || weatherCode === 96 || weatherCode === 99 || precipitation >= 50) {
     return {
       level: 'roja',
-      title: '🚨 RIESGO EXTREMO · TEMPORAL SEVERO EN CORONEL ROSALES',
+      title: '🔴 ALERTA ROJA · CONDICIONES METEOROLÓGICAS EXTREMAS',
       detail: `Viento sostenido de ${Math.round(windSpeed)} km/h y ráfagas de ${Math.round(windGusts)} km/h con fenómeno severo. Riesgo de caída de postes, árboles y voladura de techos en Punta Alta y Pehuen Co.`,
       recommendations: [
         'Permanecé a resguardo en construcciones sólidas. No salgas a la vía pública.',
@@ -119,7 +119,7 @@ function evaluateAlertLevel(
   if (windGusts >= 90 || windSpeed >= 60 || precipitation >= 30) {
     return {
       level: 'naranja',
-      title: '⚠️ ALERTA NARANJA · VIENTOS MUY FUERTES O LLUVIA INTENSA',
+      title: '🟠 ALERTA NARANJA · VIENTOS MUY FUERTES O LLUVIA INTENSA',
       detail: `Viento sostenido de ${Math.round(windSpeed)} km/h con ráfagas de ${Math.round(windGusts)} km/h en Punta Alta y zona costera.`,
       recommendations: [
         'Asegurá chapas, macetas, carteles y objetos sueltos en patios o balcones.',
@@ -143,8 +143,8 @@ function evaluateAlertLevel(
     return {
       level: 'amarilla',
       title: hasRainOrStorm
-        ? '🟡 PRECAUCIÓN AMARILLA · VIENTO Y TORMENTA EN LA REGIÓN'
-        : '🟡 PRECAUCIÓN AMARILLA · RÁFAGAS FUERTES EN PUNTA ALTA',
+        ? '🟡 ALERTA AMARILLA · VIENTO Y TORMENTA EN LA REGIÓN'
+        : '🟡 ALERTA AMARILLA · RÁFAGAS FUERTES EN PUNTA ALTA',
       detail: `Viento de ${Math.round(windSpeed)} km/h con ráfagas de hasta ${Math.round(windGusts)} km/h${precipitation > 0 ? ` y precipitación de ${precipitation} mm` : ''}. Verificá también el mapa oficial del SMN.`,
       recommendations: [
         'Circulá con precaución, especialmente en rutas costeras y accesos abiertos.',
@@ -158,7 +158,7 @@ function evaluateAlertLevel(
   const hasBreezyGusts = windGusts >= 45;
   return {
     level: 'verde',
-    title: '🟢 NIVEL VERDE · CONDICIONES METEOROLÓGICAS ESTABLES',
+    title: '🟢 ALERTA VERDE · CONDICIONES METEOROLÓGICAS ESTABLES',
     detail: hasBreezyGusts
       ? `Sin alerta meteorológica activa en Punta Alta y Pehuen Co. Viento de ${Math.round(windSpeed)} km/h con ráfagas costeras moderadas de ${Math.round(windGusts)} km/h dentro de valores habituales.`
       : `Sin alertas meteorológicas activas en Punta Alta, Puerto Belgrano y Pehuen Co. Viento de ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(windGusts)} km/h).`,
@@ -187,7 +187,7 @@ export async function getLiveWeatherReport(forceRefresh = false): Promise<LiveWe
     conditionText: 'Parcialmente nublado',
     isDay: true,
     alertLevel: 'verde',
-    alertTitle: '🟢 NIVEL VERDE · SIN ALERTAS EN PUNTA ALTA',
+    alertTitle: '🟢 ALERTA VERDE · CONDICIONES METEOROLÓGICAS ESTABLES',
     alertDetail: 'Condiciones meteorológicas estables en Coronel Rosales, Puerto Belgrano y Pehuen Co.',
     recommendations: [
       'Seguí los partes periódicos ante cambios bruscos de viento costero.',
