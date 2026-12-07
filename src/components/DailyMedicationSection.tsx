@@ -12,7 +12,10 @@ import {
   Edit3,
   Pill,
   Plus,
+  Sparkles,
   Trash2,
+  Volume2,
+  VolumeX,
   X
 } from 'lucide-react';
 import {
@@ -31,6 +34,12 @@ import {
 } from '../utils/medicationReminders';
 import { getPushPermissionState, requestPushPermission } from '../utils/pushNotifications';
 import { playChirp } from '../utils/callHandler';
+import {
+  isGalacticMedSoundEnabled,
+  playGalacticMedicationSound,
+  setGalacticMedSoundEnabled,
+  unlockGalacticAudio
+} from '../utils/galacticSound';
 
 interface DailyMedicationSectionProps {
   compact?: boolean;
@@ -61,6 +70,7 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
   const [permState, setPermState] = useState<'granted' | 'denied' | 'default' | 'unsupported'>(() =>
     getPushPermissionState()
   );
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isGalacticMedSoundEnabled());
 
   useEffect(() => {
     const refresh = () => {
@@ -130,6 +140,7 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
       return;
     }
 
+    unlockGalacticAudio();
     playChirp('success');
     if (editingId) {
       updateDailyMedication(editingId, {
@@ -190,10 +201,23 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
     }
   };
 
+  const handleToggleGalacticSound = () => {
+    const next = !soundEnabled;
+    unlockGalacticAudio();
+    setGalacticMedSoundEnabled(next);
+    setSoundEnabled(next);
+    if (next) {
+      playGalacticMedicationSound(true);
+      showTempFeedback('🌌 Sonido galáctico activado para tus avisos en pantalla.');
+    } else {
+      showTempFeedback('🔇 Sonido de recordatorio silenciado (el aviso visual sigue activo).');
+    }
+  };
+
   const handleTestReminder = async () => {
-    playChirp('click');
+    unlockGalacticAudio();
     await triggerTestMedicationReminder(medications[0]);
-    showTempFeedback('🔔 Recordatorio de prueba enviado.');
+    showTempFeedback('🌌 Recordatorio de prueba con sonido galáctico enviado.');
   };
 
   const handleCopyToSosField = () => {
@@ -311,10 +335,23 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
               )}
               <button
                 type="button"
+                onClick={handleToggleGalacticSound}
+                className={`px-2.5 py-1 rounded-lg border font-semibold text-[11px] flex items-center gap-1 transition active:scale-95 ${
+                  soundEnabled
+                    ? 'bg-indigo-50 dark:bg-indigo-950/70 border-indigo-300 dark:border-indigo-400/50 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/70'
+                    : 'bg-slate-100 dark:bg-[#0b1d46] border-slate-300 dark:border-gray-700 text-slate-600 dark:text-gray-400'
+                }`}
+                title={soundEnabled ? 'Silenciar sonido galáctico' : 'Activar sonido galáctico'}
+              >
+                {soundEnabled ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+                <span>{soundEnabled ? 'Sonido galáctico' : 'Silenciado'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleTestReminder}
                 className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-[#0b1d46] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-sky-300 dark:border-cyan-500/40 text-sky-800 dark:text-cyan-200 font-semibold text-[11px] flex items-center gap-1 transition active:scale-95"
               >
-                <Bell className="w-3 h-3" />
+                <Sparkles className="w-3 h-3" />
                 <span>Probar aviso</span>
               </button>
             </div>

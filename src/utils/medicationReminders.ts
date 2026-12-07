@@ -1,4 +1,4 @@
-import { playChirp } from './callHandler';
+import { attachGalacticAudioUnlock, playGalacticMedicationSound } from './galacticSound';
 import { getPushPermissionState } from './pushNotifications';
 
 export interface DailyMedication {
@@ -289,7 +289,7 @@ export function formatMedicationsForSosField(meds: DailyMedication[]): string {
 async function sendMedicationNotification(med: DailyMedication, isTest: boolean): Promise<void> {
   if (typeof window === 'undefined') return;
 
-  playChirp('success');
+  playGalacticMedicationSound(isTest);
 
   window.dispatchEvent(
     new CustomEvent<MedicationDueEventDetail>(MEDICATION_DUE_EVENT, {
@@ -406,6 +406,7 @@ export function checkDueMedicationReminders(now: Date = new Date()): void {
 export function startMedicationReminderLoop(): () => void {
   if (typeof window === 'undefined') return () => {};
 
+  const detachAudioUnlock = attachGalacticAudioUnlock();
   checkDueMedicationReminders();
   const intervalId = window.setInterval(() => {
     checkDueMedicationReminders();
@@ -419,6 +420,7 @@ export function startMedicationReminderLoop(): () => void {
   document.addEventListener('visibilitychange', handleVisibility);
 
   return () => {
+    detachAudioUnlock();
     window.clearInterval(intervalId);
     document.removeEventListener('visibilitychange', handleVisibility);
   };

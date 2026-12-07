@@ -97,7 +97,8 @@ import {
   snoozeMedicationReminder,
   startMedicationReminderLoop
 } from './utils/medicationReminders';
-import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock, ArrowUp } from 'lucide-react';
+import { playGalacticMedicationSound } from './utils/galacticSound';
+import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock, ArrowUp, Volume2 } from 'lucide-react';
 
 export default function App() {
   const { user, isAdmin } = useAuth();
@@ -1248,10 +1249,10 @@ export default function App() {
 
           {/* Daily Medication Reminder Banner */}
           {dueMedicationAlert && !isFromLink && (
-            <div className="sticky top-2 z-40 my-3 p-3.5 rounded-2xl bg-gradient-to-r from-sky-50 via-cyan-50 to-white dark:from-[#08224a] dark:via-[#0a2f5a] dark:to-[#083344] border-2 border-sky-500 dark:border-cyan-400 shadow-2xl text-slate-900 dark:text-white animate-fade-in">
+            <div className="sticky top-2 z-40 my-3 p-3.5 rounded-2xl bg-gradient-to-r from-indigo-50 via-cyan-50 to-sky-50 dark:from-[#0b1033] dark:via-[#0b2354] dark:to-[#083344] border-2 border-indigo-400 dark:border-cyan-400 shadow-[0_8px_28px_rgba(34,211,238,0.28)] text-slate-900 dark:text-white animate-fade-in">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-cyan-500/20 border border-sky-400 dark:border-cyan-400 flex items-center justify-center text-sky-700 dark:text-cyan-300 shrink-0 mt-0.5">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-cyan-500/20 border border-indigo-400 dark:border-cyan-400 flex items-center justify-center text-indigo-700 dark:text-cyan-300 shrink-0 mt-0.5 shadow-inner">
                     <Pill className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
@@ -1326,6 +1327,15 @@ export default function App() {
                     Entendido
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => playGalacticMedicationSound(true)}
+                  className="py-1.5 px-2.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/35 border border-indigo-300 dark:border-indigo-400/50 text-indigo-800 dark:text-indigo-200 font-bold text-xs flex items-center gap-1 transition active:scale-95"
+                  title="Volver a escuchar sonido galáctico"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Repetir sonido</span>
+                </button>
               </div>
             </div>
           )}
