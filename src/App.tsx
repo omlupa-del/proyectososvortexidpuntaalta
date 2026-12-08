@@ -97,7 +97,11 @@ import {
   snoozeMedicationReminder,
   startMedicationReminderLoop
 } from './utils/medicationReminders';
-import { playGalacticMedicationSound } from './utils/galacticSound';
+import {
+  GALACTIC_SOUND_DURATION_MS,
+  isGalacticSoundPlaying,
+  playGalacticMedicationSound
+} from './utils/galacticSound';
 import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock, ArrowUp, Volume2 } from 'lucide-react';
 
 export default function App() {
@@ -182,6 +186,7 @@ export default function App() {
     medication: DailyMedication;
     isTest?: boolean;
   } | null>(null);
+  const [isRepeatingMedSound, setIsRepeatingMedSound] = useState<boolean>(false);
 
   // Real device GPS/network coordinates (never fabricated with hardcoded Colon 415)
   const [coords, setCoords] = useState<Coordinates | null>(
@@ -1329,12 +1334,24 @@ export default function App() {
                 )}
                 <button
                   type="button"
-                  onClick={() => playGalacticMedicationSound(true)}
-                  className="py-1.5 px-2.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/35 border border-indigo-300 dark:border-indigo-400/50 text-indigo-800 dark:text-indigo-200 font-bold text-xs flex items-center gap-1 transition active:scale-95"
+                  disabled={isRepeatingMedSound}
+                  aria-busy={isRepeatingMedSound}
+                  onClick={() => {
+                    if (isRepeatingMedSound || isGalacticSoundPlaying()) return;
+                    if (playGalacticMedicationSound(true)) {
+                      setIsRepeatingMedSound(true);
+                      window.setTimeout(() => setIsRepeatingMedSound(false), GALACTIC_SOUND_DURATION_MS);
+                    }
+                  }}
+                  className={`py-1.5 px-2.5 rounded-xl border font-bold text-xs flex items-center gap-1 transition ${
+                    isRepeatingMedSound
+                      ? 'bg-indigo-200 dark:bg-indigo-800/60 border-indigo-400 text-indigo-900 dark:text-indigo-100 cursor-wait opacity-80'
+                      : 'bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/35 border-indigo-300 dark:border-indigo-400/50 text-indigo-800 dark:text-indigo-200 active:scale-95'
+                  }`}
                   title="Volver a escuchar sonido galáctico"
                 >
-                  <Volume2 className="w-3.5 h-3.5" />
-                  <span>Repetir sonido</span>
+                  <Volume2 className={`w-3.5 h-3.5 ${isRepeatingMedSound ? 'animate-pulse' : ''}`} />
+                  <span>{isRepeatingMedSound ? 'Reproduciendo…' : 'Repetir sonido'}</span>
                 </button>
               </div>
             </div>

@@ -35,7 +35,9 @@ import {
 import { getPushPermissionState, requestPushPermission } from '../utils/pushNotifications';
 import { playChirp } from '../utils/callHandler';
 import {
+  GALACTIC_SOUND_DURATION_MS,
   isGalacticMedSoundEnabled,
+  isGalacticSoundPlaying,
   playGalacticMedicationSound,
   setGalacticMedSoundEnabled,
   unlockGalacticAudio
@@ -71,6 +73,7 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
     getPushPermissionState()
   );
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isGalacticMedSoundEnabled());
+  const [isTestingSound, setIsTestingSound] = useState<boolean>(false);
 
   useEffect(() => {
     const refresh = () => {
@@ -207,7 +210,10 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
     setGalacticMedSoundEnabled(next);
     setSoundEnabled(next);
     if (next) {
-      playGalacticMedicationSound(true);
+      if (playGalacticMedicationSound(true)) {
+        setIsTestingSound(true);
+        window.setTimeout(() => setIsTestingSound(false), GALACTIC_SOUND_DURATION_MS);
+      }
       showTempFeedback('🌌 Sonido galáctico activado para tus avisos en pantalla.');
     } else {
       showTempFeedback('🔇 Sonido de recordatorio silenciado (el aviso visual sigue activo).');
@@ -215,9 +221,15 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
   };
 
   const handleTestReminder = async () => {
+    if (isTestingSound || isGalacticSoundPlaying()) return;
     unlockGalacticAudio();
-    await triggerTestMedicationReminder(medications[0]);
-    showTempFeedback('🌌 Recordatorio de prueba con sonido galáctico enviado.');
+    setIsTestingSound(true);
+    try {
+      await triggerTestMedicationReminder(medications[0]);
+      showTempFeedback('🌌 Recordatorio de prueba con sonido galáctico enviado.');
+    } finally {
+      window.setTimeout(() => setIsTestingSound(false), GALACTIC_SOUND_DURATION_MS);
+    }
   };
 
   const handleCopyToSosField = () => {
@@ -349,10 +361,16 @@ export const DailyMedicationSection: React.FC<DailyMedicationSectionProps> = ({
               <button
                 type="button"
                 onClick={handleTestReminder}
-                className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-[#0b1d46] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-sky-300 dark:border-cyan-500/40 text-sky-800 dark:text-cyan-200 font-semibold text-[11px] flex items-center gap-1 transition active:scale-95"
+                disabled={isTestingSound}
+                aria-busy={isTestingSound}
+                className={`px-2.5 py-1 rounded-lg border font-semibold text-[11px] flex items-center gap-1 transition ${
+                  isTestingSound
+                    ? 'bg-cyan-100 dark:bg-cyan-900/60 border-cyan-400 text-cyan-900 dark:text-cyan-200 cursor-wait opacity-80'
+                    : 'bg-sky-50 dark:bg-[#0b1d46] hover:bg-sky-100 dark:hover:bg-[#122e7a] border-sky-300 dark:border-cyan-500/40 text-sky-800 dark:text-cyan-200 active:scale-95'
+                }`}
               >
-                <Sparkles className="w-3 h-3" />
-                <span>Probar aviso</span>
+                <Sparkles className={`w-3 h-3 ${isTestingSound ? 'animate-spin' : ''}`} />
+                <span>{isTestingSound ? 'Reproduciendo…' : 'Probar aviso'}</span>
               </button>
             </div>
           </div>

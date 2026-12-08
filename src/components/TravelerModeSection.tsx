@@ -580,13 +580,16 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   };
 
   const buildAnchoredMapsLink = (mapsQuery: string): string => {
+    if (activeCoords && !manualOrigin) {
+      return `https://www.google.com/maps/search/${encodeURIComponent(mapsQuery)}/@${activeCoords.lat.toFixed(6)},${activeCoords.lng.toFixed(6)},15z`;
+    }
+    if (activeCoords) {
+      return getNearbyMapSearchUrl(mapsQuery, activeCoords, null);
+    }
     const typedCity = customCityQuery.trim();
     const context = activePlace?.searchLocality || (typedCity ? `${typedCity}, Argentina` : null);
     if (context) {
       return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${mapsQuery} cerca de ${context}`)}`;
-    }
-    if (activeCoords) {
-      return getNearbyMapSearchUrl(mapsQuery, activeCoords, null);
     }
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`;
   };
@@ -1025,7 +1028,13 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
                           <a
                             href={getDirectionsUrl(
-                              { name: item.name, address: item.address, lat: item.lat, lng: item.lng },
+                              {
+                                name: item.name,
+                                address: item.address,
+                                lat: item.lat,
+                                lng: item.lng,
+                                travelMode: selectedCategory === 'fuel' ? 'driving' : undefined
+                              },
                               activeCoords
                             )}
                             target="_blank"

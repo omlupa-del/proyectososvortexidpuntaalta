@@ -1,0 +1,389 @@
+/**
+ * Shared Nationwide Traveler Geocoding & Nearby Emergency Services Engine
+ * Used by both Express (`server.ts`) and Netlify Functions (`netlify/functions/traveler.ts`).
+ */
+
+export type TravelerCategory = 'hospital' | 'pharmacy' | 'police' | 'fuel';
+
+export interface TravelerServiceItem {
+  id: string;
+  name: string;
+  address: string;
+  locality: string;
+  lat: number;
+  lng: number;
+  distMeters: number;
+  distKm: number;
+}
+
+export interface TravelerPlacePayload {
+  displayLabel: string;
+  searchLocality: string;
+  locality: string;
+  state: string;
+  road: string;
+}
+
+const NOMINATIM_HEADERS = {
+  'User-Agent': 'VortexID-EmergencyApp/1.0 (contact@vortexid.org)',
+  Accept: 'application/json'
+};
+
+const travelerCache = new Map<string, { expiresAt: number; data: unknown }>();
+const TRAVELER_CACHE_TTL_MS = 10 * 60 * 1000;
+
+function getCache<T>(key: string): T | null {
+  const entry = travelerCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    travelerCache.delete(key);
+    return null;
+  }
+  return entry.data as T;
+}
+
+function setCache(key: string, data: unknown): void {
+  travelerCache.set(key, { expiresAt: Date.now() + TRAVELER_CACHE_TTL_MS, data });
+  if (travelerCache.size > 400) {
+    const oldest = travelerCache.keys().next().value;
+    if (oldest) travelerCache.delete(oldest);
+  }
+}
+
+export function haversineMetersServer(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+export async function resolveTravelerPlace(lat: number, lng: number): Promise<TravelerPlacePayload | null> {
+  const cacheKey = `rev:${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cached = getCache<{ success: boolean; place: TravelerPlacePayload | null }>(cacheKey);
+  if (cached) return cached.place;
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&zoom=16&lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`;
+    const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4500) });
+    if (resp.ok) {
+      const data = await resp.json();
+      const addr = data?.address || {};
+      const locality =
+        addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || addr.state_district || '';
+      const road = addr.road || '';
+      const state = addr.state || '';
+      const country = addr.country || '';
+      const displayLabel =
+        [road, locality, state].filter(Boolean).slice(0, 3).join(' · ') ||
+        (typeof data?.display_name === 'string' ? data.display_name.split(',').slice(0, 2).join(', ') : '');
+      const searchLocality = [locality, state, country].filter(Boolean).join(', ') || displayLabel;
+
+      if (displayLabel) {
+        const place: TravelerPlacePayload = { displayLabel, searchLocality, locality, state, road };
+        setCache(cacheKey, { success: true, place });
+        return place;
+      }
+    }
+  } catch {
+    // ignore timeout
+  }
+  return null;
+}
+
+export async function searchTravelerPlace(q: string): Promise<{
+  success: boolean;
+  coords?: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
+  place?: TravelerPlacePayload;
+  error?: string;
+}> {
+  const cacheKey = `place:v2:${q.toLowerCase()}`;
+  const cached = getCache<{
+    success: boolean;
+    coords?: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
+    place?: TravelerPlacePayload;
+  }>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const fullQuery = /argentina/i.test(q) ? q : `${q}, Argentina`;
+    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&countrycodes=ar&q=${encodeURIComponent(fullQuery)}`;
+    const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4500) });
+    if (resp.ok) {
+      const results = await resp.json();
+      if (Array.isArray(results) && results.length > 0) {
+        const hit = results[0];
+        const lat = parseFloat(hit.lat);
+        const lng = parseFloat(hit.lon);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          const addr = hit.address || {};
+          const locality = addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || q;
+          const state = addr.state || '';
+          const road = addr.road || '';
+          const displayLabel = [locality, state].filter(Boolean).join(', ') || q;
+          const searchLocality = [locality, state, addr.country || 'Argentina'].filter(Boolean).join(', ');
+          const payload = {
+            success: true,
+            coords: { lat, lng, source: 'manual' as const, timestamp: Date.now(), label: displayLabel },
+            place: { displayLabel, searchLocality, locality, state, road }
+          };
+          setCache(cacheKey, payload);
+          return payload;
+        }
+      }
+    }
+  } catch {
+    // ignore timeout
+  }
+  return { success: false, error: 'No se encontró esa localidad.' };
+}
+
+function getFallbackName(category: TravelerCategory): string {
+  switch (category) {
+    case 'hospital':
+      return 'Centro de Salud / Guardia';
+    case 'pharmacy':
+      return 'Farmacia';
+    case 'police':
+      return 'Dependencia Policial';
+    case 'fuel':
+      return 'Estación de Servicio';
+  }
+}
+
+async function queryOverpassCategory(
+  category: TravelerCategory,
+  lat: number,
+  lng: number,
+  radiusMeters = 25000
+): Promise<TravelerServiceItem[]> {
+  const fallbackName = getFallbackName(category);
+  const amenityRegex =
+    category === 'hospital'
+      ? '^(hospital|clinic|doctors)$'
+      : category === 'pharmacy'
+        ? '^pharmacy$'
+        : category === 'police'
+          ? '^police$'
+          : '^fuel$';
+
+  const query = `
+[out:json][timeout:7];
+(
+  nwr(around:${radiusMeters},${lat},${lng})["amenity"~"${amenityRegex}"];
+);
+out center tags 30;
+`.trim();
+
+  for (const endpoint of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          Accept: 'application/json',
+          'User-Agent': NOMINATIM_HEADERS['User-Agent']
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: AbortSignal.timeout(5500)
+      });
+      if (!resp.ok) continue;
+      const json = await resp.json();
+      const elements = Array.isArray(json?.elements) ? json.elements : [];
+      const list: TravelerServiceItem[] = [];
+      for (const el of elements) {
+        const tags = (el?.tags || {}) as Record<string, string>;
+        const elLat = typeof el.lat === 'number' ? el.lat : el.center?.lat;
+        const elLng = typeof el.lon === 'number' ? el.lon : el.center?.lon;
+        if (typeof elLat !== 'number' || typeof elLng !== 'number') continue;
+        const distMeters = haversineMetersServer(lat, lng, elLat, elLng);
+        const name = String(tags.name || tags.brand || tags.official_name || fallbackName).trim();
+        const street = [tags['addr:street'], tags['addr:housenumber']].filter(Boolean).join(' ').trim();
+        const locality = tags['addr:city'] || tags['addr:town'] || tags['addr:village'] || '';
+        list.push({
+          id: `${el.type || 'n'}-${el.id}`,
+          name,
+          address: street || locality || 'Ver ubicación en mapa',
+          locality,
+          lat: elLat,
+          lng: elLng,
+          distMeters,
+          distKm: distMeters / 1000
+        });
+      }
+      if (list.length > 0) return list;
+    } catch {
+      // try next mirror
+    }
+  }
+  return [];
+}
+
+export async function queryTravelerNearby(
+  category: TravelerCategory,
+  lat: number,
+  lng: number
+): Promise<TravelerServiceItem[]> {
+  const cacheKey = `nearby:v4:${category}:${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cached = getCache<{ success: boolean; items: TravelerServiceItem[] }>(cacheKey);
+  if (cached && Array.isArray(cached.items) && cached.items.length > 0) return cached.items;
+
+  const fallbackName = getFallbackName(category);
+
+  const queryBox = async (searchTerm: string, deltaLat: number, deltaLng: number, maxDistMeters: number) => {
+    const west = (lng - deltaLng).toFixed(5);
+    const north = (lat + deltaLat).toFixed(5);
+    const east = (lng + deltaLng).toFixed(5);
+    const south = (lat - deltaLat).toFixed(5);
+    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=30&bounded=1&viewbox=${west},${north},${east},${south}&q=${encodeURIComponent(searchTerm)}`;
+
+    let resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(5000) });
+    if (resp.status === 429) {
+      await new Promise((r) => setTimeout(r, 900));
+      resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(5000) });
+    }
+    if (!resp.ok) return [] as TravelerServiceItem[];
+    const rows = await resp.json();
+    if (!Array.isArray(rows)) return [] as TravelerServiceItem[];
+
+    const list: TravelerServiceItem[] = [];
+    for (const row of rows) {
+      const rLat = parseFloat(row.lat);
+      const rLng = parseFloat(row.lon);
+      if (!Number.isFinite(rLat) || !Number.isFinite(rLng)) continue;
+      const distMeters = haversineMetersServer(lat, lng, rLat, rLng);
+      if (distMeters > maxDistMeters) continue;
+      const addr = row.address || {};
+      const name = String(row.name || addr.amenity || addr.brand || fallbackName).trim();
+      const street = [addr.road, addr.house_number].filter(Boolean).join(' ');
+      const locality = addr.city || addr.town || addr.village || addr.suburb || addr.county || '';
+      const addressText = street || (typeof row.display_name === 'string' ? row.display_name.split(',').slice(0, 2).join(', ') : locality);
+      list.push({
+        id: String(row.place_id || `${rLat}-${rLng}`),
+        name,
+        address: addressText || locality || 'Ver ubicación en mapa',
+        locality,
+        lat: rLat,
+        lng: rLng,
+        distMeters,
+        distKm: distMeters / 1000
+      });
+    }
+    return list;
+  };
+
+  const mergeUnique = (lists: TravelerServiceItem[][]) => {
+    const seen = new Set<string>();
+    const out: TravelerServiceItem[] = [];
+    for (const list of lists) {
+      for (const item of list) {
+        const dedup = `${item.name.toLowerCase()}|${item.address.toLowerCase()}`;
+        const tooClose = out.some(
+          (existing) => haversineMetersServer(existing.lat, existing.lng, item.lat, item.lng) <= 50
+        );
+        if (seen.has(dedup) || tooClose) continue;
+        seen.add(dedup);
+        out.push(item);
+      }
+    }
+    return out.sort((a, b) => a.distMeters - b.distMeters).slice(0, 10);
+  };
+
+  try {
+    // Use one clean local box (~9 km) first to minimize Nominatim burst count
+    let results = await queryBox(`[${category}]`, 0.08, 0.1, 20000);
+    if (results.length < 3) {
+      const medium = await queryBox(`[${category}]`, 0.25, 0.3, 45000);
+      results = mergeUnique([results, medium]);
+    }
+    if (category === 'hospital' && results.length < 2) {
+      const clinics = await queryBox('[clinic]', 0.18, 0.22, 35000);
+      results = mergeUnique([results, clinics]);
+    } else if (category === 'pharmacy' && results.length < 4) {
+      const namedPharmacies = await queryBox('farmacia', 0.16, 0.2, 35000);
+      results = mergeUnique([results, namedPharmacies]);
+    } else {
+      results = mergeUnique([results]);
+    }
+
+    if (results.length === 0) {
+      const overpassHits = await queryOverpassCategory(category, lat, lng, 30000);
+      if (overpassHits.length > 0) {
+        results = mergeUnique([overpassHits]);
+      } else {
+        const altTerms =
+          category === 'hospital'
+            ? ['centro de salud', 'guardia hospital']
+            : category === 'pharmacy'
+              ? ['farmacia']
+              : category === 'police'
+                ? ['comisaria', 'policia']
+                : ['ypf', 'shell', 'axion', 'estacion de servicio'];
+
+        for (const term of altTerms) {
+          const hits = await queryBox(term, 0.45, 0.55, 55000);
+          if (hits.length > 0) {
+            results = mergeUnique([hits]);
+            break;
+          }
+        }
+      }
+    }
+
+    if (results.length > 0) {
+      setCache(cacheKey, { success: true, items: results });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchTravelerOverviewServer(lat: number, lng: number): Promise<{
+  success: boolean;
+  place: TravelerPlacePayload | null;
+  services: Record<TravelerCategory, TravelerServiceItem[]>;
+}> {
+  const cacheKey = `overview:v4:${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cached = getCache<{
+    success: boolean;
+    place: TravelerPlacePayload | null;
+    services: Record<TravelerCategory, TravelerServiceItem[]>;
+  }>(cacheKey);
+  if (
+    cached &&
+    cached.services.hospital.length > 0 &&
+    cached.services.pharmacy.length > 0 &&
+    cached.services.police.length > 0 &&
+    cached.services.fuel.length > 0
+  ) {
+    return cached;
+  }
+
+  // Gentle staggering prevents Nominatim 429 burst throttling on police & fuel
+  const [place, hospital] = await Promise.all([
+    resolveTravelerPlace(lat, lng),
+    queryTravelerNearby('hospital', lat, lng)
+  ]);
+  await new Promise((r) => setTimeout(r, 280));
+  const [pharmacy, police] = await Promise.all([
+    queryTravelerNearby('pharmacy', lat, lng),
+    queryTravelerNearby('police', lat, lng)
+  ]);
+  await new Promise((r) => setTimeout(r, 280));
+  const fuel = await queryTravelerNearby('fuel', lat, lng);
+
+  const payload = {
+    success: true,
+    place,
+    services: { hospital, pharmacy, police, fuel }
+  };
+  const totalFound = hospital.length + pharmacy.length + police.length + fuel.length;
+  if (totalFound > 0) {
+    setCache(cacheKey, payload);
+  }
+  return payload;
+}

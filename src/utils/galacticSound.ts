@@ -5,8 +5,11 @@
 
 const STORAGE_KEY_MED_SOUND = 'vortex_med_galactic_sound_v1';
 
+export const GALACTIC_SOUND_DURATION_MS = 2200;
+
 let sharedAudioCtx: AudioContext | null = null;
 let unlockListenersAttached = false;
+let activePlaybackUntil = 0;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -72,13 +75,24 @@ export function setGalacticMedSoundEnabled(enabled: boolean): void {
   } catch {}
 }
 
+export function isGalacticSoundPlaying(): boolean {
+  return Date.now() < activePlaybackUntil;
+}
+
 /**
  * Plays a futuristic, polyphonic galactic space chime with cosmic shimmer pad,
  * crystalline lydian arpeggio, and spatial echo delay.
+ * Returns true if playback started, false if muted or already playing (prevents overlap).
  */
-export function playGalacticMedicationSound(forcePlay: boolean = false): void {
-  if (typeof window === 'undefined') return;
-  if (!forcePlay && !isGalacticMedSoundEnabled()) return;
+export function playGalacticMedicationSound(forcePlay: boolean = false): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!forcePlay && !isGalacticMedSoundEnabled()) return false;
+
+  const nowMs = Date.now();
+  if (nowMs < activePlaybackUntil) {
+    return false;
+  }
+  activePlaybackUntil = nowMs + GALACTIC_SOUND_DURATION_MS;
 
   try {
     if (navigator.vibrate) {
@@ -88,7 +102,7 @@ export function playGalacticMedicationSound(forcePlay: boolean = false): void {
 
   try {
     const ctx = getAudioContext();
-    if (!ctx) return;
+    if (!ctx) return false;
     if (ctx.state === 'suspended') {
       void ctx.resume();
     }
@@ -207,7 +221,9 @@ export function playGalacticMedicationSound(forcePlay: boolean = false): void {
 
     warpOsc.start(now + 0.72);
     warpOsc.stop(now + 1.6);
+    return true;
   } catch {
-    // AudioContext blocked or unsupported
+    activePlaybackUntil = 0;
+    return false;
   }
 }

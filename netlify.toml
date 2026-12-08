@@ -20,6 +20,11 @@
   status = 200
 
 [[redirects]]
+  from = "/api/traveler/*"
+  to = "/.netlify/functions/traveler/:splat"
+  status = 200
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
