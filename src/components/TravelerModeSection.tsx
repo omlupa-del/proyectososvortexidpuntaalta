@@ -711,37 +711,39 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
         <div className="px-4 pb-4 pt-2 border-t border-sky-300 dark:border-cyan-500/30 space-y-4 animate-fade-in">
           {/* 1. Live Location & Destination Search */}
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f] space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <span className="text-[11px] font-bold text-sky-700 dark:text-cyan-300 block">
-                  {manualOrigin ? 'Localidad fijada para tu búsqueda' : 'Tu ubicación detectada'}
+            <div className="flex flex-col items-center text-center gap-2">
+              <div className="w-full flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center">
+                <span className="text-[11px] font-bold text-sky-700 dark:text-cyan-300 shrink-0">
+                  {manualOrigin ? 'Localidad fijada:' : 'Tu ubicación detectada:'}
                 </span>
                 {manualOrigin ? (
-                  <p className="text-xs font-semibold text-sky-800 dark:text-cyan-200 mt-0.5">
-                    {manualOrigin.place.displayLabel} ·{' '}
+                  <p className="text-xs font-semibold text-sky-800 dark:text-cyan-200 flex flex-wrap items-center justify-center gap-x-1.5">
+                    <span>{manualOrigin.place.displayLabel}</span>
                     <span className="font-mono tabular-nums text-[11px]">
-                      {manualOrigin.coords.lat.toFixed(4)}, {manualOrigin.coords.lng.toFixed(4)}
+                      · {manualOrigin.coords.lat.toFixed(4)}, {manualOrigin.coords.lng.toFixed(4)}
                     </span>
                   </p>
                 ) : accurateDeviceCoords ? (
-                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
-                    {activePlace?.displayLabel || 'Detectando ciudad y provincia…'} ·{' '}
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center justify-center gap-x-1.5">
+                    <span>{activePlace?.displayLabel || 'Detectando ciudad y provincia…'}</span>
                     <span className="font-mono tabular-nums text-[11px] text-sky-800 dark:text-cyan-200">
-                      {accurateDeviceCoords.lat.toFixed(4)}, {accurateDeviceCoords.lng.toFixed(4)}
+                      · {accurateDeviceCoords.lat.toFixed(4)}, {accurateDeviceCoords.lng.toFixed(4)}
                     </span>
-                    {freshness?.accuracyMeters ? ` (±${freshness.accuracyMeters}m` : ' ('}
-                    {freshness?.ageLabel ? ` · ${freshness.ageLabel})` : ')'}
+                    <span className="text-[11px]">
+                      {freshness?.accuracyMeters ? `(±${freshness.accuracyMeters}m` : '('}
+                      {freshness?.ageLabel ? ` · ${freshness.ageLabel})` : ')'}
+                    </span>
                   </p>
                 ) : coarseHintCoords ? (
-                  <div className="mt-0.5 space-y-1.5">
-                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-start gap-1.5 leading-snug">
-                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 inline-flex items-center justify-center gap-1.5 leading-snug">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
                       <span>
                         Señal aproximada de red
                         {typeof coarseHintCoords.accuracy === 'number'
                           ? ` (±${Math.max(1, Math.round(coarseHintCoords.accuracy / 1000))} km)`
                           : ''}
-                        {coarseCityLabel ? ` cerca de ${coarseCityLabel}` : ''}. Activá el GPS del teléfono o elegí tu ciudad para ver servicios exactos.
+                        {coarseCityLabel ? ` cerca de ${coarseCityLabel}` : ''}. Activá el GPS o elegí tu ciudad.
                       </span>
                     </p>
                     {coarseCityLabel && (
@@ -750,18 +752,18 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                         onClick={handleUseCoarseArea}
                         className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/70 dark:hover:bg-amber-900/70 border border-amber-400/60 text-amber-900 dark:text-amber-200 text-xs font-bold transition"
                       >
-                        Buscar servicios cerca de {coarseCityLabel}
+                        Buscar cerca de {coarseCityLabel}
                       </button>
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 mt-0.5">
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
                     {gpsStatus || 'Activá el GPS o escribí la ciudad o provincia donde estás.'}
                   </p>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 shrink-0">
                 {manualOrigin && (
                   <button
                     type="button"
