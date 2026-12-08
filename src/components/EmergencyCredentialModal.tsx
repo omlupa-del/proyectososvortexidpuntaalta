@@ -18,7 +18,6 @@ import {
   CheckCircle2,
   User,
   ShieldCheck,
-  Tag,
   Link2,
   BadgeCheck,
   Award
@@ -40,6 +39,7 @@ import { getEffectiveOrigin } from '../utils/systemConfig';
 import { playChirp } from '../utils/callHandler';
 import { generateVortexQrDataUrl, renderVortexQrToCanvas } from '../utils/vortexQrGenerator';
 import { getMedicalValidationStatus } from './BloodAndDonorFields';
+import { REAL_KEYCHAIN_PHOTO_SRC } from './KeychainGiftBanner';
 
 interface EmergencyCredentialModalProps {
   isOpen: boolean;
@@ -996,10 +996,15 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
             {/* Practical Physical Correlative Keychain Linking Card */}
             <div className="p-3.5 rounded-2xl bg-gradient-to-r from-white dark:from-[#0b1d46] to-slate-50 dark:to-[#071536] border border-blue-400 dark:border-[#1e5bff]/60 shadow-lg">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/50 flex items-center justify-center text-amber-700 dark:text-amber-300 shrink-0 mt-0.5">
-                    <Tag className="w-4 h-4" />
-                  </div>
+                <div className="flex items-start gap-3">
+                  <img
+                    src={REAL_KEYCHAIN_PHOTO_SRC}
+                    alt="Llavero físico real Vortex ID SOS"
+                    loading="eager"
+                    decoding="sync"
+                    referrerPolicy="no-referrer"
+                    className="w-12 h-auto rounded-xl border border-amber-300/80 dark:border-amber-400/60 shadow-sm shrink-0 object-contain bg-[#050d24]"
+                  />
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
@@ -1010,7 +1015,7 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
                           #{record.keychainId} VINCULADO
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-500/20 text-blue-300 border border-blue-500/40">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/40">
                           Sin asociar
                         </span>
                       )}
