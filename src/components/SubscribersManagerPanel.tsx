@@ -12,7 +12,8 @@ import {
   Check,
   X,
   DatabaseBackup,
-  ShieldCheck
+  ShieldCheck,
+  Gift
 } from 'lucide-react';
 import {
   SubscriberData,
@@ -26,9 +27,11 @@ import {
   buildSubscriberWhatsAppUrl,
   exportSubscribersCsv,
   isSubscriberOverdue,
+  isSubscriberBonified,
   isDateExpiredOnly,
   getTodayIsoDate,
-  addOneMonthIsoDate
+  addOneMonthIsoDate,
+  addMonthsIsoDate
 } from '../utils/subscribersService';
 import { SystemConfig, formatCurrency } from '../utils/systemConfig';
 import { playChirp } from '../utils/callHandler';
@@ -42,7 +45,7 @@ interface SubscribersManagerPanelProps {
   onCountsChange?: (total: number, overdue: number) => void;
 }
 
-type SubscriberFilterTab = 'all' | 'al_dia' | 'adeuda' | 'prueba' | 'baja';
+type SubscriberFilterTab = 'all' | 'al_dia' | 'bonificado' | 'adeuda' | 'prueba' | 'baja';
 
 interface SubscriberFormState {
   id: string;
@@ -102,6 +105,9 @@ function getPaymentStatusMeta(sub: SubscriberData): {
   if (isDateExpiredOnly(sub)) {
     return { glyph: '▲', label: 'Vencido', textClass: 'text-amber-700 dark:text-amber-400' };
   }
+  if (sub.paymentStatus === 'al_dia' && isSubscriberBonified(sub)) {
+    return { glyph: '★', label: 'Bonificado', textClass: 'text-violet-700 dark:text-violet-300' };
+  }
   if (sub.paymentStatus === 'al_dia') {
     return { glyph: '●', label: 'Al Día', textClass: 'text-emerald-700 dark:text-emerald-400' };
   }
@@ -134,6 +140,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
     null
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [bonifyTargetId, setBonifyTargetId] = useState<string | null>(null);
   const formSectionRef = useRef<HTMLDivElement>(null);
   const onCountsChangeRef = useRef(onCountsChange);
   onCountsChangeRef.current = onCountsChange;
@@ -179,6 +186,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
 
   const metrics = useMemo(() => {
     let alDiaCount = 0;
+    let bonifiedCount = 0;
     let overdueCount = 0;
     let trialOrOffCount = 0;
     let collectedMonthly = 0;
@@ -190,6 +198,9 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
         pendingDebt += Number(s.monthlyFee) || 0;
       } else if (s.paymentStatus === 'al_dia') {
         alDiaCount++;
+        if (isSubscriberBonified(s)) {
+          bonifiedCount++;
+        }
         collectedMonthly += Number(s.monthlyFee) || 0;
       } else {
         trialOrOffCount++;
@@ -199,6 +210,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
     return {
       total: subscribers.length,
       alDiaCount,
+      bonifiedCount,
       overdueCount,
       trialOrOffCount,
       collectedMonthly,
@@ -214,6 +226,12 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
     const q = searchQuery.trim().toLowerCase();
     return subscribers.filter((sub) => {
       if (filterTab === 'al_dia' && (sub.paymentStatus !== 'al_dia' || isSubscriberOverdue(sub))) {
+        return false;
+      }
+      if (
+        filterTab === 'bonificado' &&
+        (!isSubscriberBonified(sub) || sub.paymentStatus !== 'al_dia' || isSubscriberOverdue(sub))
+      ) {
         return false;
       }
       if (filterTab === 'adeuda' && !isSubscriberOverdue(sub)) {
@@ -236,6 +254,25 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
   const handleOpenNew = () => {
     playChirp('click');
     setFormState(createEmptyForm(systemConfig.monthlyFee));
+    setIsFormOpen(true);
+    setTimeout(() => {
+      formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 40);
+  };
+
+  const handleOpenNewBonified = () => {
+    playChirp('click');
+    const today = getTodayIsoDate();
+    setFormState({
+      ...createEmptyForm(systemConfig.monthlyFee),
+      paymentStatus: 'al_dia',
+      paymentMethod: 'bonificado',
+      monthlyFee: 0,
+      lastPaymentAmount: 0,
+      lastPaymentDate: today,
+      nextDueDate: addMonthsIsoDate(today, 12),
+      notes: 'Suscripción 100% bonificada'
+    });
     setIsFormOpen(true);
     setTimeout(() => {
       formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -330,21 +367,60 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
     const today = getTodayIsoDate();
     const baseNext =
       sub.nextDueDate && sub.nextDueDate >= today ? sub.nextDueDate : today;
+    const feeToCharge = sub.monthlyFee > 0 ? sub.monthlyFee : systemConfig.monthlyFee;
     const updated: SubscriberData = {
       ...sub,
       paymentStatus: 'al_dia',
+      paymentMethod: sub.paymentMethod === 'bonificado' ? 'mercadopago' : (sub.paymentMethod || 'mercadopago'),
+      monthlyFee: feeToCharge,
       lastPaymentDate: today,
-      lastPaymentAmount: sub.monthlyFee || systemConfig.monthlyFee,
+      lastPaymentAmount: feeToCharge,
       nextDueDate: addOneMonthIsoDate(baseNext),
       updatedAt: new Date().toISOString()
     };
     const res = await saveSubscriberRecord(updated, adminPin);
     setSubscribers((prev) => prev.map((s) => (s.id === res.subscriber.id ? res.subscriber : s)));
     setCloudSynced(res.syncedToCloud);
+    setBonifyTargetId(null);
     playChirp('success');
     showBanner(
       'ok',
       `Pago registrado para ${sub.fullName}. Próximo vencimiento: ${res.subscriber.nextDueDate}.`
+    );
+  };
+
+  const handleQuickBonify = async (sub: SubscriberData, months: number) => {
+    playChirp('click');
+    const today = getTodayIsoDate();
+    const baseNext =
+      sub.nextDueDate && sub.nextDueDate >= today ? sub.nextDueDate : today;
+    const nextDue = addMonthsIsoDate(baseNext, months);
+    const periodLabel = months === 12 ? '1 año' : `${months} ${months === 1 ? 'mes' : 'meses'}`;
+    const cleanedPrevNotes = (sub.notes || '')
+      .replace(/\s*·?\s*Bonificado \([^)]+\) el \d{4}-\d{2}-\d{2}/g, '')
+      .trim();
+    const bonifyTag = `Bonificado (${periodLabel}) el ${today}`;
+    const nextNotes = cleanedPrevNotes ? `${cleanedPrevNotes} · ${bonifyTag}` : bonifyTag;
+
+    const updated: SubscriberData = {
+      ...sub,
+      paymentStatus: 'al_dia',
+      paymentMethod: 'bonificado',
+      monthlyFee: 0,
+      lastPaymentAmount: 0,
+      lastPaymentDate: today,
+      nextDueDate: nextDue,
+      notes: nextNotes.slice(0, 500),
+      updatedAt: new Date().toISOString()
+    };
+    const res = await saveSubscriberRecord(updated, adminPin);
+    setSubscribers((prev) => prev.map((s) => (s.id === res.subscriber.id ? res.subscriber : s)));
+    setCloudSynced(res.syncedToCloud);
+    setBonifyTargetId(null);
+    playChirp('success');
+    showBanner(
+      'ok',
+      `${sub.fullName} bonificado ($0) por ${periodLabel}. Vigente hasta ${res.subscriber.nextDueDate}. Ya podés enviarle el Código de Alta por WhatsApp.`
     );
   };
 
@@ -358,6 +434,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
     const res = await saveSubscriberRecord(updated, adminPin);
     setSubscribers((prev) => prev.map((s) => (s.id === res.subscriber.id ? res.subscriber : s)));
     setCloudSynced(res.syncedToCloud);
+    setBonifyTargetId(null);
     showBanner('warn', `${sub.fullName} marcado como ADEUDA.`);
   };
 
@@ -457,6 +534,16 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
             >
               <Download className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
               <span>Exportar CSV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenNewBonified}
+              title="Dar de alta un suscriptor con suscripción 100% bonificada ($0)"
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-violet-100 dark:bg-violet-500/15 hover:bg-violet-200 dark:hover:bg-violet-500/25 border border-violet-400/50 text-xs font-semibold text-violet-800 dark:text-violet-200 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Gift className="w-3.5 h-3.5 text-violet-700 dark:text-violet-300" />
+              <span>Alta Bonificada</span>
             </button>
 
             <button
@@ -626,7 +713,9 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
               </div>
 
               <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Cuota Mensual ($ ARS)</label>
+                <label className="block text-slate-700 dark:text-slate-300 mb-1">
+                  Cuota Mensual ($ ARS){formState.paymentMethod === 'bonificado' && formState.monthlyFee === 0 ? ' · Bonificado' : ''}
+                </label>
                 <input
                   type="number"
                   min={0}
@@ -643,18 +732,33 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                 <label className="block text-slate-700 dark:text-slate-300 mb-1">Medio de Pago</label>
                 <select
                   value={formState.paymentMethod}
-                  onChange={(e) =>
-                    setFormState((p) => ({
-                      ...p,
-                      paymentMethod: e.target.value as SubscriberPaymentMethod
-                    }))
-                  }
+                  onChange={(e) => {
+                    const nextMethod = e.target.value as SubscriberPaymentMethod;
+                    setFormState((p) => {
+                      if (nextMethod === 'bonificado') {
+                        return {
+                          ...p,
+                          paymentMethod: nextMethod,
+                          paymentStatus: 'al_dia',
+                          monthlyFee: 0,
+                          lastPaymentAmount: 0
+                        };
+                      }
+                      const restoredFee = p.monthlyFee === 0 ? systemConfig.monthlyFee : p.monthlyFee;
+                      return {
+                        ...p,
+                        paymentMethod: nextMethod,
+                        monthlyFee: restoredFee,
+                        lastPaymentAmount: p.lastPaymentAmount === 0 ? restoredFee : p.lastPaymentAmount
+                      };
+                    });
+                  }}
                   className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 >
                   <option value="mercadopago">Mercado Pago / Alias</option>
                   <option value="transferencia">Transferencia CBU/CVU</option>
                   <option value="efectivo">Efectivo</option>
-                  <option value="bonificado">Bonificado</option>
+                  <option value="bonificado">Bonificado ($0 sin cargo)</option>
                 </select>
               </div>
 
@@ -767,10 +871,15 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
           </div>
 
           <div className="p-3">
-            <span className="text-[11px] text-slate-600 dark:text-slate-400 block">Al Día (Pagaron)</span>
+            <span className="text-[11px] text-slate-600 dark:text-slate-400 block">Al Día / Bonificados</span>
             <div className="flex items-baseline justify-between gap-2 mt-0.5">
               <span className="text-lg font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                 {metrics.alDiaCount}
+                {metrics.bonifiedCount > 0 && (
+                  <span className="ml-1.5 text-[11px] font-medium text-violet-700 dark:text-violet-300">
+                    ({metrics.bonifiedCount} bonif.)
+                  </span>
+                )}
               </span>
               <span className="text-xs font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
                 {formatCurrency(metrics.collectedMonthly)}
@@ -809,6 +918,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
             {[
               { id: 'all' as SubscriberFilterTab, label: `Todos (${metrics.total})` },
               { id: 'al_dia' as SubscriberFilterTab, label: `Al Día (${metrics.alDiaCount})` },
+              { id: 'bonificado' as SubscriberFilterTab, label: `Bonificados (${metrics.bonifiedCount})` },
               { id: 'adeuda' as SubscriberFilterTab, label: `Adeudan (${metrics.overdueCount})` },
               { id: 'prueba' as SubscriberFilterTab, label: 'Prueba' },
               { id: 'baja' as SubscriberFilterTab, label: 'Baja' }
@@ -962,9 +1072,15 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                       </td>
 
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        <div className="font-semibold text-slate-900 dark:text-white">
-                          {formatCurrency(sub.monthlyFee)}
-                        </div>
+                        {isSubscriberBonified(sub) && sub.monthlyFee === 0 ? (
+                          <div className="font-semibold text-violet-700 dark:text-violet-300">
+                            $ 0 · Bonif.
+                          </div>
+                        ) : (
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            {formatCurrency(sub.monthlyFee)}
+                          </div>
+                        )}
                         <div className="text-[11px] text-slate-500 capitalize">
                           {sub.planType || 'individual'}
                         </div>
@@ -989,6 +1105,41 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                               No
                             </button>
                           </div>
+                        ) : bonifyTargetId === sub.id ? (
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <span className="text-[11px] font-medium text-violet-700 dark:text-violet-300 mr-0.5">
+                              Bonificar:
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickBonify(sub, 1)}
+                              className="px-2 py-1 rounded bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold"
+                            >
+                              1 mes
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickBonify(sub, 3)}
+                              className="px-2 py-1 rounded bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold"
+                            >
+                              3 meses
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickBonify(sub, 12)}
+                              className="px-2 py-1 rounded bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold"
+                            >
+                              1 año
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setBonifyTargetId(null)}
+                              title="Cancelar"
+                              className="p-1 rounded bg-white dark:bg-[#0E1627] border border-slate-200 dark:border-[#1C2A45] text-slate-600 dark:text-slate-300"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         ) : (
                           <div className="inline-flex items-center justify-end gap-1">
                             <button
@@ -999,6 +1150,19 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                             >
                               <CheckCircle2 className="w-3 h-3" />
                               <span>Pagó</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playChirp('click');
+                                setBonifyTargetId(sub.id);
+                              }}
+                              title="Bonificar suscripción sin cargo ($0)"
+                              className="px-2 py-1 rounded-md bg-violet-100 dark:bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-700 dark:text-violet-300 text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Gift className="w-3 h-3" />
+                              <span>Bonificar</span>
                             </button>
 
                             {!overdue && sub.paymentStatus !== 'baja' && (

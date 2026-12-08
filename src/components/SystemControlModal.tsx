@@ -35,7 +35,8 @@ import {
   BellRing,
   AlertTriangle,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Gift
 } from 'lucide-react';
 import { ColegioDutyImporterModal, ColegioEmailDraftInput } from './ColegioDutyImporterModal';
 import {
@@ -167,6 +168,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   const [keychainCount, setKeychainCount] = useState<number>(1);
   const [copiedAlias, setCopiedAlias] = useState<boolean>(false);
   const [copiedWhatsAppReply, setCopiedWhatsAppReply] = useState<boolean>(false);
+  const [copiedBonifiedReply, setCopiedBonifiedReply] = useState<boolean>(false);
   const [activationCodeInput, setActivationCodeInput] = useState<string>(() => getCachedAdminActivationCode());
   const [isDutyImporterOpen, setIsDutyImporterOpen] = useState<boolean>(false);
   const [useDraftForImporter, setUseDraftForImporter] = useState<boolean>(false);
@@ -695,6 +697,18 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     navigator.clipboard.writeText(msg);
     setCopiedWhatsAppReply(true);
     setTimeout(() => setCopiedWhatsAppReply(false), 2500);
+  };
+
+  const handleCopyBonifiedWhatsAppReply = () => {
+    playChirp('click');
+    const codeToShare = (activationCodeInput || DEFAULT_ACTIVATION_CODE).trim().toUpperCase();
+    const msg =
+      `¡Hola! Te regalamos una *Suscripción 100% Bonificada ($0)* en Vortex ID Punta Alta 🎁✅\n\n` +
+      `🔑 Tu *Código de Alta sin cargo* es: *${codeToShare}*\n\n` +
+      `Ingresalo en la app para desbloquear gratis la carga de tu foto, grupo sanguíneo, alergias y descargar tu QR personal para pantalla bloqueada.`;
+    navigator.clipboard.writeText(msg);
+    setCopiedBonifiedReply(true);
+    setTimeout(() => setCopiedBonifiedReply(false), 2500);
   };
 
   const handleRunGpsDiagnostic = () => {
@@ -1594,6 +1608,15 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                         >
                           {copiedWhatsAppReply ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                           <span>{copiedWhatsAppReply ? 'Respuesta Copiada' : 'Copiar Respuesta WhatsApp'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCopyBonifiedWhatsAppReply}
+                          title="Copiar mensaje con Código de Alta sin cargo para suscripciones bonificadas"
+                          className="py-2 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                        >
+                          {copiedBonifiedReply ? <Check className="w-3.5 h-3.5" /> : <Gift className="w-3.5 h-3.5" />}
+                          <span>{copiedBonifiedReply ? 'Alta Bonificada Copiada' : 'Copiar Alta Bonificada'}</span>
                         </button>
                       </div>
                     </div>

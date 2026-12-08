@@ -28,18 +28,25 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
-export function addOneMonthIsoDate(baseIsoDate?: string): string {
+export function addMonthsIsoDate(baseIsoDate?: string, months = 1): string {
   const clean = (baseIsoDate || '').trim();
   const base = /^\d{4}-\d{2}-\d{2}$/.test(clean)
     ? new Date(`${clean}T12:00:00`)
     : new Date();
   const next = new Date(base.getTime());
-  const targetMonth = next.getMonth() + 1;
-  next.setMonth(targetMonth);
+  next.setMonth(next.getMonth() + Math.max(1, Math.round(months)));
   const y = next.getFullYear();
   const m = String(next.getMonth() + 1).padStart(2, '0');
   const d = String(next.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function addOneMonthIsoDate(baseIsoDate?: string): string {
+  return addMonthsIsoDate(baseIsoDate, 1);
+}
+
+export function isSubscriberBonified(sub: SubscriberData): boolean {
+  return sub.paymentMethod === 'bonificado';
 }
 
 export function isSubscriberOverdue(sub: SubscriberData): boolean {
@@ -361,9 +368,10 @@ export function buildSubscriberWhatsAppUrl(
   activationCode?: string
 ): string {
   const digits = formatAdminWhatsAppNumber(sub.phone);
-  const feeStr = formatCurrency(sub.monthlyFee || config.monthlyFee);
+  const feeStr = formatCurrency(sub.monthlyFee > 0 ? sub.monthlyFee : config.monthlyFee);
   const alias = config.paymentAlias || 'vortex.id.auxilio';
   const overdue = isSubscriberOverdue(sub);
+  const bonified = isSubscriberBonified(sub);
 
   let text = '';
   if (overdue) {
@@ -374,6 +382,17 @@ export function buildSubscriberWhatsAppUrl(
       `${sub.nextDueDate ? `• Vencimiento: ${sub.nextDueDate}\n` : ''}` +
       `• Alias Mercado Pago / Banco: *${alias}*\n\n` +
       `Cuando realices la transferencia envianos el comprobante por este medio para mantener tu servicio activo 24hs. ¡Muchas gracias!`;
+  } else if (bonified) {
+    const codePart = activationCode
+      ? `\n🔑 Tu Código de Alta sin cargo es: *${activationCode.trim().toUpperCase()}*\n`
+      : '';
+    text =
+      `Hola *${sub.fullName}*! Te confirmamos desde *Vortex ID Punta Alta* 🎁\n\n` +
+      `Tu suscripción fue *100% BONIFICADA ($0)* por administración ✅\n` +
+      `${sub.keychainId ? `• Llavero vinculado: *#${sub.keychainId}*\n` : ''}` +
+      `${sub.nextDueDate ? `• Vigencia bonificada hasta: *${sub.nextDueDate}*\n` : ''}` +
+      `${codePart}` +
+      `Ingresá ese código en la app para activar tu Ficha SOS y contar con el servicio sin costo. ¡Gracias por ser parte!`;
   } else {
     const codePart = activationCode
       ? `\n🔑 Tu Código de Alta es: *${activationCode.trim().toUpperCase()}*\n`
@@ -420,6 +439,7 @@ export function exportSubscribersCsv(subscribers: SubscriberData[]): string {
   const statusText = (s: SubscriberData) => {
     if (s.paymentStatus === 'adeuda') return 'ADEUDA';
     if (isDateExpiredOnly(s)) return 'VENCIDO';
+    if (s.paymentStatus === 'al_dia' && isSubscriberBonified(s)) return 'BONIFICADO';
     if (s.paymentStatus === 'al_dia') return 'AL DIA';
     if (s.paymentStatus === 'prueba') return 'PRUEBA';
     return 'BAJA';
