@@ -1638,9 +1638,14 @@ async function startServer() {
   // --- Push Notifications API ---
   const ALERTS_FILE = path.join(__dirname, '.alerts_db.json');
   let pushAlerts: any[] = [];
+  const isLegacyPlaceholderAlert = (item: any) => {
+    const hay = `${item?.title || ''} ${item?.body || ''}`.toLowerCase();
+    return hay.includes('farmacia del pueblo') || hay.includes('paso 498');
+  };
   try {
     if (fs.existsSync(ALERTS_FILE)) {
-      pushAlerts = JSON.parse(fs.readFileSync(ALERTS_FILE, 'utf-8'));
+      const parsed = JSON.parse(fs.readFileSync(ALERTS_FILE, 'utf-8'));
+      pushAlerts = Array.isArray(parsed) ? parsed.filter((item) => !isLegacyPlaceholderAlert(item)) : [];
     }
   } catch {
     pushAlerts = [];
@@ -1656,7 +1661,7 @@ async function startServer() {
 
   // Get push notification alert history
   app.get('/api/push/history', (_req: Request, res: Response) => {
-    res.json({ success: true, alerts: pushAlerts });
+    res.json({ success: true, alerts: pushAlerts.filter((item) => !isLegacyPlaceholderAlert(item)) });
   });
 
   // Real-time System Telemetry & Gemini API Probe (cached 30s unless ?force=1)

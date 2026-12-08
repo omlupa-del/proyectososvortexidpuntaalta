@@ -15,6 +15,7 @@ export interface PushAlert {
   dataUrl?: string;
   author?: string;
   urgent?: boolean;
+  deliveredNative?: boolean;
 }
 
 const STORAGE_KEY_ALERTS = 'vortex_push_alerts_history';
@@ -33,6 +34,27 @@ export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
   weatherAlerts: true,
   serviceAlerts: true
 };
+
+/**
+ * Filter out legacy test/placeholder entries that do not match real Punta Alta pharmacies.
+ */
+export function isLegacyInvalidPushAlert(alert: Partial<PushAlert> | null | undefined): boolean {
+  if (!alert) return true;
+  const hay = `${alert.title || ''} ${alert.body || ''}`.toLowerCase();
+  return hay.includes('farmacia del pueblo') || hay.includes('paso 498');
+}
+
+export function sanitizePushAlerts(alerts: PushAlert[]): PushAlert[] {
+  const seen = new Set<string>();
+  const cleaned: PushAlert[] = [];
+  for (const item of alerts) {
+    if (!item || !item.id || isLegacyInvalidPushAlert(item)) continue;
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    cleaned.push(item);
+  }
+  return cleaned.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+}
 
 let swRegistration: ServiceWorkerRegistration | null = null;
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
@@ -185,40 +207,48 @@ export function savePushPreferences(prefs: PushPreferences): void {
   }
 }
 
-/**
- * Retrieve push alert history
- */
-export function getPushHistory(): PushAlert[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_ALERTS);
-    if (raw) {
-      const parsed = JSON.parse(raw) as PushAlert[];
-      return parsed.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-    }
-  } catch {
-    // ignore
-  }
-
-  // Prepopulate default recent critical alerts for Punta Alta
-  const initialAlerts: PushAlert[] = [
+function buildInitialCivicAlerts(): PushAlert[] {
+  return [
     {
       id: 'alert-01',
       type: 'pharmacy',
-      title: '💊 Farmacias de Turno Activas en Punta Alta',
-      body: 'Guardia oficial 24hs (08:30 a 08:30 hs) actualizada con geolocalización y cálculo Haversine en vivo.',
+      title: '💊 Turno Farmacéutico Oficial · Punta Alta',
+      body: 'Guardia 24hs (08:30 a 08:30 hs) sincronizada con las 20 farmacias reales de Coronel Rosales.',
       timestamp: new Date().toISOString(),
       urgent: false
     },
     {
       id: 'alert-02',
       type: 'emergency',
-      title: '🚨 Guardia de Salud SAME 107 Punta Alta',
-      body: 'Canal de auxilio rápido activado. Tocá el botón de 1 toque ante emergencias médicas en la vía pública.',
+      title: '🚨 Red de Auxilio SAME 107 · Defensa Civil 103',
+      body: 'Canales de emergencia médica y protección ciudadana operativos las 24hs en todo el distrito.',
       timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
       urgent: true
     }
   ];
+}
 
+/**
+ * Retrieve push alert history (scrubbing any outdated placeholder records)
+ */
+export function getPushHistory(): PushAlert[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_ALERTS);
+    if (raw) {
+      const parsed = JSON.parse(raw) as PushAlert[];
+      if (Array.isArray(parsed)) {
+        const cleaned = sanitizePushAlerts(parsed);
+        if (cleaned.length !== parsed.length) {
+          localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(cleaned));
+        }
+        return cleaned;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const initialAlerts = buildInitialCivicAlerts();
   try {
     localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(initialAlerts));
   } catch {
@@ -232,9 +262,10 @@ export function getPushHistory(): PushAlert[] {
  * Save alert to history
  */
 export function saveAlertToHistory(alert: PushAlert): void {
+  if (isLegacyInvalidPushAlert(alert)) return;
   try {
     const history = getPushHistory();
-    const updated = [alert, ...history.filter((a) => a.id !== alert.id)].slice(0, 50);
+    const updated = sanitizePushAlerts([alert, ...history]).slice(0, 50);
     localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent('vortex_alerts_updated', { detail: updated }));
   } catch {
@@ -243,8 +274,50 @@ export function saveAlertToHistory(alert: PushAlert): void {
 }
 
 /**
+ * Remove a single alert from local history
+ */
+export function deletePushAlert(id: string): PushAlert[] {
+  try {
+    const updated = getPushHistory().filter((item) => item.id !== id);
+    localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent('vortex_alerts_updated', { detail: updated }));
+    return updated;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Clear local push alert history
+ */
+export function clearPushHistory(): PushAlert[] {
+  try {
+    localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify([]));
+    window.dispatchEvent(new CustomEvent('vortex_alerts_updated', { detail: [] }));
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+async function resolveReadyServiceWorker(timeoutMs = 1500): Promise<ServiceWorkerRegistration | null> {
+  if (swRegistration) return swRegistration;
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    const reg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs))
+    ]);
+    if (reg) swRegistration = reg;
+    return reg;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Send / Trigger a Push Notification
- * Broadcasts to Service Worker and to backend server
+ * Broadcasts to Service Worker and optionally syncs with backend server
  */
 export async function triggerPushNotification(params: {
   type: PushAlertType;
@@ -253,6 +326,7 @@ export async function triggerPushNotification(params: {
   dataUrl?: string;
   urgent?: boolean;
   adminPin?: string;
+  localOnly?: boolean;
 }): Promise<PushAlert> {
   const alert: PushAlert = {
     id: `vtx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -261,16 +335,17 @@ export async function triggerPushNotification(params: {
     body: params.body,
     timestamp: new Date().toISOString(),
     dataUrl: params.dataUrl || '/',
-    urgent: params.urgent ?? (params.type === 'emergency')
+    urgent: params.urgent ?? (params.type === 'emergency'),
+    deliveredNative: false
   };
 
   // 1. Save locally in history
   saveAlertToHistory(alert);
 
-  // 2. Trigger native browser push notification via Service Worker
-  try {
-    if ('serviceWorker' in navigator) {
-      const reg = swRegistration || (await navigator.serviceWorker.ready);
+  // 2. Trigger native browser push notification via Service Worker or Notification API
+  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+    try {
+      const reg = await resolveReadyServiceWorker(1500);
       if (reg && 'showNotification' in reg) {
         let vibration = [200, 100, 200];
         if (alert.type === 'emergency') {
@@ -286,33 +361,38 @@ export async function triggerPushNotification(params: {
           data: { url: alert.dataUrl },
           requireInteraction: alert.type === 'emergency'
         } as unknown as NotificationOptions);
+        alert.deliveredNative = true;
+      } else {
+        new Notification(alert.title, {
+          body: alert.body,
+          icon: '/icon-192.png?v=36',
+          tag: alert.id
+        });
+        alert.deliveredNative = true;
       }
-    } else if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(alert.title, {
-        body: alert.body,
-        icon: '/icon-192.png?v=36'
-      });
+    } catch (err) {
+      console.warn('Native push notification error:', err);
     }
-  } catch (err) {
-    console.warn('Native push notification error:', err);
   }
 
-  // 3. Sync to server API so connected clients also receive the alert
-  try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (params.adminPin) {
-      headers['x-admin-pin'] = params.adminPin;
+  // 3. Sync to server API when this is a real/admin broadcast (skip local device tests to avoid spurious 401s)
+  if (!params.localOnly) {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (params.adminPin) {
+        headers['x-admin-pin'] = params.adminPin;
+      }
+      const res = await fetch('/api/push/broadcast', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(alert)
+      });
+      if (!res.ok) {
+        console.warn('Push broadcast server response:', res.status);
+      }
+    } catch {
+      // ignore offline sync errors
     }
-    const res = await fetch('/api/push/broadcast', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(alert)
-    });
-    if (!res.ok) {
-      console.warn('Push broadcast server response:', res.status);
-    }
-  } catch {
-    // ignore
   }
 
   return alert;
