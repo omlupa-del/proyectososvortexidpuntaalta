@@ -29,6 +29,7 @@ import {
   verifyMercadoPagoPaymentClient
 } from '../utils/systemConfig';
 import { playChirp, openExternalUrl } from '../utils/callHandler';
+import { KeychainGiftBanner } from './KeychainGiftBanner';
 
 export interface MercadoPagoReturnFeedback {
   state: 'idle' | 'verifying' | 'approved' | 'pending' | 'error';
@@ -235,10 +236,14 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
             </div>
           </div>
 
-          <span className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-black/50 border border-amber-300 dark:border-amber-400/50 text-[11px] font-bold text-amber-700 dark:text-amber-300 font-mono">
+            <span className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-black/50 border border-amber-300 dark:border-amber-400/50 text-[11px] font-bold text-amber-700 dark:text-amber-300 font-mono">
             Plan mensual: {feeFormatted}
           </span>
         </div>
+
+        <p className="text-[11px] text-amber-800 dark:text-amber-200 font-medium leading-snug">
+          🎁 Además, al completar y activar tu ficha te llevás tu <strong>llavero con el QR de tu ficha clínica de regalo</strong>.
+        </p>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-300 dark:border-emerald-500/20 text-[11px] text-slate-600 dark:text-[#9db6dd]">
           <div className="flex items-center gap-1.5">
@@ -353,6 +358,9 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
           <strong>Compromiso Comunitario:</strong> Las llamadas de emergencia al <strong>107 / 911</strong>, las farmacias de turno 24hs y el escaneo ante accidentes son <strong>siempre gratuitos</strong>. La membresía mantiene tu ficha cifrada, QR HD para pantalla bloqueada y soporte local.
         </span>
       </div>
+
+      {/* Complimentary QR Clinical Record Keychain Gift */}
+      <KeychainGiftBanner variant="compact" />
 
       {/* Preview Demo before paying */}
       {onPreviewDemoSos && !compact && (

@@ -537,7 +537,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
           </div>
 
           <p className="text-xs text-amber-800 dark:text-amber-100/90 leading-snug">
-            Cubre la instalación, la vinculación del llavero físico numerado, guardado seguro en la nube y asistencia ante accidentes en Punta Alta.
+            Incluye de regalo tu <strong>llavero físico con el QR de tu ficha clínica</strong>, guardado seguro en la nube, instalación asistida y asistencia ante emergencias en Punta Alta.
           </p>
 
           <div className="flex flex-wrap items-center justify-between gap-2">

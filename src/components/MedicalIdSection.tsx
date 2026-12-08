@@ -54,6 +54,7 @@ import { SystemConfig, getStoredSystemConfig, isMembershipUnlockedLocally } from
 import { MembershipGateCard, MercadoPagoReturnFeedback } from './MembershipGateCard';
 import { PersonalPinRecoveryBox } from './PersonalPinRecoveryBox';
 import { DailyMedicationSection } from './DailyMedicationSection';
+import { KeychainGiftBanner } from './KeychainGiftBanner';
 
 interface MedicalIdSectionProps {
   medicalRecord: MedicalRecord | null;
@@ -607,6 +608,16 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             </div>
           )}
 
+          <KeychainGiftBanner
+            keychainId={medicalRecord?.keychainId}
+            isFichaComplete={isFichaComplete}
+            onAction={
+              medicalRecord?.keychainId
+                ? onOpenQrModal
+                : onOpenKeychainModal
+            }
+          />
+
           <DailyMedicationSection
             compact={true}
             defaultExpanded={false}
@@ -848,6 +859,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                   <span>3. Creá tu PIN de 4 números</span>
                 </div>
               </div>
+              <KeychainGiftBanner variant="compact" />
               <div className="pt-2 flex items-center justify-between flex-wrap gap-2 border-t border-slate-300 dark:border-[#1e3f8f]/40">
                 <span className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
                   ¿Querés probar con un ejemplo primero?

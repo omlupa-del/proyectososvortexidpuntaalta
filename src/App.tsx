@@ -1458,7 +1458,7 @@ export default function App() {
                   🔒 Activación de Membresía ({formatCurrency(systemConfig.monthlyFee)}/mes)
                 </span>
                 <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                  ¿Querés cargar tu Ficha Médica SOS y descargar tu QR de bloqueo?
+                  ¿Querés cargar tu Ficha Médica SOS, descargar tu QR de bloqueo y llevarte tu llavero QR de regalo?
                 </p>
                 <p className="text-[11px] text-amber-900 dark:text-amber-100/90">
                   Pagá al instante con Mercado Pago (activación automática) o transferí al Alias <strong className="text-sky-700 dark:text-cyan-300 font-mono">{systemConfig.paymentAlias}</strong> e ingresá tu Código de Alta.

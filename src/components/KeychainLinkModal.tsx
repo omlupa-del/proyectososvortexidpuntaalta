@@ -24,6 +24,7 @@ import {
   generateKeychainUrl
 } from '../utils/medicalData';
 import { playChirp } from '../utils/callHandler';
+import { KeychainGiftBanner } from './KeychainGiftBanner';
 
 interface KeychainLinkModalProps {
   isOpen: boolean;
@@ -256,18 +257,20 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
         ) : (
           /* STATE B: Not Linked yet, or Changing */
           <div className="mt-4 space-y-4">
+            <KeychainGiftBanner variant="compact" />
+
             <div className="p-4 rounded-2xl bg-white dark:bg-[#07122c] border border-amber-300 dark:border-amber-500/60 space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
                 <Tag className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-                <span>¿Cómo funciona?</span>
+                <span>¿Cómo vincular tu llavero de regalo?</span>
               </div>
               <p className="text-xs text-slate-700 dark:text-gray-200 leading-relaxed">
-                Si compraste un llavero físico con QR impreso y número correlativo (ej: <strong>0042</strong> o <strong>0125</strong>), solo tenés que escribir ese número aquí.
+                Con tu alta te obsequiamos un llavero físico con el QR de tu ficha clínica y su número correlativo impreso (ej: <strong>0042</strong> o <strong>0125</strong>). Solo tenés que escribir ese número aquí.
               </p>
               <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-300 dark:border-blue-500/40 text-[11px] text-slate-600 dark:text-[#9db6dd] flex items-start gap-2">
                 <Sparkles className="w-4 h-4 text-sky-700 dark:text-[#37c8ff] shrink-0 mt-0.5" />
                 <span>
-                  <strong>Sin volver a cargar nada:</strong> El sistema enlaza al instante toda la información que ya completaste en tu ficha con ese número de llavero físico.
+                  <strong>Sin volver a cargar nada:</strong> El sistema enlaza al instante toda la información que ya completaste en tu ficha con tu llavero QR de regalo.
                 </span>
               </div>
             </div>

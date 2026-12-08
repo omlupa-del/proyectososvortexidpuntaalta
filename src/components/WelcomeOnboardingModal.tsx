@@ -409,9 +409,9 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
               <div className="w-8 h-8 mx-auto rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-400/35 text-amber-700 dark:text-amber-300 flex items-center justify-center">
                 <KeyRound className="w-4 h-4" aria-hidden="true" />
               </div>
-              <h4 className="text-xs font-bold text-slate-900 dark:text-white">3. QR y Sin Conexión</h4>
+              <h4 className="text-xs font-bold text-slate-900 dark:text-white">3. Llavero QR de Regalo</h4>
               <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] leading-snug">
-                Llavero QR y ficha médica disponibles incluso sin internet.
+                Te regalamos el llavero QR de tu ficha clínica y acceso disponible incluso sin internet.
               </p>
             </div>
           </div>

@@ -831,7 +831,7 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
                 MI QR Y CREDENCIAL
               </h2>
               <p className="text-xs text-sky-700 dark:text-[#37c8ff] font-semibold uppercase tracking-wider">
-                Vortex ID · Llavero de Emergencia
+                Vortex ID · Credencial y Llavero QR de Regalo
               </p>
             </div>
           </div>
@@ -1017,8 +1017,8 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
                     </div>
                     <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] mt-0.5 leading-snug">
                       {record?.keychainId
-                        ? `Tu ficha médica ya está enlazada al llavero físico #${record.keychainId}. No necesitás reescribir nada.`
-                        : '¿Compraste un llavero con número impreso? Vinculalo acá con 1 clic sin volver a escribir tus datos.'}
+                        ? `Tu ficha clínica ya está enlazada al llavero QR de regalo #${record.keychainId}. No necesitás reescribir nada.`
+                        : 'Con tu ficha te obsequiamos un llavero con el QR de tu ficha clínica y su número impreso. Vinculalo acá con 1 clic.'}
                     </p>
                   </div>
                 </div>
