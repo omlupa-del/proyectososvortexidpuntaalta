@@ -19,7 +19,7 @@ import {
   verifyMercadoPagoWebhookSignature,
   VerifiedPaymentResult
 } from './server/mercadoPago.ts';
-import { getUnifiedPuntaAltaWeather } from './server/weather.ts';
+import { getUnifiedPuntaAltaWeather, getUnifiedWeatherReport } from './server/weather.ts';
 import {
   TravelerCategory,
   fetchTravelerOverviewServer,
@@ -1622,18 +1622,40 @@ async function startServer() {
     return res.status(200).json({ received: true });
   });
 
-  // --- Live Meteorological & Severe Weather Alert API (SMN SAZB + Multi-Model Fusion) ---
-  app.get('/api/weather/punta-alta', async (req: Request, res: Response) => {
+  // --- Live Meteorological & Severe Weather Alert API (Nationwide SMN CAP/ACP + Nearest METAR + Multi-Model) ---
+  const handleWeatherRequest = async (req: Request, res: Response) => {
     try {
-      const force = req.query.force === '1';
-      const report = await getUnifiedPuntaAltaWeather(force);
+      const forceRefresh = req.query.force === '1';
+      const rawLat = typeof req.query.lat === 'string' ? Number(req.query.lat) : NaN;
+      const rawLon = typeof req.query.lon === 'string' ? Number(req.query.lon) : NaN;
+      const hasCoords =
+        Number.isFinite(rawLat) &&
+        Number.isFinite(rawLon) &&
+        Math.abs(rawLat) <= 90 &&
+        Math.abs(rawLon) <= 180;
+      const cleanStr = (v: unknown) =>
+        typeof v === 'string' ? v.replace(/[\r\n\t<>]/g, ' ').trim().slice(0, 80) : undefined;
+
+      const report = hasCoords
+        ? await getUnifiedWeatherReport({
+            lat: rawLat,
+            lon: rawLon,
+            label: cleanStr(req.query.label),
+            locality: cleanStr(req.query.locality),
+            province: cleanStr(req.query.province),
+            forceRefresh
+          })
+        : await getUnifiedPuntaAltaWeather(forceRefresh);
+
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ success: true, report });
     } catch (err) {
       console.error('[Weather API Error]', err);
       return res.status(500).json({ success: false, error: 'Error al consultar la estación meteorológica.' });
     }
-  });
+  };
+  app.get('/api/weather/punta-alta', handleWeatherRequest);
+  app.get('/api/weather/live', handleWeatherRequest);
 
   // --- Push Notifications API ---
   const ALERTS_FILE = path.join(__dirname, '.alerts_db.json');

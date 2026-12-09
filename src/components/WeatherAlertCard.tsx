@@ -1,7 +1,7 @@
 /**
  * @module WEATHER_CORE (ENCAPSULATED / PROTECTED)
- * Isolated UI card for Punta Alta live weather & alerts. Do NOT modify during
- * unrelated changes unless explicitly requested by the user.
+ * Isolated UI card for live weather & SMN alerts across Punta Alta and any
+ * traveling location in Argentina. Do NOT modify during unrelated changes.
  */
 import React, { useState, useEffect } from 'react';
 import {
@@ -19,24 +19,74 @@ import {
   Flame,
   Droplets,
   AlertOctagon,
-  Siren
+  Siren,
+  MapPin
 } from 'lucide-react';
 import {
   getLiveWeatherReport,
-  LiveWeatherReport
+  LiveWeatherReport,
+  WeatherTargetLocation
 } from '../utils/weatherService';
+import {
+  Coordinates,
+  isVerifiedEmergencyCoords,
+  isCoarseLocation,
+  isWithinPuntaAltaArea
+} from '../utils/geo';
 import { triggerDirectCall, playChirp } from '../utils/callHandler';
 
-export const WeatherAlertCard: React.FC = () => {
+interface WeatherAlertCardProps {
+  deviceCoords?: Coordinates | null;
+  travelerTarget?: WeatherTargetLocation | null;
+  onClearTravelerTarget?: () => void;
+}
+
+export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
+  deviceCoords = null,
+  travelerTarget = null,
+  onClearTravelerTarget
+}) => {
   const [report, setReport] = useState<LiveWeatherReport | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [expanded, setExpanded] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [preferHomePuntaAlta, setPreferHomePuntaAlta] = useState<boolean>(false);
+
+  const accurateOutsideCoords =
+    deviceCoords &&
+    isVerifiedEmergencyCoords(deviceCoords) &&
+    !isCoarseLocation(deviceCoords) &&
+    !isWithinPuntaAltaArea(deviceCoords)
+      ? deviceCoords
+      : null;
+
+  const detectedTravelTarget: WeatherTargetLocation | null = travelerTarget
+    ? travelerTarget
+    : accurateOutsideCoords
+      ? {
+          lat: accurateOutsideCoords.lat,
+          lng: accurateOutsideCoords.lng,
+          label: accurateOutsideCoords.label || undefined,
+          source: 'gps'
+        }
+      : null;
+
+  const activeTarget: WeatherTargetLocation | null = preferHomePuntaAlta ? null : detectedTravelTarget;
+  const targetKey = activeTarget
+    ? `${activeTarget.lat.toFixed(2)},${activeTarget.lng.toFixed(2)},${activeTarget.label || ''}`
+    : 'punta-alta';
+
+  // Reset manual Punta Alta override automatically whenever user chooses a new destination in Modo Viajero
+  useEffect(() => {
+    if (travelerTarget) {
+      setPreferHomePuntaAlta(false);
+    }
+  }, [travelerTarget?.lat, travelerTarget?.lng, travelerTarget?.label]);
 
   const loadData = async (force = false) => {
     if (force) setRefreshing(true);
     try {
-      const data = await getLiveWeatherReport(force);
+      const data = await getLiveWeatherReport(force, activeTarget);
       setReport(data);
     } catch {
       // ignore
@@ -64,7 +114,7 @@ export const WeatherAlertCard: React.FC = () => {
       window.removeEventListener('vortex_weather_updated', handleCustomUpdate);
       clearInterval(interval);
     };
-  }, []);
+  }, [targetKey]);
 
   const handleManualRefresh = () => {
     playChirp('click');
@@ -76,11 +126,23 @@ export const WeatherAlertCard: React.FC = () => {
     setExpanded((prev) => !prev);
   };
 
+  const handleSwitchScope = () => {
+    playChirp('click');
+    if (!preferHomePuntaAlta && travelerTarget && !accurateOutsideCoords && onClearTravelerTarget) {
+      onClearTravelerTarget();
+      return;
+    }
+    setPreferHomePuntaAlta((prev) => !prev);
+  };
+
   if (!report && loading) {
     return (
       <div className="my-5 rounded-3xl border border-sky-300 dark:border-cyan-500/30 bg-white dark:bg-[#071738] p-6 text-sm text-slate-600 dark:text-[#9db6dd] flex items-center justify-center gap-2.5 shadow-sm">
         <RefreshCw className="w-4 h-4 text-sky-600 dark:text-cyan-400 animate-spin" />
-        <span>Consultando estación meteorológica en vivo para Punta Alta...</span>
+        <span>
+          Consultando estación meteorológica en vivo
+          {activeTarget?.label ? ` para ${activeTarget.label}` : ' para Punta Alta'}...
+        </span>
       </div>
     );
   }
@@ -102,16 +164,21 @@ export const WeatherAlertCard: React.FC = () => {
     alertTitle: 'SIN CONEXIÓN METEOROLÓGICA EN VIVO',
     alertDetail: 'No se pudo obtener una lectura real desde la estación meteorológica en este momento.',
     recommendations: [
-      'Presioná "Actualizar" para reintentar la conexión con la estación SAZB.',
+      'Presioná "Actualizar" para reintentar la conexión con el SMN.',
       'Verificá el mapa oficial del SMN en smn.gob.ar/alertas.'
     ],
     lastUpdated: 'Sin señal',
+    locationLabel: activeTarget?.label || 'Punta Alta',
+    isTravelingLocation: Boolean(activeTarget),
     isLive: false,
     source: 'Estación sin respuesta temporal',
     smnUrl: 'https://www.smn.gob.ar/alertas',
     defensaCivilPhone: '103',
     bomberosPhone: '100'
   };
+
+  const displayPlace = currentReport.locationLabel || 'Punta Alta';
+  const isTravelingView = Boolean(currentReport.isTravelingLocation);
 
   const isGreen = currentReport.alertLevel === 'verde';
   const isYellow = currentReport.alertLevel === 'amarilla';
@@ -137,7 +204,7 @@ export const WeatherAlertCard: React.FC = () => {
 
   return (
     <section
-      aria-label="Meteorología en vivo Punta Alta"
+      aria-label={`Meteorología en vivo ${displayPlace}`}
       className={`my-5 w-full rounded-3xl overflow-hidden border-2 transition-colors shadow-md dark:shadow-xl ${
         isRed
           ? 'border-red-500 bg-gradient-to-b from-red-50 via-rose-50 to-white dark:from-[#2c0505] dark:via-[#1a0505] dark:to-[#070b1a] dark:shadow-red-950/80'
@@ -187,7 +254,7 @@ export const WeatherAlertCard: React.FC = () => {
         <div className="space-y-1 max-w-2xl">
           <div className="flex items-center justify-center gap-2 flex-wrap">
             <h2 className="text-sm sm:text-base font-black uppercase tracking-wider text-sky-800 dark:text-cyan-300">
-              Meteorología en Vivo · Punta Alta
+              Meteorología en Vivo · {displayPlace}
             </h2>
             {!isGreen && (
               <button
@@ -242,6 +309,23 @@ export const WeatherAlertCard: React.FC = () => {
               </span>
             )}
           </div>
+
+          {detectedTravelTarget && (
+            <div className="flex items-center justify-center pt-0.5">
+              <button
+                type="button"
+                onClick={handleSwitchScope}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-100/90 dark:bg-cyan-500/15 hover:bg-sky-200/80 dark:hover:bg-cyan-500/25 border border-sky-300 dark:border-cyan-400/40 text-[11px] font-bold text-sky-900 dark:text-cyan-200 transition"
+              >
+                <MapPin className="w-3 h-3 shrink-0" />
+                <span>
+                  {preferHomePuntaAlta
+                    ? `Viendo Punta Alta · Volver a ${detectedTravelTarget.label || 'ubicación de viaje'}`
+                    : `${detectedTravelTarget.source === 'gps' ? 'GPS en viaje activo' : 'Destino Modo Viajero'} · Ver Punta Alta`}
+                </span>
+              </button>
+            </div>
+          )}
 
           <h3 className={`text-lg sm:text-2xl font-black font-heading leading-tight text-balance ${alertTextColorClass}`}>
             {currentReport.alertTitle}
@@ -375,7 +459,13 @@ export const WeatherAlertCard: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl mx-auto">
               <button
                 type="button"
-                onClick={() => triggerDirectCall('103', 'Defensa Civil Punta Alta', 'emergency')}
+                onClick={() =>
+                  triggerDirectCall(
+                    '103',
+                    isTravelingView ? 'Defensa Civil (103)' : 'Defensa Civil Punta Alta',
+                    'emergency'
+                  )
+                }
                 className="min-h-[44px] py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md active:scale-95 transition whitespace-nowrap"
               >
                 <Phone className="w-4 h-4 shrink-0" />
@@ -384,7 +474,13 @@ export const WeatherAlertCard: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => triggerDirectCall('100', 'Bomberos Voluntarios Punta Alta', 'emergency')}
+                onClick={() =>
+                  triggerDirectCall(
+                    '100',
+                    isTravelingView ? 'Bomberos (100)' : 'Bomberos Voluntarios Punta Alta',
+                    'emergency'
+                  )
+                }
                 className="min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md active:scale-95 transition whitespace-nowrap"
               >
                 <Phone className="w-4 h-4 shrink-0" />
@@ -396,7 +492,7 @@ export const WeatherAlertCard: React.FC = () => {
           {/* Preventive Measures */}
           <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-black/30 border border-slate-200 dark:border-white/10 space-y-2">
             <span className="text-xs font-black uppercase tracking-wider text-sky-700 dark:text-cyan-300 block text-center">
-              Medidas preventivas oficiales para Coronel Rosales
+              Medidas preventivas oficiales para {isTravelingView ? displayPlace : 'Coronel Rosales'}
             </span>
             <ul className="space-y-1.5 pl-5 list-disc text-xs sm:text-sm text-slate-700 dark:text-gray-200 max-w-2xl mx-auto">
               {currentReport.recommendations.map((rec, i) => (
@@ -409,6 +505,11 @@ export const WeatherAlertCard: React.FC = () => {
           <div className="pt-2 flex flex-wrap items-center justify-center sm:justify-between gap-2 text-xs text-center">
             <span className="text-slate-600 dark:text-[#9db6dd]">
               {currentReport.source} · {currentReport.lastUpdated}
+              {currentReport.smnOfficialStatus?.feedReachable
+                ? currentReport.smnOfficialStatus.matched
+                  ? ` · SMN CAP/ACP activo`
+                  : ` · Contrastado con feed oficial SMN`
+                : ''}
             </span>
 
             <a

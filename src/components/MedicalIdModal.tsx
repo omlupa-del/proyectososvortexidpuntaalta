@@ -59,6 +59,7 @@ import { getEffectiveOrigin } from '../utils/systemConfig';
 import { PhotoUploader } from './PhotoUploader';
 import { ClinicalHistorySection } from './ClinicalHistorySection';
 import { PregnancyFields } from './PregnancyFields';
+import { OfficialQrFrame } from './OfficialQrFrame';
 import {
   BloodAndDonorFields,
   DonorAndBloodStatusCard,
@@ -937,59 +938,42 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
             <DonorAndBloodStatusCard record={record} compact={true} />
 
             {/* CÓDIGO QR DIRECTO EN LA FICHA PARA ESCANEAR */}
-            <div className="p-4 rounded-2xl bg-white text-[#050b1f] text-center shadow-xl border-4 border-sky-500 dark:border-[#37c8ff]">
-              <div className="flex items-center justify-between pb-2 border-b border-gray-200">
-                <div className="flex items-center gap-1.5 text-xs font-black text-red-600 uppercase tracking-wider">
-                  <QrCode className="w-4 h-4 text-red-600 animate-pulse" />
-                  <span>CÓDIGO QR DE LA FICHA</span>
+            <OfficialQrFrame
+              compact={true}
+              headerTitle="CÓDIGO QR OFICIAL DE LA FICHA"
+              headerRightText={record?.keychainId ? `LLAVERO #${record.keychainId}` : 'FICHA ACTIVA'}
+              headerIcon="sos"
+              footerTitle="ESCANEAR CON LA CÁMARA DE CUALQUIER CELULAR"
+              footerSubtitle="Abre al instante esta Ficha con foto, llamadas al 107/911 y GPS"
+              actionSlot={
+                onOpenQrModal ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenQrModal();
+                    }}
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 dark:bg-[#0d275c] dark:hover:bg-[#143780] border border-sky-400/50 dark:border-cyan-400/40 text-white text-xs font-bold flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md"
+                  >
+                    <QrCode className="w-4 h-4 text-sky-100 dark:text-cyan-300 shrink-0" />
+                    <span>Descargar credencial para llavero o fondo de pantalla HD</span>
+                  </button>
+                ) : undefined
+              }
+            >
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt="Código QR de la Ficha Médica con logo Vortex ID"
+                  className="w-52 h-52 sm:w-56 sm:h-56 object-contain rounded-xl block bg-white"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-52 h-52 sm:w-56 sm:h-56 flex items-center justify-center bg-slate-100 rounded-xl text-slate-500 text-xs font-mono">
+                  Generando QR…
                 </div>
-                {record?.keychainId ? (
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px] border border-emerald-400 dark:border-emerald-300">
-                    🏷️ LLAVERO #{record.keychainId}
-                  </span>
-                ) : (
-                  <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 font-bold text-[10px]">
-                    FICHA ACTIVA
-                  </span>
-                )}
-              </div>
-
-              {/* QR Image */}
-              <div className="flex flex-col items-center justify-center my-2.5">
-                {qrDataUrl ? (
-                  <img
-                    src={qrDataUrl}
-                    alt="Código QR de la Ficha Médica con logo Vortex ID"
-                    className="w-52 h-52 sm:w-56 sm:h-56 object-contain rounded-xl shadow-md border-2 border-gray-900/10 block bg-white"
-                  />
-                ) : (
-                  <div className="w-52 h-52 sm:w-56 sm:h-56 flex items-center justify-center bg-gray-100 rounded-xl text-slate-500 dark:text-gray-500 text-xs">
-                    Generando QR…
-                  </div>
-                )}
-              </div>
-
-              <div className="text-xs font-black text-[#050b1f] uppercase tracking-wide">
-                ESCANEAR CON LA CÁMARA DE CUALQUIER CELULAR
-              </div>
-              <p className="text-[11px] text-gray-600 mt-0.5">
-                Abre al instante esta Ficha con foto, llamadas al 107/911 y GPS
-              </p>
-
-              {onOpenQrModal && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenQrModal();
-                  }}
-                  className="mt-3 w-full py-2 px-3 rounded-xl bg-white dark:bg-[#07122c] hover:bg-sky-100 dark:hover:bg-[#0f275e] text-slate-900 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm"
-                >
-                  <QrCode className="w-3.5 h-3.5 text-sky-700 dark:text-[#37c8ff]" />
-                  <span>Descargar credencial para llavero o fondo de pantalla HD</span>
-                </button>
               )}
-            </div>
+            </OfficialQrFrame>
 
             {/* Alerta Obstétrica en Tiempo Real (Embarazo) */}
             {(() => {

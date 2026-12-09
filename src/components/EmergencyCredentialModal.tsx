@@ -40,6 +40,7 @@ import { playChirp } from '../utils/callHandler';
 import { generateVortexQrDataUrl, renderVortexQrToCanvas } from '../utils/vortexQrGenerator';
 import { getMedicalValidationStatus } from './BloodAndDonorFields';
 import { REAL_KEYCHAIN_PHOTO_SRC } from './KeychainGiftBanner';
+import { OfficialQrFrame, OfficialQrMetaItem } from './OfficialQrFrame';
 
 interface EmergencyCredentialModalProps {
   isOpen: boolean;
@@ -1103,52 +1104,39 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
             </div>
 
             {/* QR Code Presentation Box */}
-            <div className="relative p-5 rounded-2xl bg-gradient-to-b from-white via-gray-50 to-gray-100 text-[#050b1f] text-center shadow-xl border-4 border-sky-500 dark:border-[#37c8ff]">
-              <div className="text-[11px] font-black tracking-widest text-red-600 uppercase mb-2">
-                🚨 VORTEX ID · ASISTENCIA MÉDICA SOS 🚨
-              </div>
-
-              {/* Canvas rendered QR with Image Fallback */}
-              <div className="flex justify-center my-2">
-                {qrDataUrl ? (
-                  <img
-                    src={qrDataUrl}
-                    alt="Código QR de Emergencia Vortex ID"
-                    className="w-56 h-56 sm:w-60 sm:h-60 rounded-xl shadow-md border-2 border-[#050b1f]/10 block bg-white"
-                  />
-                ) : (
-                  <canvas ref={canvasRef} className="rounded-xl shadow-md border-2 border-[#050b1f]/10" />
-                )}
-              </div>
-
-              <div className="mt-2 text-xs font-bold text-[#050b1f]">
-                ESCANEAR CON CUALQUIER CELULAR EN CASO DE EMERGENCIA
-              </div>
-              <div className="text-[11px] text-gray-600">
-                Abre al instante la Ficha con foto, llamadas al 107 / 911 y GPS
-              </div>
-              {hasData && (
-                <div className="mt-1.5 flex items-center justify-center gap-1.5 flex-wrap">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                    <span>✓ Datos médicos incrustados offline ({qrUrl.length} bytes)</span>
-                  </span>
-                  {qrIncludesPhoto ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-100 text-cyan-900 text-[10px] font-bold">
-                      <span>📸 Foto HD en ficha + foto incluida en QR</span>
-                    </span>
-                  ) : record?.foto ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
-                      <span>⏳ Optimizando miniatura QR…</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
-                      <span>⚠️ Sin foto de identidad cargada</span>
-                    </span>
-                  )}
-                </div>
+            <OfficialQrFrame
+              headerTitle="VORTEX ID · ASISTENCIA MÉDICA SOS"
+              headerRightText={record?.keychainId ? `#${record.keychainId} · OFICIAL` : 'CREDENCIAL OFICIAL'}
+              headerIcon="sos"
+              footerTitle="ESCANEAR CON CUALQUIER CELULAR EN CASO DE EMERGENCIA"
+              footerSubtitle="Abre al instante la Ficha con foto, llamadas al 107 / 911 y GPS"
+              metaItems={
+                hasData
+                  ? ([
+                      {
+                        label: `✓ Datos offline incrustados (${qrUrl.length} bytes)`,
+                        tone: 'emerald'
+                      },
+                      qrIncludesPhoto
+                        ? { label: 'Foto HD incluida en ficha y QR', tone: 'cyan' }
+                        : record?.foto
+                          ? { label: 'Optimizando miniatura QR…', tone: 'amber' }
+                          : { label: 'Sin foto de identidad cargada', tone: 'amber' }
+                    ] as OfficialQrMetaItem[])
+                  : []
+              }
+            >
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt="Código QR de Emergencia Vortex ID"
+                  className="w-56 h-56 sm:w-60 sm:h-60 rounded-xl block bg-white object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <canvas ref={canvasRef} className="rounded-xl block bg-white" />
               )}
-
-            </div>
+            </OfficialQrFrame>
 
             {/* Privacy note */}
             <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-500/60 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2">

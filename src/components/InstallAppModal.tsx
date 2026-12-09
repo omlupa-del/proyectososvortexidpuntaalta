@@ -25,6 +25,7 @@ import {
   SystemConfig
 } from '../utils/systemConfig';
 import { usePWAInstall } from '../utils/usePWAInstall';
+import { OfficialQrFrame } from './OfficialQrFrame';
 
 const OFFICIAL_FUTURISTIC_QR_URL = '/assets/qr_vortex_id_futurista.png?v=43';
 const OFFICIAL_NETLIFY_URL = 'https://proyectososvortexid.netlify.app/';
@@ -688,37 +689,45 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
             )}
 
             {/* QR Image Display */}
-            <div className="flex flex-col items-center justify-center space-y-2">
-              <div className="p-2.5 bg-white rounded-2xl shadow-xl shadow-cyan-950/60 inline-block border-4 border-sky-400 dark:border-cyan-400">
-                {qrDataUrl ? (
-                  <img
-                    src={qrDataUrl}
-                    alt="Código QR Futurista Vortex ID"
-                    className="w-56 h-56 sm:w-64 sm:h-64 block object-contain rounded-xl"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <div className="w-56 h-56 flex items-center justify-center text-slate-500 dark:text-gray-500 font-mono text-xs">
-                    Generando QR...
-                  </div>
-                )}
-              </div>
-              <div className="text-[11px] text-sky-700 dark:text-cyan-300 font-bold">
-                {qrMode === 'oficial'
-                  ? 'QR Oficial Vortex ID · Escudo Integrado (900×900 HD)'
+            <OfficialQrFrame
+              compact={true}
+              headerIcon="shield"
+              headerTitle={
+                qrMode === 'oficial'
+                  ? 'QR OFICIAL VORTEX ID · ESCUDO INTEGRADO'
                   : qrMode === 'app'
-                    ? 'QR Directo de Alta y Membresía · Escudo Vortex ID (900×900 HD)'
-                    : 'Escudo oficial Vortex en el centro (Escaneo HD Nivel H)'}
-              </div>
-              <p className="text-xs text-sky-800 dark:text-cyan-100/90 font-medium max-w-xs">
-                {qrMode === 'oficial'
+                    ? 'QR DIRECTO DE ALTA Y MEMBRESÍA'
+                    : `QR OFICIAL · LLAVERO #${cleanKey}`
+              }
+              headerRightText="900×900 HD"
+              footerTitle={
+                qrMode === 'oficial'
+                  ? 'QR Oficial Vortex ID · Nivel H'
+                  : qrMode === 'app'
+                    ? 'Acceso Directo a Registro y Activación'
+                    : `Vinculado al Llavero #${cleanKey}`
+              }
+              footerSubtitle={
+                qrMode === 'oficial'
                   ? `Escaneando este código se abre: ${productionBase.replace(/^https?:\/\//, '')}.`
                   : qrMode === 'app'
                     ? 'Quien escanee este QR irá directo al registro: en Modo Prueba carga libremente y cuando actives el Bloqueo primero verá tu Alias y WhatsApp.'
-                    : `QR oficial vinculado al Llavero #${cleanKey}. Al escanear muestra los datos de auxilio.`}
-              </p>
-
-            </div>
+                    : `QR oficial vinculado al Llavero #${cleanKey}. Al escanear muestra los datos de auxilio.`
+              }
+            >
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt="Código QR Futurista Vortex ID"
+                  className="w-56 h-56 sm:w-64 sm:h-64 block object-contain rounded-xl bg-white"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-56 h-56 flex items-center justify-center text-slate-500 font-mono text-xs">
+                  Generando QR...
+                </div>
+              )}
+            </OfficialQrFrame>
 
             {/* Actions for QR */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">

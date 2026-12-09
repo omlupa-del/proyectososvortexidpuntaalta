@@ -1,7 +1,8 @@
 /**
  * Automated Weather Module Regression & Contract Guard (`npm run verify:weather`)
  * Runs offline in < 200ms before `vite build` to guarantee unrelated edits never
- * break temperature calibration, severe storm escalation, or server/Netlify routing.
+ * break temperature calibration, SMN SAT alert calibration, exact polygon matching,
+ * or server/Netlify routing.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,20 +12,21 @@ import {
   evaluateAlertLevel,
   computeSmnApparentTemp,
   translateMetarWx,
-  getWindCardinal
+  getWindCardinal,
+  isPointNearOrInsidePolygon
 } from '../server/weather.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
-// 1. Alert level contract assertions (never downgrade real severe events)
+// 1. Alert level contract assertions calibrated to SMN Argentina SAT
 {
   const redWind = evaluateAlertLevel({
     temperature: 22,
     apparentTemperature: 21,
-    windSpeed: 76,
-    windGusts: 105,
+    windSpeed: 84,
+    windGusts: 112,
     weatherCode: 3,
     precipitation: 0,
     metarHazards: [],
@@ -32,36 +34,72 @@ const ROOT = path.resolve(__dirname, '..');
     tafMaxGustKmh: 0,
     sigmetSeverity: 'none'
   });
-  assert.equal(redWind.level, 'roja', 'Wind gusts >= 100 km/h must trigger Alerta Roja');
+  assert.equal(redWind.level, 'roja', 'Wind gusts >= 110 km/h must trigger Alerta Roja');
 
   const redHail = evaluateAlertLevel({
     temperature: 24,
     apparentTemperature: 24,
     windSpeed: 35,
-    windGusts: 60,
+    windGusts: 72,
     weatherCode: 99,
-    precipitation: 12,
+    precipitation: 22,
     metarHazards: ['thunderstorm', 'hail'],
     tafHasThunderstormNow: true,
-    tafMaxGustKmh: 60,
+    tafMaxGustKmh: 72,
     sigmetSeverity: 'none'
   });
-  assert.equal(redHail.level, 'roja', 'Hail / severe storm must trigger Alerta Roja');
+  assert.equal(redHail.level, 'roja', 'Severe hail storm must trigger Alerta Roja');
 
-  const orangeSigmet = evaluateAlertLevel({
-    temperature: 25,
-    apparentTemperature: 25,
-    windSpeed: 30,
-    windGusts: 48,
+  const orangeOfficialSmn = evaluateAlertLevel({
+    temperature: 23,
+    apparentTemperature: 23,
+    windSpeed: 38,
+    windGusts: 65,
+    weatherCode: 95,
+    precipitation: 18,
+    metarHazards: ['thunderstorm'],
+    tafHasThunderstormNow: true,
+    tafMaxGustKmh: 65,
+    sigmetSeverity: 'convective',
+    smnOfficialLevel: 'naranja',
+    smnOfficialHeadline: 'AVISO NARANJA POR TORMENTAS FUERTES'
+  });
+  assert.equal(orangeOfficialSmn.level, 'naranja', 'Official SMN Naranja alert must trigger Alerta Naranja');
+
+  const orangeStrongWind = evaluateAlertLevel({
+    temperature: 18,
+    apparentTemperature: 15,
+    windSpeed: 68,
+    windGusts: 92,
     weatherCode: 3,
     precipitation: 5,
     metarHazards: [],
     tafHasThunderstormNow: false,
-    tafMaxGustKmh: 48,
+    tafMaxGustKmh: 92,
+    sigmetSeverity: 'none'
+  });
+  assert.equal(orangeStrongWind.level, 'naranja', 'Observed gusts >= 88 km/h / wind >= 65 km/h must trigger Alerta Naranja');
+
+  // Regression guard for yesterday's false Alerta Naranja:
+  // Storm with 60-78 km/h gusts + convective aviation SIGMET is SMN Alerta Amarilla, NEVER Naranja!
+  const yellowStormWithConvectiveSigmet = evaluateAlertLevel({
+    temperature: 17,
+    apparentTemperature: 17,
+    windSpeed: 48,
+    windGusts: 69,
+    weatherCode: 95,
+    precipitation: 8,
+    metarHazards: ['thunderstorm', 'heavy_rain'],
+    tafHasThunderstormNow: true,
+    tafMaxGustKmh: 72,
     sigmetSeverity: 'convective',
     sigmetText: 'EMBD TS'
   });
-  assert.equal(orangeSigmet.level, 'naranja', 'Overlapping convective SIGMET must trigger Alerta Naranja');
+  assert.equal(
+    yellowStormWithConvectiveSigmet.level,
+    'amarilla',
+    'Moderate/typical storm with 69 km/h gusts & EMBD TS SIGMET must remain Alerta Amarilla (not false Naranja)'
+  );
 
   const yellowActiveStorm = evaluateAlertLevel({
     temperature: 25,
@@ -106,7 +144,36 @@ const ROOT = path.resolve(__dirname, '..');
   assert.equal(greenCalm.level, 'verde', 'Calm conditions must stay Alerta Verde');
 }
 
-// 2. METAR wxString & physical calibration assertions
+// 2. Exact point-in-polygon tests (no distant 70km false triggers)
+{
+  const distantWestPolygon = [
+    { lat: -40.237, lon: -66.607 },
+    { lat: -39.26, lon: -63.12 },
+    { lat: -39.315, lon: -63.005 },
+    { lat: -35.55, lon: -63.8 },
+    { lat: -38.55, lon: -70.55 },
+    { lat: -41.017, lon: -70.05 }
+  ];
+  assert.equal(
+    isPointNearOrInsidePolygon(-38.885, -62.0736, distantWestPolygon, 12),
+    false,
+    'Distant SAEF SIGMET 80km west must NOT falsely match Punta Alta'
+  );
+
+  const puntaAltaBox = [
+    { lat: -38.75, lon: -62.25 },
+    { lat: -38.75, lon: -61.85 },
+    { lat: -39.05, lon: -61.85 },
+    { lat: -39.05, lon: -62.25 }
+  ];
+  assert.equal(
+    isPointNearOrInsidePolygon(-38.885, -62.0736, puntaAltaBox, 12),
+    true,
+    'Polygon enclosing Punta Alta must match'
+  );
+}
+
+// 3. METAR wxString & physical calibration assertions
 {
   const metarTs = translateMetarWx('TS VCSH', [{ cover: 'FEW', type: 'CB' }], 3);
   assert.equal(metarTs.effectiveWmoCode, 95);
@@ -122,7 +189,7 @@ const ROOT = path.resolve(__dirname, '..');
   assert.ok(getWindCardinal(135).includes('SE'));
 }
 
-// 3. No fake hardcoded 20°C offline fallback & routing encapsulation checks
+// 4. No fake hardcoded 20°C offline fallback & routing encapsulation checks
 {
   const clientService = fs.readFileSync(path.join(ROOT, 'src/utils/weatherService.ts'), 'utf-8');
   assert.ok(clientService.includes('/api/weather/punta-alta'), 'Client weatherService must call /api/weather/punta-alta');
@@ -144,6 +211,28 @@ const ROOT = path.resolve(__dirname, '..');
 
   const swFile = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf-8');
   assert.ok(swFile.includes("url.pathname.startsWith('/api/weather/')"), 'Service Worker must bypass cache for /api/weather/ live endpoints');
+  const travelingGreen = evaluateAlertLevel({
+    temperature: 21,
+    apparentTemperature: 21,
+    windSpeed: 12,
+    windGusts: 18,
+    weatherCode: 1,
+    precipitation: 0,
+    metarHazards: [],
+    tafHasThunderstormNow: false,
+    tafMaxGustKmh: 18,
+    sigmetSeverity: 'none',
+    locationLabel: 'Villa Carlos Paz, Córdoba',
+    regionLabel: 'Villa Carlos Paz, Córdoba',
+    isTravelingLocation: true,
+    stationCode: 'SACO'
+  });
+  assert.equal(travelingGreen.level, 'verde');
+  assert.ok(
+    travelingGreen.detail.includes('Villa Carlos Paz, Córdoba') &&
+      !travelingGreen.detail.includes('Punta Alta'),
+    'Traveling location weather alert detail must reference traveler city, not Punta Alta'
+  );
 }
 
-console.log('✔ WEATHER_CORE contract verification passed (SMN SAZB + multi-model + routing intact)');
+console.log('✔ WEATHER_CORE contract verification passed (SMN SAT + CAP/ACP + Nationwide Traveler + routing intact)');

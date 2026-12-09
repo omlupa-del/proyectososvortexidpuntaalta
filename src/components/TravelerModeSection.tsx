@@ -44,6 +44,11 @@ import {
   getMissingCoreFichaFields
 } from '../utils/medicalData';
 import { triggerDirectCall, formatWhatsAppNumber, playChirp, openExternalUrl } from '../utils/callHandler';
+import {
+  getLiveWeatherReport,
+  LiveWeatherReport,
+  WeatherTargetLocation
+} from '../utils/weatherService';
 
 const TRAVELER_STORAGE_KEY = 'vortex_traveler_mode_v1';
 const TRAVELER_CHECKLIST_KEY = 'vortex_traveler_checklist_v1';
@@ -56,6 +61,7 @@ interface TravelerModeSectionProps {
   medicalRecord: MedicalRecord | null;
   onOpenQrModal: () => void;
   isOperatorOrTestMode?: boolean;
+  onTravelerWeatherTargetChange?: (target: WeatherTargetLocation | null) => void;
 }
 
 const NATIONAL_ROUTE_NUMBERS = [
@@ -189,7 +195,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   gpsStatus,
   medicalRecord,
   onOpenQrModal,
-  isOperatorOrTestMode = false
+  isOperatorOrTestMode = false,
+  onTravelerWeatherTargetChange
 }) => {
   // Only accept device coords that are genuinely accurate (reject coarse >1500m ISP/IP guesses automatically)
   const accurateDeviceCoords =
@@ -229,6 +236,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   const [nearbyServices, setNearbyServices] = useState<NearbyServiceResult[]>([]);
   const [isSearchingServices, setIsSearchingServices] = useState<boolean>(false);
   const [serviceSearchDone, setServiceSearchDone] = useState<boolean>(false);
+  const [travelerWeather, setTravelerWeather] = useState<LiveWeatherReport | null>(null);
+  const [loadingTravelerWeather, setLoadingTravelerWeather] = useState<boolean>(false);
 
   const [showChecklist, setShowChecklist] = useState<boolean>(false);
   const [checklist, setChecklist] = useState<Array<{ id: string; label: string; checked: boolean }>>(() => {
@@ -299,6 +308,60 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
       active = false;
     };
   }, [isExpanded, Boolean(manualOrigin), activeCoords?.lat, activeCoords?.lng]);
+
+  // Sync live SMN weather & alerts for the active traveler GPS or chosen city
+  useEffect(() => {
+    if (!activeCoords) {
+      setTravelerWeather(null);
+      setLoadingTravelerWeather(false);
+      onTravelerWeatherTargetChange?.(null);
+      return;
+    }
+
+    const labelStr = activePlace
+      ? [activePlace.locality, activePlace.state].filter(Boolean).join(', ') || activePlace.displayLabel
+      : undefined;
+
+    const target: WeatherTargetLocation = {
+      lat: activeCoords.lat,
+      lng: activeCoords.lng,
+      label: labelStr,
+      locality: activePlace?.locality,
+      province: activePlace?.state,
+      source: manualOrigin ? 'traveler' : 'gps'
+    };
+
+    if (!isWithinPuntaAltaArea(activeCoords)) {
+      onTravelerWeatherTargetChange?.(target);
+    } else if (!isOutsidePuntaAlta) {
+      onTravelerWeatherTargetChange?.(null);
+    }
+
+    if (!isExpanded) return;
+
+    let active = true;
+    setLoadingTravelerWeather(true);
+    getLiveWeatherReport(false, target)
+      .then((res) => {
+        if (active) setTravelerWeather(res);
+      })
+      .finally(() => {
+        if (active) setLoadingTravelerWeather(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    isExpanded,
+    activeCoords?.lat,
+    activeCoords?.lng,
+    activePlace?.displayLabel,
+    activePlace?.locality,
+    activePlace?.state,
+    Boolean(manualOrigin),
+    isOutsidePuntaAlta
+  ]);
 
   // Keep expanded category list synced with overview or refresh if missing
   useEffect(() => {
@@ -800,6 +863,50 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 </button>
               </div>
             </div>
+
+            {activeCoords && (loadingTravelerWeather || travelerWeather) && (
+              <div
+                className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs ${
+                  travelerWeather?.alertLevel === 'roja'
+                    ? 'bg-red-50 dark:bg-red-950/50 border-red-400 text-red-800 dark:text-red-200'
+                    : travelerWeather?.alertLevel === 'naranja'
+                      ? 'bg-orange-50 dark:bg-orange-950/50 border-orange-400 text-orange-800 dark:text-orange-200'
+                      : travelerWeather?.alertLevel === 'amarilla'
+                        ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-400 text-amber-900 dark:text-amber-200'
+                        : 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-200'
+                }`}
+              >
+                {loadingTravelerWeather && !travelerWeather ? (
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Consultando alerta SMN y clima en destino…
+                  </span>
+                ) : travelerWeather ? (
+                  <>
+                    <span className="font-black">
+                      {travelerWeather.alertLevel === 'roja'
+                        ? '🔴 Alerta Roja SMN'
+                        : travelerWeather.alertLevel === 'naranja'
+                          ? '🟠 Alerta Naranja SMN'
+                          : travelerWeather.alertLevel === 'amarilla'
+                            ? '🟡 Alerta Amarilla SMN'
+                            : '🟢 Alerta Verde SMN'}
+                    </span>
+                    <span className="font-semibold">
+                      {travelerWeather.locationLabel || locationHeadline || 'Zona actual'}:{' '}
+                      {travelerWeather.temperature !== null ? `${travelerWeather.temperature}°C` : '—'} ·{' '}
+                      {travelerWeather.conditionText}
+                      {travelerWeather.windSpeed !== null ? ` · Viento ${travelerWeather.windSpeed} km/h` : ''}
+                    </span>
+                    {travelerWeather.smnOfficialStatus?.matched && travelerWeather.smnOfficialStatus.headline && (
+                      <span className="text-[11px] font-bold underline decoration-dotted">
+                        {travelerWeather.smnOfficialStatus.headline}
+                      </span>
+                    )}
+                  </>
+                ) : null}
+              </div>
+            )}
 
             <form onSubmit={handleManualCitySubmit} className="flex items-center gap-2">
               <div className="relative flex-1 min-w-0">

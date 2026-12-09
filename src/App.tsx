@@ -12,6 +12,7 @@ import { FirstAidSection } from './components/FirstAidSection';
 import { TravelerModeSection } from './components/TravelerModeSection';
 import { PharmacySection } from './components/PharmacySection';
 import { WeatherAlertCard } from './components/WeatherAlertCard';
+import { WeatherTargetLocation } from './utils/weatherService';
 import { ServicesSection } from './components/ServicesSection';
 import { MedicalIdSection } from './components/MedicalIdSection';
 import { MedicalIdModal } from './components/MedicalIdModal';
@@ -198,6 +199,7 @@ export default function App() {
   const [ipFallbackCoords, setIpFallbackCoords] = useState<Coordinates | null>(null);
   const emergencyCoordsRef = useRef<Coordinates | null>(emergencyCoords);
   emergencyCoordsRef.current = emergencyCoords;
+  const [travelerWeatherTarget, setTravelerWeatherTarget] = useState<WeatherTargetLocation | null>(null);
 
   // Synchronized pharmacy radar origin selected in PharmacySection (for consistent Header label)
   const [pharmacyOrigin, setPharmacyOrigin] = useState<{
@@ -1476,8 +1478,12 @@ export default function App() {
             </div>
           )}
 
-          {/* Weather Alert Widget (SMN Punta Alta) */}
-          <WeatherAlertCard />
+          {/* Weather Alert Widget (Nationwide SMN CAP/ACP + Punta Alta / Traveler Location) */}
+          <WeatherAlertCard
+            deviceCoords={emergencyCoords}
+            travelerTarget={travelerWeatherTarget}
+            onClearTravelerTarget={() => setTravelerWeatherTarget(null)}
+          />
 
       {/* Duty Pharmacies with Live Geolocation & Voice Assistant */}
       <PharmacySection
@@ -1518,6 +1524,7 @@ export default function App() {
         medicalRecord={medicalRecord}
         onOpenQrModal={() => setIsQrModalOpen(true)}
         isOperatorOrTestMode={showOperatorHud || (import.meta.env.DEV && !citizenPreviewMode)}
+        onTravelerWeatherTargetChange={setTravelerWeatherTarget}
       />
 
       {/* Featured Pharmacy & 24h Transport Services with Real Photos */}

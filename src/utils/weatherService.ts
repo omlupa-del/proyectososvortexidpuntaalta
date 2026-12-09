@@ -3,17 +3,27 @@
  * Do NOT modify this module during unrelated feature edits unless explicitly
  * requested by the user. Verified by `npm run verify:weather`.
  *
- * Live Meteorological & Severe Weather Alert Service for Punta Alta,
- * Puerto Belgrano & Coronel Rosales (Pehuen Co).
+ * Live Meteorological & Severe Weather Alert Service for Punta Alta / Coronel Rosales
+ * AND any city, route or province across Argentina (Modo Viajero + GPS).
  *
  * Uses unified server-side sensor fusion (/api/weather/punta-alta):
- *   1. Physical SMN station METAR SAZB (Comandante Espora, 18 km) for real thermometer, dewpoint, wind & storm wxString
- *   2. Official SMN TAF SAZB & SAEF SIGMETs for thunderstorm / hail / squall detection
- *   3. Multi-model Open-Meteo consensus (ECMWF + ICON + GFS median) & MET Norway
+ *   1. Official live SMN public feeds (CAP AR.php + Avisos a Muy Corto Plazo GeoRSS/CAP) matched by exact polygon & district
+ *   2. Closest physical SMN station METAR & TAF + Argentine FIR SIGMETs
+ *   3. Multi-model Open-Meteo consensus (Best/ICON/GFS median) & MET Norway
  *
  * Falls back to browser multi-model Open-Meteo consensus only if backend is unreachable.
  * Never fabricates a fake 20°C reading when offline.
  */
+
+export interface SmnOfficialStatus {
+  feedReachable: boolean;
+  matched: boolean;
+  level: 'verde' | 'amarilla' | 'naranja' | 'roja' | null;
+  headline?: string;
+  description?: string;
+  expiresAt?: string;
+  sourceFeed?: string;
+}
 
 export interface LiveWeatherReport {
   temperature: number | null;
@@ -35,7 +45,13 @@ export interface LiveWeatherReport {
   lastUpdated: string;
   observationTimeIso?: string;
   stationId?: string;
+  locationLabel?: string;
+  provinceLabel?: string;
+  isTravelingLocation?: boolean;
+  targetLat?: number;
+  targetLon?: number;
   sourcesUsed?: string[];
+  smnOfficialStatus?: SmnOfficialStatus;
   isLive: boolean;
   source: string;
   smnUrl: string;
@@ -43,15 +59,37 @@ export interface LiveWeatherReport {
   bomberosPhone: string;
 }
 
-const STORAGE_KEY_WEATHER = 'vortex_weather_cache_v6';
+export interface WeatherTargetLocation {
+  lat: number;
+  lng: number;
+  label?: string;
+  locality?: string;
+  province?: string;
+  source?: 'gps' | 'traveler';
+}
+
+const STORAGE_KEY_WEATHER_PREFIX = 'vortex_weather_cache_v7';
 const STORAGE_KEY_ADMIN_ALERT = 'vortex_admin_weather_alert_v1';
 const SMN_URL = 'https://www.smn.gob.ar/alertas';
+const PUNTA_ALTA_LAT = -38.885;
+const PUNTA_ALTA_LON = -62.0736;
 
 function median(values: number[]): number | null {
   const valid = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
   if (valid.length === 0) return null;
   const mid = Math.floor(valid.length / 2);
   return valid.length % 2 === 1 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+}
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function translateWmoCode(code: number): string {
@@ -66,7 +104,7 @@ function translateWmoCode(code: number): string {
       return 'Nublado';
     case 45:
     case 48:
-      return 'Niebla / neblina costera';
+      return 'Niebla / neblina';
     case 51:
     case 53:
     case 55:
@@ -123,49 +161,55 @@ function evaluateClientFallbackAlert(
   windSpeed: number,
   windGusts: number,
   weatherCode: number,
-  precipitation: number
+  precipitation: number,
+  locationLabel = 'Punta Alta',
+  isTravelingLocation = false
 ): {
   level: 'verde' | 'amarilla' | 'naranja' | 'roja';
   title: string;
   detail: string;
   recommendations: string[];
 } {
-  if (windGusts >= 100 || windSpeed >= 75 || weatherCode === 96 || weatherCode === 99 || precipitation >= 50) {
+  if (windGusts >= 110 || windSpeed >= 82 || weatherCode === 96 || weatherCode === 99 || precipitation >= 75) {
     return {
       level: 'roja',
       title: '🔴 ALERTA ROJA · FENÓMENO METEOROLÓGICO EXTREMO',
-      detail: `Viento sostenido de ${Math.round(windSpeed)} km/h y ráfagas de ${Math.round(windGusts)} km/h. Riesgo alto de caída de postes, árboles y daños en Punta Alta y Pehuen Co.`,
+      detail: `Viento sostenido de ${Math.round(windSpeed)} km/h y ráfagas de ${Math.round(windGusts)} km/h en ${locationLabel}. Alto riesgo de caída de postes, árboles y daños.`,
       recommendations: [
         'Permanecé a resguardo en construcciones sólidas. No salgas a la vía pública.',
         'Desconectá artefactos eléctricos y cerrá persianas y ventanas.',
         'Evitá circular en auto o moto; no cruces calles anegadas.',
-        'Ante riesgo comunicate al 103 (Defensa Civil) o 100 (Bomberos).'
+        isTravelingLocation
+          ? 'Ante riesgo comunicate al 911, 103 (Defensa Civil) o 100 (Bomberos).'
+          : 'Ante riesgo comunicate al 103 (Defensa Civil) o 100 (Bomberos).'
       ]
     };
   }
 
   if (
-    windGusts >= 85 ||
-    windSpeed >= 58 ||
-    precipitation >= 30 ||
-    (weatherCode === 95 && windGusts >= 60)
+    windGusts >= 88 ||
+    windSpeed >= 65 ||
+    precipitation >= 45 ||
+    (weatherCode === 95 && windGusts >= 82)
   ) {
     return {
       level: 'naranja',
       title: '🟠 ALERTA NARANJA · TORMENTAS FUERTES O VIENTOS INTENSOS',
-      detail: `Viento sostenido de ${Math.round(windSpeed)} km/h con ráfagas de ${Math.round(windGusts)} km/h en Punta Alta y zona costera.`,
+      detail: `Viento sostenido de ${Math.round(windSpeed)} km/h con ráfagas de ${Math.round(windGusts)} km/h en ${locationLabel}.`,
       recommendations: [
         'Asegurá chapas, macetas, carteles y objetos sueltos.',
         'Mantenete alejado de árboles frondosos y cables caídos.',
-        'Línea 103 (Defensa Civil) y 100 (Bomberos) en guardia activa.'
+        isTravelingLocation
+          ? 'Emergencias 911, Defensa Civil (103) y Bomberos (100) activos.'
+          : 'Línea 103 (Defensa Civil) y 100 (Bomberos) en guardia activa.'
       ]
     };
   }
 
   const extremeThermal = apparentTemperature >= 40 || temperature <= -2;
   if (
-    (windSpeed >= 38 && windGusts >= 65) ||
-    windGusts >= 70 ||
+    (windSpeed >= 42 && windGusts >= 65) ||
+    windGusts >= 68 ||
     weatherCode === 95 ||
     weatherCode === 65 ||
     weatherCode === 82 ||
@@ -180,9 +224,11 @@ function evaluateClientFallbackAlert(
           : extremeThermal
             ? '🟡 ALERTA AMARILLA · TEMPERATURA EXTREMA'
             : '🟡 ALERTA AMARILLA · RÁFAGAS O LLUVIAS INTENSAS',
-      detail: `Viento de ${Math.round(windSpeed)} km/h con ráfagas de ${Math.round(windGusts)} km/h${precipitation > 0 ? ` y precipitación de ${precipitation} mm` : ''}. Confirmá el mapa del SMN.`,
+      detail: `Viento de ${Math.round(windSpeed)} km/h en ${locationLabel} con ráfagas de ${Math.round(windGusts)} km/h${precipitation > 0 ? ` y precipitación de ${precipitation} mm` : ''}. Confirmá el mapa del SMN.`,
       recommendations: [
-        'Circulá con precaución en accesos y rutas de Coronel Rosales.',
+        isTravelingLocation
+          ? `Circulá con precaución en calles y rutas de ${locationLabel}.`
+          : 'Circulá con precaución en accesos y rutas de Coronel Rosales.',
         'Evitá estacionar vehículos bajo ramas grandes o postes.',
         'Confirmá alertas vigentes en smn.gob.ar/alertas.'
       ]
@@ -192,16 +238,22 @@ function evaluateClientFallbackAlert(
   return {
     level: 'verde',
     title: '🟢 ALERTA VERDE · CONDICIONES METEOROLÓGICAS ESTABLES',
-    detail: `Sin fenómenos severos activos en Punta Alta, Puerto Belgrano y Pehuen Co. Viento de ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(windGusts)} km/h).`,
-    recommendations: [
-      'Condiciones normales según umbral del SMN para el Sudoeste Bonaerense.',
-      'Línea 103 (Defensa Civil Punta Alta) disponible las 24 horas.',
-      'SAME 107 y Hospital Municipal Eva Perón con guardia médica abierta.'
-    ]
+    detail: `Sin fenómenos severos activos en ${locationLabel}. Viento de ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(windGusts)} km/h).`,
+    recommendations: isTravelingLocation
+      ? [
+          `Condiciones normales según umbral del SMN en ${locationLabel}.`,
+          'Línea nacional 911, SAME 107 y Defensa Civil 103 disponibles las 24 horas.',
+          'Consultá el mapa nacional del SMN desde el enlace inferior.'
+        ]
+      : [
+          'Condiciones normales según umbral del SMN para el Sudoeste Bonaerense.',
+          'Línea 103 (Defensa Civil Punta Alta) disponible las 24 horas.',
+          'SAME 107 y Hospital Municipal Eva Perón con guardia médica abierta.'
+        ]
   };
 }
 
-function buildOfflineReport(): LiveWeatherReport {
+function buildOfflineReport(locationLabel = 'Punta Alta', isTravelingLocation = false): LiveWeatherReport {
   return {
     temperature: null,
     apparentTemperature: null,
@@ -217,13 +269,14 @@ function buildOfflineReport(): LiveWeatherReport {
     isDay: true,
     alertLevel: 'verde',
     alertTitle: 'SIN CONEXIÓN METEOROLÓGICA EN VIVO',
-    alertDetail:
-      'No se pudo obtener una lectura actualizada en este momento. Verificá tu conexión o consultá el Servicio Meteorológico Nacional.',
+    alertDetail: `No se pudo obtener una lectura actualizada para ${locationLabel} en este momento. Verificá tu conexión o consultá el Servicio Meteorológico Nacional.`,
     recommendations: [
-      'Tocá "Actualizar" para reintentar la lectura de la estación SAZB.',
+      'Tocá "Actualizar" para reintentar la lectura en vivo.',
       'Consultá alertas oficiales directamente en smn.gob.ar/alertas.'
     ],
     lastUpdated: new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }),
+    locationLabel,
+    isTravelingLocation,
     isLive: false,
     source: 'Estación sin respuesta temporal',
     smnUrl: SMN_URL,
@@ -232,10 +285,17 @@ function buildOfflineReport(): LiveWeatherReport {
   };
 }
 
-async function fetchDirectOpenMeteoConsensus(): Promise<LiveWeatherReport | null> {
+async function fetchDirectOpenMeteoConsensus(
+  target?: WeatherTargetLocation | null
+): Promise<LiveWeatherReport | null> {
+  const lat = target && Number.isFinite(target.lat) ? target.lat : PUNTA_ALTA_LAT;
+  const lon = target && Number.isFinite(target.lng) ? target.lng : PUNTA_ALTA_LON;
+  const isTravelingLocation = haversineKm(lat, lon, PUNTA_ALTA_LAT, PUNTA_ALTA_LON) > 28;
+  const locationLabel = isTravelingLocation ? target?.label || 'Ubicación en viaje' : 'Punta Alta';
+
   try {
     const buildUrl = (model: string) =>
-      'https://api.open-meteo.com/v1/forecast?latitude=-38.885&longitude=-62.0736' +
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
       '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl' +
       `&models=${model}&timezone=America%2FArgentina%2FBuenos_Aires`;
 
@@ -294,7 +354,9 @@ async function fetchDirectOpenMeteoConsensus(): Promise<LiveWeatherReport | null
       windSpeed,
       windGusts,
       weatherCode,
-      precipitation
+      precipitation,
+      locationLabel,
+      isTravelingLocation
     );
 
     return {
@@ -315,8 +377,13 @@ async function fetchDirectOpenMeteoConsensus(): Promise<LiveWeatherReport | null
       alertDetail: evalAlert.detail,
       recommendations: evalAlert.recommendations,
       lastUpdated: new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }),
+      locationLabel,
+      provinceLabel: target?.province,
+      isTravelingLocation,
+      targetLat: lat,
+      targetLon: lon,
       isLive: true,
-      source: 'Consenso Multi-Modelo Punta Alta (ECMWF/ICON/GFS)',
+      source: `Consenso Multi-Modelo ${locationLabel} (ECMWF/ICON/GFS)`,
       smnUrl: SMN_URL,
       defensaCivilPhone: '103',
       bomberosPhone: '100'
@@ -327,14 +394,27 @@ async function fetchDirectOpenMeteoConsensus(): Promise<LiveWeatherReport | null
 }
 
 /**
- * Fetch real-time fused meteorological observations for Punta Alta
+ * Fetch real-time fused meteorological observations for Punta Alta OR any traveling location in Argentina
  */
-export async function getLiveWeatherReport(forceRefresh = false): Promise<LiveWeatherReport> {
-  // Check client cache first if recent (< 3 minutes) and genuinely live
+export async function getLiveWeatherReport(
+  forceRefresh = false,
+  target?: WeatherTargetLocation | null
+): Promise<LiveWeatherReport> {
+  const hasCustomTarget = Boolean(
+    target &&
+      Number.isFinite(target.lat) &&
+      Number.isFinite(target.lng) &&
+      haversineKm(target.lat, target.lng, PUNTA_ALTA_LAT, PUNTA_ALTA_LON) > 28
+  );
+
+  const cacheKey = hasCustomTarget && target
+    ? `${STORAGE_KEY_WEATHER_PREFIX}_${target.lat.toFixed(2)}_${target.lng.toFixed(2)}`
+    : `${STORAGE_KEY_WEATHER_PREFIX}_punta_alta`;
+
   let liveReport: LiveWeatherReport | null = null;
   if (!forceRefresh) {
     try {
-      const cached = localStorage.getItem(STORAGE_KEY_WEATHER);
+      const cached = localStorage.getItem(cacheKey);
       if (cached) {
         const parsed = JSON.parse(cached) as LiveWeatherReport & { _timestamp?: number };
         const ageMs = Date.now() - (parsed._timestamp || 0);
@@ -345,11 +425,21 @@ export async function getLiveWeatherReport(forceRefresh = false): Promise<LiveWe
     } catch {}
   }
 
-  // 1. Primary: Unified backend fusion (SMN METAR SAZB physical station + TAF + SIGMET + Open-Meteo + MET Norway)
+  // 1. Primary: Unified backend fusion (SMN CAP/ACP feeds + closest METAR/TAF + FIR SIGMET + Multi-model)
   if (!liveReport) {
     try {
-      const endpoint = `/api/weather/punta-alta${forceRefresh ? '?force=1' : ''}`;
-      const res = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(7500) });
+      const params = new URLSearchParams();
+      if (forceRefresh) params.set('force', '1');
+      if (hasCustomTarget && target) {
+        params.set('lat', target.lat.toFixed(4));
+        params.set('lon', target.lng.toFixed(4));
+        if (target.label) params.set('label', target.label);
+        if (target.locality) params.set('locality', target.locality);
+        if (target.province) params.set('province', target.province);
+      }
+      const qs = params.toString();
+      const endpoint = `/api/weather/punta-alta${qs ? `?${qs}` : ''}`;
+      const res = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
       if (res.ok) {
         const payload = (await res.json()) as { success?: boolean; report?: LiveWeatherReport };
         if (payload?.success && payload.report && payload.report.isLive) {
@@ -363,14 +453,14 @@ export async function getLiveWeatherReport(forceRefresh = false): Promise<LiveWe
 
   // 2. Fallback: Direct browser multi-model consensus (ECMWF + ICON + GFS)
   if (!liveReport) {
-    liveReport = await fetchDirectOpenMeteoConsensus();
+    liveReport = await fetchDirectOpenMeteoConsensus(hasCustomTarget ? target : null);
   }
 
   // 3. Persist successful live reading
   if (liveReport && liveReport.isLive) {
     try {
       localStorage.setItem(
-        STORAGE_KEY_WEATHER,
+        cacheKey,
         JSON.stringify({ ...liveReport, _timestamp: Date.now() })
       );
     } catch {}
@@ -379,7 +469,7 @@ export async function getLiveWeatherReport(forceRefresh = false): Promise<LiveWe
   // 4. If completely offline, try last valid real reading within 45 min before returning honest offline state
   if (!liveReport) {
     try {
-      const cached = localStorage.getItem(STORAGE_KEY_WEATHER);
+      const cached = localStorage.getItem(cacheKey);
       if (cached) {
         const parsed = JSON.parse(cached) as LiveWeatherReport & { _timestamp?: number };
         const ageMin = Math.round((Date.now() - (parsed._timestamp || 0)) / 60000);
@@ -394,29 +484,36 @@ export async function getLiveWeatherReport(forceRefresh = false): Promise<LiveWe
     } catch {}
   }
 
-  const baseReport = liveReport || buildOfflineReport();
+  const baseReport =
+    liveReport ||
+    buildOfflineReport(
+      hasCustomTarget ? target?.label || 'Ubicación en viaje' : 'Punta Alta',
+      hasCustomTarget
+    );
 
-  // Check admin manual alert override (preserve real live temperature/wind/humidity; overlay alert fields only!)
-  try {
-    const adminRaw = localStorage.getItem(STORAGE_KEY_ADMIN_ALERT);
-    if (adminRaw) {
-      const adminData = JSON.parse(adminRaw) as Partial<LiveWeatherReport> & { active?: boolean };
-      if (adminData && adminData.active) {
-        return {
-          ...baseReport,
-          alertLevel: adminData.alertLevel || baseReport.alertLevel,
-          alertTitle: adminData.alertTitle || baseReport.alertTitle,
-          alertDetail: adminData.alertDetail || baseReport.alertDetail,
-          recommendations:
-            Array.isArray(adminData.recommendations) && adminData.recommendations.length > 0
-              ? adminData.recommendations
-              : baseReport.recommendations,
-          isLive: true,
-          source: 'Comunicado Oficial Defensa Civil Coronel Rosales'
-        };
+  // Admin manual alert override applies strictly to local Coronel Rosales / Punta Alta home view
+  if (!hasCustomTarget) {
+    try {
+      const adminRaw = localStorage.getItem(STORAGE_KEY_ADMIN_ALERT);
+      if (adminRaw) {
+        const adminData = JSON.parse(adminRaw) as Partial<LiveWeatherReport> & { active?: boolean };
+        if (adminData && adminData.active) {
+          return {
+            ...baseReport,
+            alertLevel: adminData.alertLevel || baseReport.alertLevel,
+            alertTitle: adminData.alertTitle || baseReport.alertTitle,
+            alertDetail: adminData.alertDetail || baseReport.alertDetail,
+            recommendations:
+              Array.isArray(adminData.recommendations) && adminData.recommendations.length > 0
+                ? adminData.recommendations
+                : baseReport.recommendations,
+            isLive: true,
+            source: 'Comunicado Oficial Defensa Civil Coronel Rosales'
+          };
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   return baseReport;
 }

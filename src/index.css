@@ -56,7 +56,11 @@
   .animate-donor-shimmer,
   .animate-donor-badge-pop,
   .animate-weather-vibrate,
-  .animate-weather-beacon {
+  .animate-weather-beacon,
+  .animate-qr-border-spin,
+  .animate-qr-glow,
+  .animate-qr-sheen,
+  .animate-qr-scanline {
     animation: none !important;
   }
 }
@@ -184,6 +188,78 @@
   animation: weather-beacon 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
+@keyframes qr-border-spin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.animate-qr-border-spin {
+  animation: qr-border-spin 6.5s linear infinite;
+  will-change: transform;
+}
+
+@keyframes qr-glow-pulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.985);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.015);
+  }
+}
+
+.animate-qr-glow {
+  animation: qr-glow-pulse 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes qr-sheen-sweep {
+  0%, 55% {
+    opacity: 0;
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  70% {
+    opacity: 0.45;
+  }
+  92%, 100% {
+    opacity: 0;
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+.animate-qr-sheen {
+  animation: qr-sheen-sweep 5.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes qr-scanline-sweep {
+  0%, 100% {
+    opacity: 0;
+    transform: translateY(-10%);
+  }
+  12% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 0.85;
+    transform: translateY(105%);
+  }
+  62% {
+    opacity: 0;
+    transform: translateY(110%);
+  }
+}
+
+.animate-qr-scanline {
+  animation: qr-scanline-sweep 4.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform, opacity;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
@@ -272,6 +348,10 @@ html.dark .vortex-large-text textarea::placeholder {
   #info,
   #rescuer-duty-pharmacy,
   .animate-sos-pulse,
+  .animate-qr-border-spin,
+  .animate-qr-glow,
+  .animate-qr-sheen,
+  .animate-qr-scanline,
   .no-print {
     display: none !important;
   }

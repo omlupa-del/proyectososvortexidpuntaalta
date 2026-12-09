@@ -2,8 +2,24 @@
  * @module WEATHER_CORE (ENCAPSULATED / PROTECTED)
  * Do NOT modify this module during unrelated feature edits unless explicitly
  * requested by the user. Verified by `npm run verify:weather`.
+ *
+ * Calibrated directly against Argentina's Servicio Meteorológico Nacional (SMN)
+ * Sistema de Alerta Temprana (SAT) criteria and cross-checked live against
+ * official SMN public feeds (`ssl.smn.gob.ar` CAP + Avisos a Corto Plazo GeoRSS),
+ * nearest physical SMN airport station (METAR/TAF + FIR SIGMET), and multi-model consensus
+ * for Punta Alta / Coronel Rosales AND any destination across Argentina (Modo Viajero).
  */
 export type WeatherAlertLevel = 'verde' | 'amarilla' | 'naranja' | 'roja';
+
+export interface SmnOfficialStatus {
+  feedReachable: boolean;
+  matched: boolean;
+  level: WeatherAlertLevel | null;
+  headline?: string;
+  description?: string;
+  expiresAt?: string;
+  sourceFeed?: string;
+}
 
 export interface LiveWeatherReport {
   temperature: number | null;
@@ -25,7 +41,13 @@ export interface LiveWeatherReport {
   lastUpdated: string;
   observationTimeIso?: string;
   stationId?: string;
+  locationLabel?: string;
+  provinceLabel?: string;
+  isTravelingLocation?: boolean;
+  targetLat?: number;
+  targetLon?: number;
   sourcesUsed?: string[];
+  smnOfficialStatus?: SmnOfficialStatus;
   isLive: boolean;
   source: string;
   smnUrl: string;
@@ -33,8 +55,20 @@ export interface LiveWeatherReport {
   bomberosPhone: string;
 }
 
+export interface WeatherLocationQuery {
+  lat?: number;
+  lon?: number;
+  label?: string;
+  locality?: string;
+  province?: string;
+  forceRefresh?: boolean;
+}
+
 interface MetarRow {
   icaoId?: string;
+  name?: string;
+  lat?: number;
+  lon?: number;
   obsTime?: number;
   reportTime?: string;
   temp?: number | null;
@@ -62,6 +96,8 @@ interface TafForecastSlice {
 
 interface TafRow {
   icaoId?: string;
+  lat?: number;
+  lon?: number;
   rawTAF?: string;
   fcsts?: TafForecastSlice[];
 }
@@ -76,12 +112,33 @@ interface SigmetRow {
   coords?: Array<{ lat: number; lon: number }>;
 }
 
-// Urban-coastal Punta Alta center (hits coastal grid cell instead of inland Bahía Blanca highway cell)
-const PUNTA_ALTA_LAT = -38.885;
-const PUNTA_ALTA_LON = -62.0736;
-const SMN_URL = 'https://www.smn.gob.ar/alertas';
+interface ResolvedGeoHints {
+  locationLabel: string;
+  regionLabel: string;
+  provinceLabel: string;
+  districtHints: string[];
+  provinceHints: string[];
+}
 
-let cachedReport: { expiresAt: number; data: LiveWeatherReport } | null = null;
+// Urban-coastal Punta Alta center (hits coastal grid cell instead of inland Bahía Blanca highway cell)
+export const PUNTA_ALTA_WEATHER_LAT = -38.885;
+export const PUNTA_ALTA_WEATHER_LON = -62.0736;
+const PUNTA_ALTA_ZONE_RADIUS_KM = 28;
+
+const SMN_URL = 'https://www.smn.gob.ar/alertas';
+const SMN_CAP_AR_FEED = 'https://ssl.smn.gob.ar/CAP/AR.php';
+const SMN_ACP_CAP_RSS = 'https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/rss_acpCAP.xml';
+const SMN_ACP_GEORSS = 'https://ssl.smn.gob.ar/feeds/avisocorto_GeoRSS.xml';
+
+const ALERT_RANK: Record<WeatherAlertLevel, number> = {
+  verde: 0,
+  amarilla: 1,
+  naranja: 2,
+  roja: 3
+};
+
+const reportCache = new Map<string, { expiresAt: number; data: LiveWeatherReport }>();
+const reverseGeoCache = new Map<string, { expiresAt: number; data: ResolvedGeoHints }>();
 
 function median(values: number[]): number | null {
   const valid = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
@@ -93,6 +150,27 @@ function median(values: number[]): number | null {
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
+}
+
+export function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function computeRelativeHumidity(tempC: number, dewpC: number): number {
@@ -134,7 +212,7 @@ export function computeSmnApparentTemp(tempC: number, humidityPct: number, windK
   return Math.round(tempC);
 }
 
-function isBuenosAiresDaytime(): boolean {
+function isArgentinaDaytime(): boolean {
   try {
     const hourStr = new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Argentina/Buenos_Aires',
@@ -199,7 +277,7 @@ export function translateWmoCode(code: number): string {
       return 'Nublado';
     case 45:
     case 48:
-      return 'Niebla / neblina costera';
+      return 'Niebla / neblina';
     case 51:
     case 53:
     case 55:
@@ -249,7 +327,7 @@ export function translateMetarWx(
   if (/\+TS|\bTSRA|\bTSGR|\bTS\b/.test(wx)) hazards.push('thunderstorm');
   if (/\bVCTS\b/.test(wx)) hazards.push('nearby_thunderstorm');
   if (hasCb) hazards.push('cumulonimbus');
-  if (/\+RA|\+SHRA/.test(wx)) hazards.push('heavy_rain');
+  if (/\+RA|\+SHRA|\+TSRA/.test(wx)) hazards.push('heavy_rain');
 
   if (hazards.includes('tornado_funnel')) {
     return { conditionText: 'Fenómeno severo convectivo (alerta máxima)', effectiveWmoCode: 99, hazards };
@@ -287,7 +365,6 @@ export function translateMetarWx(
     return { conditionText: 'Niebla / visibilidad reducida', effectiveWmoCode: 45, hazards };
   }
 
-  // Derive sky cover from METAR cloud layers if no precip/storm wxString
   if (clouds.length > 0) {
     const covers = clouds.map((c) => String(c.cover || '').toUpperCase());
     if (hasCb) {
@@ -314,26 +391,464 @@ export function translateMetarWx(
   };
 }
 
-function pointNearPolygon(lat: number, lon: number, coords?: Array<{ lat: number; lon: number }>): boolean {
+/**
+ * Exact ray-casting point-in-polygon test + tight edge proximity (<= maxMarginKm).
+ * Prevents oversized bounding boxes from falsely triggering distant regional polygons.
+ */
+export function isPointNearOrInsidePolygon(
+  lat: number,
+  lon: number,
+  coords?: Array<{ lat: number; lon: number }>,
+  maxMarginKm = 12
+): boolean {
   if (!Array.isArray(coords) || coords.length < 3) return false;
-  let minLat = 90;
-  let maxLat = -90;
-  let minLon = 180;
-  let maxLon = -180;
-  for (const pt of coords) {
-    if (!Number.isFinite(pt.lat) || !Number.isFinite(pt.lon)) continue;
-    minLat = Math.min(minLat, pt.lat);
-    maxLat = Math.max(maxLat, pt.lat);
-    minLon = Math.min(minLon, pt.lon);
-    maxLon = Math.max(maxLon, pt.lon);
+  const pts = coords.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  if (pts.length < 3) return false;
+
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].lon;
+    const yi = pts[i].lat;
+    const xj = pts[j].lon;
+    const yj = pts[j].lat;
+    const intersect =
+      yi > lat !== yj > lat &&
+      lon < ((xj - xi) * (lat - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
   }
-  const marginDeg = 0.65; // ~70 km coastal buffer for Punta Alta / Bahía Blanca
-  return (
-    lat >= minLat - marginDeg &&
-    lat <= maxLat + marginDeg &&
-    lon >= minLon - marginDeg &&
-    lon <= maxLon + marginDeg
+  if (inside) return true;
+
+  if (maxMarginKm <= 0) return false;
+
+  const kmPerDegLat = 111.0;
+  const kmPerDegLon = 111.0 * Math.cos((lat * Math.PI) / 180);
+
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const ax = (pts[j].lon - lon) * kmPerDegLon;
+    const ay = (pts[j].lat - lat) * kmPerDegLat;
+    const bx = (pts[i].lon - lon) * kmPerDegLon;
+    const by = (pts[i].lat - lat) * kmPerDegLat;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq > 0 ? clamp(-(ax * dx + ay * dy) / lenSq, 0, 1) : 0;
+    const cx = ax + t * dx;
+    const cy = ay + t * dy;
+    const distKm = Math.sqrt(cx * cx + cy * cy);
+    if (distKm <= maxMarginKm) return true;
+  }
+  return false;
+}
+
+function parseCoordinatePairs(rawPoly: string): Array<{ lat: number; lon: number }> {
+  const nums = rawPoly
+    .trim()
+    .split(/[\s,]+/)
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n));
+  const coords: Array<{ lat: number; lon: number }> = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    const lat = nums[i];
+    const lon = nums[i + 1];
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+      coords.push({ lat, lon });
+    }
+  }
+  return coords;
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractTagText(xml: string, tagName: string): string {
+  const escaped = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, 'i');
+  const m = xml.match(re);
+  return m ? decodeXmlEntities(m[1]) : '';
+}
+
+function extractAllTags(xml: string, tagName: string): string[] {
+  const escaped = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, 'gi');
+  const out: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    out.push(m[1]);
+  }
+  return out;
+}
+
+function inferSmnLevelFromText(headline: string, severity?: string): WeatherAlertLevel | null {
+  const h = headline.toUpperCase();
+  if (/\bROJ[OA]\b|\bRED\b/.test(h)) return 'roja';
+  if (/\bNARANJA\b|\bORANGE\b/.test(h)) return 'naranja';
+  if (/\bAMARILL[OA]\b|\bYELLOW\b/.test(h)) return 'amarilla';
+  if (/\bVERDE\b|\bGREEN\b/.test(h)) return 'verde';
+
+  const s = (severity || '').toLowerCase().trim();
+  if (s === 'extreme') return 'roja';
+  if (s === 'severe') return 'naranja';
+  if (s === 'moderate') return 'amarilla';
+  return null;
+}
+
+function matchesCoronelRosalesText(text: string): boolean {
+  return /\b(cnel\.?|coronel)(\s+de\s+marina\s+leonardo)?\s+rosales\b|\bpunta\s+alta\b|\bpehuen\s*co\b/i.test(
+    text
   );
+}
+
+function matchesAnyDistrictHint(text: string, districtHints: string[]): boolean {
+  if (!text) return false;
+  const hay = normalizeText(text);
+  if (!hay) return false;
+  for (const rawHint of districtHints) {
+    const hint = normalizeText(rawHint);
+    if (hint.length < 4) continue;
+    if (new RegExp(`\\b${hint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(hay)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function matchesAnyProvinceHint(text: string, provinceHints: string[]): boolean {
+  if (!text) return false;
+  const hay = normalizeText(text);
+  for (const rawHint of provinceHints) {
+    const hint = normalizeText(rawHint);
+    if (hint.length < 4) continue;
+    if (hay.includes(hint)) return true;
+  }
+  return false;
+}
+
+async function resolveTargetGeoHints(
+  targetLat: number,
+  targetLon: number,
+  isPuntaAltaZone: boolean,
+  query: WeatherLocationQuery
+): Promise<ResolvedGeoHints> {
+  if (isPuntaAltaZone) {
+    return {
+      locationLabel: 'Punta Alta',
+      regionLabel: 'Punta Alta, Puerto Belgrano y Pehuen Co',
+      provinceLabel: 'Buenos Aires',
+      districtHints: ['coronel rosales', 'cnel rosales', 'punta alta', 'pehuen co'],
+      provinceHints: ['buenos aires']
+    };
+  }
+
+  const cacheKey = `${targetLat.toFixed(2)},${targetLon.toFixed(2)}`;
+  const cached = reverseGeoCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data;
+  }
+
+  const districtHints: string[] = [];
+  const provinceHints: string[] = [];
+  const pushHint = (arr: string[], val?: string) => {
+    const clean = String(val || '').trim();
+    if (clean.length >= 3 && !arr.includes(clean)) arr.push(clean);
+  };
+
+  pushHint(districtHints, query.locality);
+  pushHint(provinceHints, query.province);
+
+  let city = String(query.locality || '').trim();
+  let state = String(query.province || '').trim();
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${targetLat}&lon=${targetLon}&zoom=10&addressdetails=1&accept-language=es`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2 (omlupa@gmail.com)' },
+      signal: AbortSignal.timeout(2600)
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        address?: {
+          city?: string;
+          town?: string;
+          village?: string;
+          municipality?: string;
+          county?: string;
+          state_district?: string;
+          state?: string;
+        };
+      };
+      const addr = data?.address || {};
+      const resolvedCity = (addr.city || addr.town || addr.village || addr.municipality || '').trim();
+      const resolvedCounty = (addr.county || addr.state_district || '').replace(/^Departamento\s+|^Partido\s+de\s+/i, '').trim();
+      const resolvedState = (addr.state || '').replace(/^Provincia\s+de\s+/i, '').trim();
+
+      if (!city && resolvedCity) city = resolvedCity;
+      if (!state && resolvedState) state = resolvedState;
+
+      pushHint(districtHints, resolvedCity);
+      pushHint(districtHints, resolvedCounty);
+      pushHint(provinceHints, resolvedState);
+    }
+  } catch {
+    // optional enrichment
+  }
+
+  const cleanLabelFromArg = String(query.label || '').replace(/[^\p{L}\p{N}\s,.-]/gu, '').trim();
+  const formattedLocation =
+    city && state && !normalizeText(city).includes(normalizeText(state))
+      ? `${city}, ${state}`
+      : cleanLabelFromArg || city || state || 'Ubicación en viaje';
+
+  const result: ResolvedGeoHints = {
+    locationLabel: formattedLocation,
+    regionLabel: formattedLocation,
+    provinceLabel: state || '',
+    districtHints,
+    provinceHints
+  };
+
+  if (reverseGeoCache.size > 80) {
+    reverseGeoCache.clear();
+  }
+  reverseGeoCache.set(cacheKey, { expiresAt: Date.now() + 60 * 60 * 1000, data: result });
+  return result;
+}
+
+/**
+ * Fetches official live SMN public feeds (CAP AR.php + Avisos a Muy Corto Plazo GeoRSS/CAP)
+ * to directly verify whether SMN has an active Amarilla / Naranja / Roja warning over ANY coordinate in Argentina.
+ */
+async function fetchOfficialSmnAlerts(
+  targetLat: number,
+  targetLon: number,
+  isPuntaAltaZone: boolean,
+  geoHints: ResolvedGeoHints
+): Promise<SmnOfficialStatus> {
+  try {
+    const [capRssRes, acpGeoRes, acpCapRes] = await Promise.allSettled([
+      fetch(SMN_CAP_AR_FEED, {
+        headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
+        signal: AbortSignal.timeout(4500)
+      }).then((r) => (r.ok ? r.text() : null)),
+      fetch(SMN_ACP_GEORSS, {
+        headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
+        signal: AbortSignal.timeout(4500)
+      }).then((r) => (r.ok ? r.text() : null)),
+      fetch(SMN_ACP_CAP_RSS, {
+        headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
+        signal: AbortSignal.timeout(4500)
+      }).then((r) => (r.ok ? r.text() : null))
+    ]);
+
+    const feedReachable =
+      (capRssRes.status === 'fulfilled' && Boolean(capRssRes.value)) ||
+      (acpGeoRes.status === 'fulfilled' && Boolean(acpGeoRes.value)) ||
+      (acpCapRes.status === 'fulfilled' && Boolean(acpCapRes.value));
+
+    let bestMatch: {
+      level: WeatherAlertLevel;
+      headline: string;
+      description: string;
+      expiresAt?: string;
+      sourceFeed: string;
+    } | null = null;
+
+    const considerCandidate = (cand: {
+      level: WeatherAlertLevel;
+      headline: string;
+      description: string;
+      expiresAt?: string;
+      sourceFeed: string;
+    }) => {
+      if (!bestMatch || ALERT_RANK[cand.level] > ALERT_RANK[bestMatch.level]) {
+        bestMatch = cand;
+      }
+    };
+
+    const matchesDistrict = (txt: string) =>
+      isPuntaAltaZone ? matchesCoronelRosalesText(txt) : matchesAnyDistrictHint(txt, geoHints.districtHints);
+
+    // 1. Parse SMN Official Avisos a Muy Corto Plazo GeoRSS (live active storm polygons across ALL Argentina)
+    let matchedAcpGeoDistrict = false;
+    if (acpGeoRes.status === 'fulfilled' && acpGeoRes.value) {
+      const nowMs = Date.now();
+      const items = extractAllTags(acpGeoRes.value, 'item');
+      for (const itemXml of items) {
+        const title = extractTagText(itemXml, 'title');
+        const desc = extractTagText(itemXml, 'description');
+        const dateStr = extractTagText(itemXml, 'dc:date');
+        const polyStr = extractTagText(itemXml, 'georss:polygon');
+
+        // SMN Short-term warnings (ACPs) are valid up to 3 hours from emission
+        if (dateStr) {
+          const issuedMs = Date.parse(dateStr);
+          if (Number.isFinite(issuedMs) && nowMs - issuedMs > 3.2 * 60 * 60 * 1000) {
+            continue;
+          }
+        }
+
+        const coords = polyStr ? parseCoordinatePairs(polyStr) : [];
+        const polyMatch =
+          coords.length >= 3 && isPointNearOrInsidePolygon(targetLat, targetLon, coords, 10);
+        const textMatch = matchesDistrict(`${title} ${desc}`);
+
+        if (polyMatch || textMatch) {
+          matchedAcpGeoDistrict = true;
+          const inferred =
+            inferSmnLevelFromText(`${title} ${desc}`) ||
+            (/GRANIZO|RAFAGAS/i.test(desc) ? 'naranja' : 'amarilla');
+          const expiresIso = dateStr
+            ? new Date(Date.parse(dateStr) + 3 * 60 * 60 * 1000).toISOString()
+            : undefined;
+          considerCandidate({
+            level: inferred,
+            headline: title || 'Aviso Meteorológico a Muy Corto Plazo (SMN)',
+            description: desc,
+            expiresAt: expiresIso,
+            sourceFeed: 'SMN Avisos a Muy Corto Plazo (GeoRSS)'
+          });
+        }
+      }
+    }
+
+    // 2. Collect candidate official CAP XML URLs from both AR.php and rss_acpCAP.xml
+    const capUrlSet = new Set<string>();
+    const collectCapCandidates = (rssXml: string | null, limit: number) => {
+      if (!rssXml) return;
+      const items = extractAllTags(rssXml, 'item');
+      for (const itemXml of items) {
+        if (capUrlSet.size >= limit) break;
+        const title = extractTagText(itemXml, 'title');
+        const desc = extractTagText(itemXml, 'description');
+        const link = extractTagText(itemXml, 'link');
+        if (!link || !link.endsWith('.xml')) continue;
+        const combined = `${title} ${desc}`;
+        if (
+          matchesDistrict(combined) ||
+          matchesAnyProvinceHint(combined, geoHints.provinceHints) ||
+          matchedAcpGeoDistrict ||
+          !desc
+        ) {
+          capUrlSet.add(link);
+        }
+      }
+    };
+
+    if (capRssRes.status === 'fulfilled') collectCapCandidates(capRssRes.value, 8);
+    if (acpCapRes.status === 'fulfilled') collectCapCandidates(acpCapRes.value, 12);
+
+    if (capUrlSet.size > 0) {
+      const capXmlResults = await Promise.allSettled(
+        Array.from(capUrlSet)
+          .slice(0, 6)
+          .map((u) =>
+            fetch(u, {
+              headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
+              signal: AbortSignal.timeout(3500)
+            }).then((r) => (r.ok ? r.text() : null))
+          )
+      );
+
+      const nowMs = Date.now();
+      for (const capRes of capXmlResults) {
+        if (capRes.status !== 'fulfilled' || !capRes.value) continue;
+        const capXml = capRes.value;
+        const expiresStr = extractTagText(capXml, 'cap:expires');
+        if (expiresStr) {
+          const expMs = Date.parse(expiresStr);
+          if (Number.isFinite(expMs) && nowMs > expMs) continue;
+        }
+        const headline = extractTagText(capXml, 'cap:headline') || extractTagText(capXml, 'cap:event');
+        const desc = extractTagText(capXml, 'cap:description');
+        const severity = extractTagText(capXml, 'cap:severity');
+
+        const areas = extractAllTags(capXml, 'cap:area');
+        let matchedThisCap = false;
+
+        if (areas.length > 0) {
+          for (const areaXml of areas) {
+            const areaDesc = extractTagText(areaXml, 'cap:areaDesc');
+            const polys = extractAllTags(areaXml, 'cap:polygon');
+            let polyMatched = false;
+            let hadPoly = false;
+            for (const polyRaw of polys) {
+              const coords = parseCoordinatePairs(polyRaw);
+              if (coords.length >= 3) {
+                hadPoly = true;
+                if (isPointNearOrInsidePolygon(targetLat, targetLon, coords, 10)) {
+                  polyMatched = true;
+                  break;
+                }
+              }
+            }
+            if (polyMatched || (!hadPoly && matchesDistrict(areaDesc)) || matchesDistrict(areaDesc)) {
+              matchedThisCap = true;
+              break;
+            }
+          }
+        } else {
+          const areaDesc = extractTagText(capXml, 'cap:areaDesc');
+          const capPoly = extractTagText(capXml, 'cap:polygon');
+          const coords = capPoly ? parseCoordinatePairs(capPoly) : [];
+          const polyMatch =
+            coords.length >= 3 && isPointNearOrInsidePolygon(targetLat, targetLon, coords, 10);
+          matchedThisCap = polyMatch || matchesDistrict(areaDesc);
+        }
+
+        if (matchedThisCap) {
+          const lvl = inferSmnLevelFromText(headline, severity) || 'amarilla';
+          considerCandidate({
+            level: lvl,
+            headline,
+            description: desc,
+            expiresAt: expiresStr || undefined,
+            sourceFeed: 'SMN Feed Oficial CAP'
+          });
+        }
+      }
+    }
+
+    if (bestMatch) {
+      const m = bestMatch as {
+        level: WeatherAlertLevel;
+        headline: string;
+        description: string;
+        expiresAt?: string;
+        sourceFeed: string;
+      };
+      return {
+        feedReachable,
+        matched: true,
+        level: m.level,
+        headline: m.headline,
+        description: m.description,
+        expiresAt: m.expiresAt,
+        sourceFeed: m.sourceFeed
+      };
+    }
+
+    return {
+      feedReachable,
+      matched: false,
+      level: null,
+      sourceFeed: feedReachable ? 'SMN Feed Oficial CAP / ACP' : undefined
+    };
+  } catch {
+    return {
+      feedReachable: false,
+      matched: false,
+      level: null
+    };
+  }
 }
 
 export function evaluateAlertLevel(params: {
@@ -348,6 +863,12 @@ export function evaluateAlertLevel(params: {
   tafMaxGustKmh: number;
   sigmetSeverity: 'none' | 'convective' | 'extreme';
   sigmetText?: string;
+  smnOfficialLevel?: WeatherAlertLevel | null;
+  smnOfficialHeadline?: string;
+  locationLabel?: string;
+  regionLabel?: string;
+  isTravelingLocation?: boolean;
+  stationCode?: string;
 }): {
   level: WeatherAlertLevel;
   title: string;
@@ -365,93 +886,131 @@ export function evaluateAlertLevel(params: {
     tafHasThunderstormNow,
     tafMaxGustKmh,
     sigmetSeverity,
-    sigmetText
+    sigmetText,
+    smnOfficialLevel,
+    smnOfficialHeadline,
+    locationLabel = 'Punta Alta',
+    regionLabel = 'Punta Alta, Puerto Belgrano y Pehuen Co',
+    isTravelingLocation = false,
+    stationCode = 'SAZB'
   } = params;
 
+  const observedPeakGust = windGusts;
   const effectivePeakGust = Math.max(windGusts, tafMaxGustKmh);
-  const hasExtremeMetar =
+  const hasTornadoOrSquall =
     metarHazards.includes('tornado_funnel') ||
-    metarHazards.includes('hail') ||
-    metarHazards.includes('squall');
+    (metarHazards.includes('squall') && observedPeakGust >= 85);
+  const hasHailWithStrongStorm =
+    metarHazards.includes('hail') && (observedPeakGust >= 70 || precipitation >= 20 || weatherCode === 99);
   const hasMetarStorm =
     metarHazards.includes('thunderstorm') || metarHazards.includes('nearby_thunderstorm');
 
-  // 1. ROJA: Extreme wind >= 100 gusts or >= 75 sustained, hail/squall/tornado, diluvio >= 50mm, or extreme SIGMET
+  const zoneText = isTravelingLocation ? locationLabel : regionLabel;
+  const routesText = isTravelingLocation
+    ? `Circulá con precaución en calles y rutas de ${locationLabel}.`
+    : 'Circulá con precaución en accesos y rutas de Coronel Rosales.';
+
+  // 1. ROJA: Official SMN Roja OR extreme wind/tornado/hail/deluge
   if (
-    effectivePeakGust >= 100 ||
-    windSpeed >= 75 ||
+    smnOfficialLevel === 'roja' ||
+    observedPeakGust >= 110 ||
+    windSpeed >= 82 ||
     weatherCode === 96 ||
     weatherCode === 99 ||
-    precipitation >= 50 ||
-    hasExtremeMetar ||
-    sigmetSeverity === 'extreme'
+    precipitation >= 75 ||
+    hasTornadoOrSquall ||
+    hasHailWithStrongStorm ||
+    (sigmetSeverity === 'extreme' && (observedPeakGust >= 85 || precipitation >= 45))
   ) {
     return {
       level: 'roja',
       title: '🔴 ALERTA ROJA · FENÓMENO METEOROLÓGICO EXTREMO',
-      detail: `Condición severa detectada en la región (${Math.round(windSpeed)} km/h de viento, ráfagas de hasta ${Math.round(effectivePeakGust)} km/h${sigmetText ? `, aviso aéreo activo: ${sigmetText}` : ''}). Alto riesgo de caída de cables, árboles y daños en Punta Alta y Pehuen Co.`,
+      detail:
+        smnOfficialLevel === 'roja' && smnOfficialHeadline
+          ? `Aviso oficial del SMN activo para ${locationLabel}: ${smnOfficialHeadline}. Viento ${Math.round(windSpeed)} km/h (ráfagas de ${Math.round(effectivePeakGust)} km/h).`
+          : `Condición severa detectada en ${zoneText} (${Math.round(windSpeed)} km/h de viento, ráfagas de hasta ${Math.round(effectivePeakGust)} km/h${sigmetText ? `, aviso aéreo activo: ${sigmetText}` : ''}). Alto riesgo de caída de cables, árboles y daños.`,
       recommendations: [
         'Permanecé a resguardo en una construcción sólida y lejos de ventanas.',
         'Desconectá artefactos eléctricos sensibles y tené linterna cargada.',
         'Evitá circular en auto o moto; no cruces calles anegadas ni cables caídos.',
-        'Ante riesgo o emergencia comunicáte de inmediato al 103 (Defensa Civil) o 100 (Bomberos).'
+        isTravelingLocation
+          ? 'Ante riesgo o emergencia llamá de inmediato al 911, 103 (Defensa Civil) o 100 (Bomberos).'
+          : 'Ante riesgo o emergencia comunicáte de inmediato al 103 (Defensa Civil) o 100 (Bomberos).'
       ]
     };
   }
 
-  // 2. NARANJA: Very strong winds/gusts >= 85, heavy rain >= 30mm, storm + >= 60 km/h gusts, or overlapping convective SIGMET
-  if (
-    effectivePeakGust >= 85 ||
-    windSpeed >= 58 ||
-    precipitation >= 30 ||
-    ((hasMetarStorm || weatherCode === 95) && effectivePeakGust >= 60) ||
-    metarHazards.includes('heavy_rain') ||
-    sigmetSeverity === 'convective'
-  ) {
+  // 2. NARANJA (SMN Argentina SAT criteria)
+  const smnOrangeBySurface =
+    observedPeakGust >= 88 ||
+    windSpeed >= 65 ||
+    precipitation >= 45 ||
+    ((hasMetarStorm || weatherCode === 95) && observedPeakGust >= 82) ||
+    (metarHazards.includes('heavy_rain') && (precipitation >= 35 || observedPeakGust >= 80));
+
+  if (smnOfficialLevel === 'naranja' || smnOrangeBySurface) {
     return {
       level: 'naranja',
       title: '🟠 ALERTA NARANJA · TORMENTAS FUERTES O VIENTOS INTENSOS',
-      detail: `Se registran vientos de ${Math.round(windSpeed)} km/h (ráfagas de ${Math.round(effectivePeakGust)} km/h)${hasMetarStorm ? ' y tormenta eléctrica activa en estación SAZB' : ''}${sigmetText ? ` (${sigmetText})` : ''}. Seguí el parte oficial del SMN.`,
+      detail:
+        smnOfficialLevel === 'naranja' && smnOfficialHeadline
+          ? `Aviso oficial del SMN activo para ${locationLabel}: ${smnOfficialHeadline}. Viento ${Math.round(windSpeed)} km/h (ráfagas de ${Math.round(effectivePeakGust)} km/h).`
+          : `Se registran vientos de ${Math.round(windSpeed)} km/h (ráfagas de ${Math.round(effectivePeakGust)} km/h)${hasMetarStorm ? ` y tormenta fuerte en estación ${stationCode}` : ''}${precipitation > 0 ? ` con ${precipitation} mm` : ''} en ${locationLabel}. Seguí el parte oficial del SMN.`,
       recommendations: [
         'Asegurá chapas, macetas, toldos y objetos sueltos en patios o balcones.',
         'Mantenete alejado de árboles grandes, carteles y tendido eléctrico.',
-        'Evitá actividades al aire libre o en la costa hasta que mejoren las ráfagas.',
-        'Defensa Civil (103) y Bomberos (100) en guardia preventiva.'
+        isTravelingLocation
+          ? 'Evitá actividades al aire libre o traslados por ruta hasta que mejoren las condiciones.'
+          : 'Evitá actividades al aire libre o en la costa hasta que mejoren las ráfagas.',
+        isTravelingLocation
+          ? 'Emergencias 911, Defensa Civil (103) y Bomberos (100) activos en todo el país.'
+          : 'Defensa Civil (103) y Bomberos (100) en guardia preventiva.'
       ]
     };
   }
 
-  // 3. AMARILLA: Only trigger when genuine SMN-grade convective/wind/rain/thermal risk exists
-  // (avoid false alarms from isolated/dry distant CB or calm 0mm METAR remarks)
+  // 3. AMARILLA (SMN Argentina SAT criteria)
   const extremeThermal = apparentTemperature >= 40 || temperature <= -2;
   const activeStormWithImpact =
     (hasMetarStorm || weatherCode === 95 || tafHasThunderstormNow) &&
-    (precipitation >= 3 || effectivePeakGust >= 58 || metarHazards.includes('heavy_rain'));
+    (precipitation >= 1 || effectivePeakGust >= 45 || hasMetarStorm || weatherCode === 95);
+  const sigmetWithLocalActivity =
+    sigmetSeverity === 'convective' &&
+    (precipitation >= 1 || hasMetarStorm || tafHasThunderstormNow || effectivePeakGust >= 50);
 
   if (
+    smnOfficialLevel === 'amarilla' ||
     activeStormWithImpact ||
-    (windSpeed >= 38 && effectivePeakGust >= 65) ||
-    effectivePeakGust >= 70 ||
+    sigmetWithLocalActivity ||
+    (windSpeed >= 42 && effectivePeakGust >= 65) ||
+    observedPeakGust >= 68 ||
     weatherCode === 65 ||
     weatherCode === 82 ||
+    metarHazards.includes('heavy_rain') ||
     precipitation >= 15 ||
     extremeThermal
   ) {
     return {
       level: 'amarilla',
-      title: activeStormWithImpact
-        ? '🟡 ALERTA AMARILLA · TORMENTA ELÉCTRICA EN LA REGIÓN'
-        : extremeThermal
-          ? '🟡 ALERTA AMARILLA · TEMPERATURA EXTREMA'
-          : '🟡 ALERTA AMARILLA · RÁFAGAS O LLUVIAS INTENSAS',
-      detail: activeStormWithImpact
-        ? `Condiciones de tormenta activa con precipitación (${precipitation} mm) o ráfagas de ${Math.round(effectivePeakGust)} km/h (viento sostenido ${Math.round(windSpeed)} km/h). Verificá smn.gob.ar/alertas.`
-        : extremeThermal
-          ? `Sensación térmica de ${Math.round(apparentTemperature)}°C (temperatura real ${Math.round(temperature)}°C). Extremá cuidados de hidratación o abrigo.`
-          : `Viento sostenido de ${Math.round(windSpeed)} km/h con ráfagas de ${Math.round(effectivePeakGust)} km/h${precipitation > 0 ? ` y ${precipitation} mm de lluvia` : ''}.`,
+      title:
+        smnOfficialLevel === 'amarilla' && smnOfficialHeadline
+          ? '🟡 ALERTA AMARILLA · AVISO OFICIAL SMN'
+          : activeStormWithImpact || sigmetWithLocalActivity
+            ? '🟡 ALERTA AMARILLA · TORMENTA ELÉCTRICA EN LA REGIÓN'
+            : extremeThermal
+              ? '🟡 ALERTA AMARILLA · TEMPERATURA EXTREMA'
+              : '🟡 ALERTA AMARILLA · RÁFAGAS O LLUVIAS INTENSAS',
+      detail:
+        smnOfficialLevel === 'amarilla' && smnOfficialHeadline
+          ? `${smnOfficialHeadline} (${locationLabel}). Viento actual ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(effectivePeakGust)} km/h). Verificá smn.gob.ar/alertas.`
+          : activeStormWithImpact || sigmetWithLocalActivity
+            ? `Condiciones de tormenta en ${locationLabel} (ráfagas de ${Math.round(effectivePeakGust)} km/h, viento sostenido ${Math.round(windSpeed)} km/h${precipitation > 0 ? `, lluvia ${precipitation} mm` : ''}). Parámetros compatibles con Alerta Amarilla del SMN.`
+            : extremeThermal
+              ? `Sensación térmica de ${Math.round(apparentTemperature)}°C en ${locationLabel} (temperatura real ${Math.round(temperature)}°C). Extremá cuidados de hidratación o abrigo.`
+              : `Viento sostenido de ${Math.round(windSpeed)} km/h en ${locationLabel} con ráfagas de ${Math.round(effectivePeakGust)} km/h${precipitation > 0 ? ` y ${precipitation} mm de lluvia` : ''}.`,
       recommendations: [
         'Si escuchás truenos o ves actividad eléctrica, evitá espacios abiertos, piletas y playas.',
-        'Circulá con precaución en accesos y rutas de Coronel Rosales.',
+        routesText,
         'Confirmá la vigencia oficial del aviso en smn.gob.ar/alertas.'
       ]
     };
@@ -461,32 +1020,73 @@ export function evaluateAlertLevel(params: {
   return {
     level: 'verde',
     title: '🟢 ALERTA VERDE · CONDICIONES METEOROLÓGICAS ESTABLES',
-    detail: `Sin fenómenos severos activos en Punta Alta, Puerto Belgrano y Pehuen Co. Viento de ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(windGusts)} km/h).`,
-    recommendations: [
-      'Condiciones dentro de parámetros habituales para el Sudoeste Bonaerense.',
-      'Línea 103 (Defensa Civil Punta Alta) disponible las 24 horas ante cualquier contingencia.',
-      'SAME 107 y Hospital Municipal Eva Perón con guardia médica abierta.'
-    ]
+    detail: `Sin fenómenos severos activos en ${zoneText}. Viento de ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(windGusts)} km/h).`,
+    recommendations: isTravelingLocation
+      ? [
+          `Condiciones dentro de parámetros habituales en ${locationLabel}.`,
+          'Línea nacional 911 (Emergencias), 107 (SAME) y 103 (Defensa Civil) disponibles las 24 horas.',
+          'Podés consultar el mapa nacional completo del SMN desde el enlace inferior.'
+        ]
+      : [
+          'Condiciones dentro de parámetros habituales para el Sudoeste Bonaerense.',
+          'Línea 103 (Defensa Civil Punta Alta) disponible las 24 horas ante cualquier contingencia.',
+          'SAME 107 y Hospital Municipal Eva Perón con guardia médica abierta.'
+        ]
   };
 }
 
-export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<LiveWeatherReport> {
-  if (!forceRefresh && cachedReport && Date.now() < cachedReport.expiresAt) {
-    return cachedReport.data;
+export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}): Promise<LiveWeatherReport> {
+  const targetLat =
+    typeof query.lat === 'number' && Number.isFinite(query.lat) && Math.abs(query.lat) <= 90
+      ? query.lat
+      : PUNTA_ALTA_WEATHER_LAT;
+  const targetLon =
+    typeof query.lon === 'number' && Number.isFinite(query.lon) && Math.abs(query.lon) <= 180
+      ? query.lon
+      : PUNTA_ALTA_WEATHER_LON;
+
+  const distFromPuntaAltaKm = haversineDistanceKm(
+    targetLat,
+    targetLon,
+    PUNTA_ALTA_WEATHER_LAT,
+    PUNTA_ALTA_WEATHER_LON
+  );
+  const isPuntaAltaZone = distFromPuntaAltaKm <= PUNTA_ALTA_ZONE_RADIUS_KM;
+  const cacheKey = isPuntaAltaZone
+    ? 'punta-alta'
+    : `${targetLat.toFixed(2)},${targetLon.toFixed(2)}`;
+
+  if (!query.forceRefresh) {
+    const cached = reportCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data;
+    }
   }
 
-  const metarUrl = 'https://aviationweather.gov/api/data/metar?ids=SAZB&format=json';
-  const tafUrl = 'https://aviationweather.gov/api/data/taf?ids=SAZB&format=json';
+  const geoHints = await resolveTargetGeoHints(targetLat, targetLon, isPuntaAltaZone, query);
+
+  const bboxMinLat = (targetLat - 0.45).toFixed(4);
+  const bboxMaxLat = (targetLat + 0.45).toFixed(4);
+  const bboxMinLon = (targetLon - 0.55).toFixed(4);
+  const bboxMaxLon = (targetLon + 0.55).toFixed(4);
+
+  const metarUrl = isPuntaAltaZone
+    ? 'https://aviationweather.gov/api/data/metar?ids=SAZB&format=json'
+    : `https://aviationweather.gov/api/data/metar?bbox=${bboxMinLat},${bboxMinLon},${bboxMaxLat},${bboxMaxLon}&format=json`;
+  const tafUrl = isPuntaAltaZone
+    ? 'https://aviationweather.gov/api/data/taf?ids=SAZB&format=json'
+    : `https://aviationweather.gov/api/data/taf?bbox=${bboxMinLat},${bboxMinLon},${bboxMaxLat},${bboxMaxLon}&format=json`;
   const sigmetUrl = 'https://aviationweather.gov/api/data/isigmet?format=json';
+
   const buildOpenMeteoUrl = (model: string) =>
-    `https://api.open-meteo.com/v1/forecast?latitude=${PUNTA_ALTA_LAT}&longitude=${PUNTA_ALTA_LON}` +
+    `https://api.open-meteo.com/v1/forecast?latitude=${targetLat.toFixed(4)}&longitude=${targetLon.toFixed(4)}` +
     `&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl` +
     `&hourly=wind_gusts_10m,precipitation_probability,weather_code&forecast_hours=4` +
     `&models=${model}&timezone=America%2FArgentina%2FBuenos_Aires`;
-  const metNoUrl =
-    `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${PUNTA_ALTA_LAT}&lon=${PUNTA_ALTA_LON}`;
+  const metNoUrl = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${targetLat.toFixed(4)}&lon=${targetLon.toFixed(4)}`;
 
-  const [metarRes, tafRes, sigmetRes, omBestRes, omIconRes, omGfsRes, metNoRes] = await Promise.allSettled([
+  const [smnAlertsRes, metarRes, tafRes, sigmetRes, omBestRes, omIconRes, omGfsRes, metNoRes] = await Promise.allSettled([
+    fetchOfficialSmnAlerts(targetLat, targetLon, isPuntaAltaZone, geoHints),
     fetch(metarUrl, { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
     fetch(tafUrl, { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
     fetch(sigmetUrl, { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
@@ -494,39 +1094,84 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
     fetch(buildOpenMeteoUrl('icon_seamless'), { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
     fetch(buildOpenMeteoUrl('gfs_seamless'), { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
     fetch(metNoUrl, {
-      headers: { 'User-Agent': 'VortexID-PuntaAlta/2.0 (omlupa@gmail.com)' },
+      headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2 (omlupa@gmail.com)' },
       signal: AbortSignal.timeout(5500)
     }).then((r) => (r.ok ? r.json() : null))
   ]);
 
-  const sourcesUsed: string[] = [];
+  const smnOfficialStatus: SmnOfficialStatus =
+    smnAlertsRes.status === 'fulfilled'
+      ? smnAlertsRes.value
+      : { feedReachable: false, matched: false, level: null };
 
-  // 1. Parse METAR SAZB (Physical SMN Station at Espora, 18km from Punta Alta; must be <= 75 min old)
-  let freshMetar: MetarRow | null = null;
-  if (metarRes.status === 'fulfilled' && Array.isArray(metarRes.value) && metarRes.value.length > 0) {
-    const candidate = metarRes.value[0] as MetarRow;
-    const obsMs =
-      typeof candidate.obsTime === 'number'
-        ? candidate.obsTime * 1000
-        : candidate.reportTime
-          ? Date.parse(candidate.reportTime)
-          : NaN;
-    const ageMinutes = Number.isFinite(obsMs) ? (Date.now() - obsMs) / 60000 : 999;
-    if (ageMinutes >= -15 && ageMinutes <= 75 && typeof candidate.temp === 'number' && Number.isFinite(candidate.temp)) {
-      freshMetar = candidate;
-      sourcesUsed.push('Estación SMN SAZB (METAR)');
-    }
+  const sourcesUsed: string[] = [];
+  if (smnOfficialStatus.feedReachable) {
+    sourcesUsed.push('SMN Oficial (CAP / Avisos a Corto Plazo)');
   }
 
-  // 2. Parse TAF SAZB (Official SMN Forecaster Aerodrome Forecast)
+  // 1. Pick closest fresh physical airport SMN METAR (<= 45 km, <= 75 min old)
+  let freshMetar: MetarRow | null = null;
+  let metarDistKm = 0;
+  if (metarRes.status === 'fulfilled' && Array.isArray(metarRes.value) && metarRes.value.length > 0) {
+    let bestDist = Infinity;
+    for (const candidate of metarRes.value as MetarRow[]) {
+      const obsMs =
+        typeof candidate.obsTime === 'number'
+          ? candidate.obsTime * 1000
+          : candidate.reportTime
+            ? Date.parse(candidate.reportTime)
+            : NaN;
+      const ageMinutes = Number.isFinite(obsMs) ? (Date.now() - obsMs) / 60000 : 999;
+      if (ageMinutes < -15 || ageMinutes > 75) continue;
+      if (typeof candidate.temp !== 'number' || !Number.isFinite(candidate.temp)) continue;
+
+      const dKm =
+        typeof candidate.lat === 'number' && typeof candidate.lon === 'number'
+          ? haversineDistanceKm(targetLat, targetLon, candidate.lat, candidate.lon)
+          : isPuntaAltaZone
+            ? 18
+            : 0;
+      if (dKm <= 45 && dKm < bestDist) {
+        bestDist = dKm;
+        freshMetar = candidate;
+        metarDistKm = dKm;
+      }
+    }
+    if (freshMetar) {
+      sourcesUsed.push(`Estación SMN ${freshMetar.icaoId || 'Local'} (METAR)`);
+    }
+  }
+  const activeStationCode = freshMetar?.icaoId || (isPuntaAltaZone ? 'SAZB' : geoHints.locationLabel);
+
+  // 2. Parse closest matching TAF
   let tafHasThunderstormNow = false;
   let tafMaxGustKmh = 0;
   if (tafRes.status === 'fulfilled' && Array.isArray(tafRes.value) && tafRes.value.length > 0) {
-    const taf = tafRes.value[0] as TafRow;
+    const tafs = tafRes.value as TafRow[];
+    let chosenTaf: TafRow | null = null;
+    if (freshMetar?.icaoId) {
+      chosenTaf = tafs.find((t) => t.icaoId === freshMetar?.icaoId) || null;
+    }
+    if (!chosenTaf) {
+      chosenTaf =
+        tafs
+          .map((t) => ({
+            t,
+            d:
+              typeof t.lat === 'number' && typeof t.lon === 'number'
+                ? haversineDistanceKm(targetLat, targetLon, t.lat, t.lon)
+                : isPuntaAltaZone
+                  ? 18
+                  : 999
+          }))
+          .sort((a, b) => a.d - b.d)
+          .find((item) => item.d <= 55)?.t || null;
+    }
+
     const nowSec = Math.floor(Date.now() / 1000);
-    if (Array.isArray(taf.fcsts)) {
-      sourcesUsed.push('Pronóstico SMN TAF SAZB');
-      for (const slice of taf.fcsts) {
+    if (chosenTaf && Array.isArray(chosenTaf.fcsts)) {
+      sourcesUsed.push(`Pronóstico SMN TAF ${chosenTaf.icaoId || activeStationCode}`);
+      for (const slice of chosenTaf.fcsts) {
         const from = Number(slice.timeFrom || 0);
         const to = Number(slice.timeTo || 0);
         if (nowSec >= from - 1800 && nowSec <= to + 1800) {
@@ -544,15 +1189,15 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
     }
   }
 
-  // 3. Parse International SIGMET (SAEF Ezeiza FIR covering Punta Alta / Bahía Blanca)
+  // 3. Parse Argentine International SIGMETs (SAEF, SACF, SAMF, SARR, SAVF) with exact point-in-polygon
   let sigmetSeverity: 'none' | 'convective' | 'extreme' = 'none';
   let sigmetText = '';
   if (sigmetRes.status === 'fulfilled' && Array.isArray(sigmetRes.value)) {
     const nowSec = Math.floor(Date.now() / 1000);
     for (const s of sigmetRes.value as SigmetRow[]) {
-      if (s.firId !== 'SAEF') continue;
+      if (!/^SA(EF|CF|MF|RR|VF)$/i.test(String(s.firId || ''))) continue;
       if (s.validTimeTo && nowSec > s.validTimeTo) continue;
-      if (!pointNearPolygon(PUNTA_ALTA_LAT, PUNTA_ALTA_LON, s.coords)) continue;
+      if (!isPointNearOrInsidePolygon(targetLat, targetLon, s.coords, 12)) continue;
       const raw = String(s.rawSigmet || '').toUpperCase();
       const hazard = String(s.hazard || '').toUpperCase();
       const qual = String(s.qualifier || '').toUpperCase();
@@ -563,7 +1208,7 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
           sigmetSeverity = 'convective';
         }
         sigmetText = [qual, hazard].filter(Boolean).join(' ') || 'SIGMET convectivo';
-        sourcesUsed.push('SIGMET Aeronáutico SAEF');
+        sourcesUsed.push(`SIGMET Aeronáutico ${s.firId}`);
       }
     }
   }
@@ -579,7 +1224,7 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
   const omCodes: number[] = [];
   const omDirs: number[] = [];
   let omIsDay: boolean | null = null;
-  let omMaxNext3hGust = 0;
+  const omNext3hModelMaxGusts: number[] = [];
 
   for (const res of [omBestRes, omIconRes, omGfsRes]) {
     if (res.status !== 'fulfilled' || !res.value) continue;
@@ -600,14 +1245,15 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
 
       const hourlyGusts = row?.hourly?.wind_gusts_10m;
       if (Array.isArray(hourlyGusts)) {
-        for (const g of hourlyGusts.slice(0, 3)) {
-          if (typeof g === 'number' && Number.isFinite(g)) {
-            omMaxNext3hGust = Math.max(omMaxNext3hGust, g);
-          }
-        }
+        const modelPeak = Math.max(
+          0,
+          ...hourlyGusts.slice(0, 3).filter((g: unknown): g is number => typeof g === 'number' && Number.isFinite(g))
+        );
+        if (modelPeak > 0) omNext3hModelMaxGusts.push(modelPeak);
       }
     }
   }
+  const omMedNext3hGust = median(omNext3hModelMaxGusts) ?? 0;
   if (omTemps.length > 0) {
     sourcesUsed.push('Consenso Multi-Modelo (Best/ICON/GFS)');
   }
@@ -630,7 +1276,6 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
     }
   }
 
-  // If ALL external sources failed, return honest offline state (never fake 20°C!)
   const omMedTemp = median(omTemps);
   if (!freshMetar && omMedTemp === null && metNoTemp === null) {
     return {
@@ -645,16 +1290,21 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
       pressureHpa: null,
       weatherCode: 0,
       conditionText: 'Sin conexión con estación meteorológica',
-      isDay: isBuenosAiresDaytime(),
+      isDay: isArgentinaDaytime(),
       alertLevel: 'verde',
       alertTitle: 'SIN CONEXIÓN METEOROLÓGICA EN VIVO',
-      alertDetail:
-        'No se pudo obtener una lectura real desde la estación meteorológica en este momento. Verificá tu conexión o consultá el sitio oficial del SMN.',
+      alertDetail: `No se pudo obtener una lectura real para ${geoHints.locationLabel} en este momento. Verificá tu conexión o consultá el sitio oficial del SMN.`,
       recommendations: [
         'Presioná "Actualizar" cuando recuperes señal de datos.',
         'Ante tormentas o vientos fuertes podés verificar directamente en smn.gob.ar/alertas.'
       ],
       lastUpdated: formatArtTime() || 'Sin señal',
+      locationLabel: geoHints.locationLabel,
+      provinceLabel: geoHints.provinceLabel,
+      isTravelingLocation: !isPuntaAltaZone,
+      targetLat,
+      targetLon,
+      smnOfficialStatus,
       isLive: false,
       source: 'Estación sin respuesta temporal',
       smnUrl: SMN_URL,
@@ -663,18 +1313,20 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
     };
   }
 
-  // Fuse physical station (Espora SAZB, 18 km inland) + coastal Punta Alta multi-model consensus.
-  // When a coastal sea breeze cools Punta Alta by >= 2°C relative to inland Espora, trust Punta Alta's coastal grid.
+  // Fuse physical airport station + local target multi-model consensus
   const metarTemp = freshMetar && typeof freshMetar.temp === 'number' ? freshMetar.temp : null;
-  const coastalBaseline = omMedTemp ?? metNoTemp;
-  const seaBreezeDivergence =
-    metarTemp !== null && coastalBaseline !== null && Math.abs(metarTemp - coastalBaseline) >= 2.0;
+  const localModelBaseline = omMedTemp ?? metNoTemp;
+  const divergenceThreshold = isPuntaAltaZone ? 2.0 : 3.2;
+  const localMicroclimateDivergence =
+    metarTemp !== null &&
+    localModelBaseline !== null &&
+    (Math.abs(metarTemp - localModelBaseline) >= divergenceThreshold || (!isPuntaAltaZone && metarDistKm > 32));
 
   let rawTemp: number;
-  if (metarTemp !== null && coastalBaseline !== null) {
-    rawTemp = seaBreezeDivergence ? coastalBaseline : metarTemp * 0.55 + coastalBaseline * 0.45;
+  if (metarTemp !== null && localModelBaseline !== null) {
+    rawTemp = localMicroclimateDivergence ? localModelBaseline : metarTemp * 0.55 + localModelBaseline * 0.45;
   } else {
-    rawTemp = metarTemp ?? coastalBaseline ?? 0;
+    rawTemp = metarTemp ?? localModelBaseline ?? 0;
   }
   const temperature = Math.round(rawTemp);
 
@@ -684,7 +1336,7 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
       : null;
   const omMedHumidity = median(omHumidities);
   const humidity = Math.round(
-    (seaBreezeDivergence ? omMedHumidity : metarHumidity) ??
+    (localMicroclimateDivergence ? omMedHumidity : metarHumidity) ??
       median([omMedHumidity ?? NaN, metNoHum ?? NaN]) ??
       50
   );
@@ -695,7 +1347,7 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
       : null;
   const omMedWind = median(omWinds);
   const windSpeed = Math.round(
-    (seaBreezeDivergence ? omMedWind : metarWindKmh) ??
+    (localMicroclimateDivergence ? omMedWind : metarWindKmh) ??
       median([omMedWind ?? NaN, metNoWindKmh ?? NaN]) ??
       0
   );
@@ -706,19 +1358,18 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
       : null;
   const omMedGust = median(omGusts);
   const windGusts = Math.round(
-    (seaBreezeDivergence ? omMedGust : metarGustKmh) ??
+    (localMicroclimateDivergence ? omMedGust : metarGustKmh) ??
       Math.max(windSpeed, omMedGust ?? 0, Math.round(windSpeed * 1.25))
   );
 
   const windDirection = Math.round(
-    (seaBreezeDivergence ? median(omDirs) : freshMetar && typeof freshMetar.wdir === 'number' ? freshMetar.wdir : null) ??
+    (localMicroclimateDivergence ? median(omDirs) : freshMetar && typeof freshMetar.wdir === 'number' ? freshMetar.wdir : null) ??
       median(omDirs) ??
       metNoDir ??
       0
   );
 
   const apparentTemperature = computeSmnApparentTemp(rawTemp, humidity, windSpeed);
-
   const precipitation = Math.round((median(omPrecips) ?? 0) * 10) / 10;
   const pressureHpa = Math.round(
     (freshMetar && typeof freshMetar.altim === 'number' ? freshMetar.altim : null) ??
@@ -727,18 +1378,17 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
       1013
   );
 
-  // Median sky code across Punta Alta models (avoid letting 1 model's drizzle override clear/partly cloudy unless shared)
   const sortedCodes = [...omCodes].sort((a, b) => a - b);
   const localWmo = sortedCodes.length > 0 ? sortedCodes[Math.floor(sortedCodes.length / 2)] : 0;
   const wxResult =
-    freshMetar && !seaBreezeDivergence
+    freshMetar && !localMicroclimateDivergence
       ? translateMetarWx(freshMetar.wxString || '', freshMetar.clouds || [], localWmo)
       : {
           conditionText: translateWmoCode(localWmo),
           effectiveWmoCode: localWmo,
-          hazards: freshMetar
+          hazards: freshMetar && metarDistKm <= 38
             ? translateMetarWx(freshMetar.wxString || '', freshMetar.clouds || [], localWmo).hazards.filter(
-                (h) => h === 'tornado_funnel' || h === 'hail' || h === 'squall' || h === 'heavy_rain'
+                (h) => h === 'tornado_funnel' || h === 'hail' || h === 'squall' || h === 'heavy_rain' || h === 'thunderstorm'
               )
             : ([] as string[])
         };
@@ -759,19 +1409,29 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
     precipitation,
     metarHazards: wxResult.hazards,
     tafHasThunderstormNow,
-    tafMaxGustKmh: Math.max(tafMaxGustKmh, Math.round(omMaxNext3hGust)),
+    tafMaxGustKmh: Math.max(tafMaxGustKmh, Math.round(omMedNext3hGust)),
     sigmetSeverity,
-    sigmetText
+    sigmetText,
+    smnOfficialLevel: smnOfficialStatus.matched ? smnOfficialStatus.level : null,
+    smnOfficialHeadline: smnOfficialStatus.headline,
+    locationLabel: geoHints.locationLabel,
+    regionLabel: geoHints.regionLabel,
+    isTravelingLocation: !isPuntaAltaZone,
+    stationCode: activeStationCode
   });
 
-  const obsTimeIso = !seaBreezeDivergence && freshMetar?.reportTime ? freshMetar.reportTime : new Date().toISOString();
+  const obsTimeIso = !localMicroclimateDivergence && freshMetar?.reportTime ? freshMetar.reportTime : new Date().toISOString();
   const displayTime = formatArtTime(obsTimeIso) || formatArtTime();
 
-  const sourceLabel = seaBreezeDivergence
-    ? `Consenso Costero Punta Alta (Ref. SMN SAZB)`
-    : freshMetar
-      ? `Estación SMN SAZB (Espora) + Multi-modelo`
-      : sourcesUsed.join(' + ') || 'Consenso atmosférico en vivo';
+  const sourceLabel = smnOfficialStatus.matched
+    ? freshMetar
+      ? `Contrastado con SMN Oficial + Estación ${freshMetar.icaoId}`
+      : `Contrastado con SMN Oficial · ${geoHints.locationLabel}`
+    : localMicroclimateDivergence
+      ? `Consenso Local ${geoHints.locationLabel}${freshMetar ? ` (Ref. SMN ${freshMetar.icaoId})` : ''}`
+      : freshMetar
+        ? `Estación SMN ${freshMetar.icaoId} + Multi-modelo`
+        : sourcesUsed.join(' + ') || 'Consenso atmosférico en vivo';
 
   const report: LiveWeatherReport = {
     temperature,
@@ -785,15 +1445,21 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
     pressureHpa,
     weatherCode: finalWmoCode,
     conditionText: finalConditionText,
-    isDay: omIsDay ?? isBuenosAiresDaytime(),
+    isDay: omIsDay ?? isArgentinaDaytime(),
     alertLevel: evalAlert.level,
     alertTitle: evalAlert.title,
     alertDetail: evalAlert.detail,
     recommendations: evalAlert.recommendations,
     lastUpdated: displayTime,
     observationTimeIso: obsTimeIso,
-    stationId: seaBreezeDivergence ? 'Punta Alta' : freshMetar ? 'SAZB' : undefined,
+    stationId: localMicroclimateDivergence ? geoHints.locationLabel : freshMetar?.icaoId || geoHints.locationLabel,
+    locationLabel: geoHints.locationLabel,
+    provinceLabel: geoHints.provinceLabel,
+    isTravelingLocation: !isPuntaAltaZone,
+    targetLat,
+    targetLon,
     sourcesUsed,
+    smnOfficialStatus,
     isLive: true,
     source: sourceLabel,
     smnUrl: SMN_URL,
@@ -801,10 +1467,17 @@ export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<
     bomberosPhone: '100'
   };
 
-  cachedReport = {
+  if (reportCache.size > 40) {
+    reportCache.clear();
+  }
+  reportCache.set(cacheKey, {
     expiresAt: Date.now() + 3 * 60 * 1000,
     data: report
-  };
+  });
 
   return report;
+}
+
+export async function getUnifiedPuntaAltaWeather(forceRefresh = false): Promise<LiveWeatherReport> {
+  return getUnifiedWeatherReport({ forceRefresh });
 }
