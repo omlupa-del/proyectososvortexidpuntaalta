@@ -65,6 +65,7 @@ import {
   formatCurrency,
   isMembershipUnlockedLocally,
   verifyMercadoPagoPaymentClient,
+  verifyMercadoPagoSubscriptionClient,
   SystemConfig
 } from './utils/systemConfig';
 import { MercadoPagoReturnFeedback } from './components/MembershipGateCard';
@@ -548,6 +549,57 @@ export default function App() {
             message: 'Tu pago quedó pendiente en Mercado Pago. Apenas se acredite podés validarlo con tu N° de operación.'
           });
         }
+      }
+
+      // Handle Mercado Pago automatic monthly subscription return (Preapproval verification on backend)
+      const isMpSubReturn =
+        searchParams.get('mp_sub_return') === '1' || searchParams.has('preapproval_id');
+      if (isMpSubReturn) {
+        const preapprovalIdParam = searchParams.get('preapproval_id') || '';
+        const extRefParam = searchParams.get('external_reference') || searchParams.get('ref') || '';
+
+        ['mp_sub_return', 'preapproval_id', 'ref', 'external_reference'].forEach((k) =>
+          searchParams.delete(k)
+        );
+        const cleanQuery = searchParams.toString();
+        const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', cleanUrl);
+
+        setTimeout(() => {
+          document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
+        }, 280);
+
+        setMpReturnFeedback({
+          state: 'verifying',
+          message: 'Confirmando tu adhesión al Débito Automático con Mercado Pago…'
+        });
+        verifyMercadoPagoSubscriptionClient({
+          preapprovalId: preapprovalIdParam.trim() || undefined,
+          externalReference: extRefParam.trim() || undefined
+        }).then((res) => {
+          if (res.verified) {
+            setIsMembershipUnlocked(true);
+            playChirp('success');
+            setMpReturnFeedback({
+              state: 'approved',
+              message: `✔ ¡Débito Automático Mensual activado en Mercado Pago! Tu membresía se renovará automáticamente todos los meses.`
+            });
+          } else if (res.pending) {
+            setMpReturnFeedback({
+              state: 'pending',
+              message:
+                res.error ||
+                'Tu suscripción quedó pendiente de autorización en Mercado Pago. Si ya autorizaste, reintentá en unos segundos.'
+            });
+          } else {
+            setMpReturnFeedback({
+              state: 'error',
+              message:
+                res.error ||
+                'No pudimos confirmar la autorización del débito automático todavía.'
+            });
+          }
+        });
       }
     } catch {
       // ignore URL cleanup errors

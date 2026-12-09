@@ -721,6 +721,9 @@ export interface MercadoPagoStatusResponse {
 
 export interface PendingMercadoPagoCheckout {
   externalReference: string;
+  kind?: 'one_time' | 'subscription';
+  preapprovalId?: string;
+  payerEmail?: string;
   holderName?: string;
   dni?: string;
   phone?: string;
@@ -938,6 +941,199 @@ export async function verifyMercadoPagoPaymentClient(params: {
       ok: false,
       verified: false,
       error: 'No se pudo comunicar con el servidor para validar el pago.'
+    };
+  }
+}
+
+export async function createMercadoPagoSubscriptionClient(params: {
+  payerEmail: string;
+  holderName?: string;
+  dni?: string;
+  phone?: string;
+}): Promise<{
+  ok: boolean;
+  preapprovalId?: string;
+  initPoint?: string;
+  externalReference?: string;
+  amount?: number;
+  mode?: 'production' | 'sandbox';
+  error?: string;
+}> {
+  const cleanEmail = (params.payerEmail || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+    return {
+      ok: false,
+      error: 'Ingresá un email válido de tu cuenta de Mercado Pago para adherirte al débito automático mensual.'
+    };
+  }
+
+  try {
+    const returnOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : getEffectiveOrigin();
+
+    const res = await fetch('/api/payments/mercadopago/create-subscription', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        payerEmail: cleanEmail,
+        holderName: (params.holderName || '').trim(),
+        dni: (params.dni || '').trim(),
+        phone: (params.phone || '').trim(),
+        returnOrigin
+      })
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      preapprovalId?: string;
+      initPoint?: string;
+      externalReference?: string;
+      amount?: number;
+      mode?: 'production' | 'sandbox';
+      error?: string;
+    };
+
+    if (!res.ok || !data?.success || !data?.initPoint) {
+      return {
+        ok: false,
+        error: data?.error || 'No se pudo iniciar la suscripción de débito automático en Mercado Pago.'
+      };
+    }
+
+    if (data.externalReference) {
+      try {
+        localStorage.setItem(
+          MP_PENDING_CHECKOUT_KEY,
+          JSON.stringify({
+            externalReference: data.externalReference,
+            kind: 'subscription',
+            preapprovalId: data.preapprovalId,
+            payerEmail: cleanEmail,
+            holderName: (params.holderName || '').trim(),
+            dni: (params.dni || '').trim(),
+            phone: (params.phone || '').trim(),
+            createdAt: new Date().toISOString()
+          } satisfies PendingMercadoPagoCheckout)
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    return {
+      ok: true,
+      preapprovalId: data.preapprovalId,
+      initPoint: data.initPoint,
+      externalReference: data.externalReference,
+      amount: data.amount,
+      mode: data.mode
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Error de red al conectar con Mercado Pago. Verificá tu conexión e intentá de nuevo.'
+    };
+  }
+}
+
+export async function verifyMercadoPagoSubscriptionClient(params: {
+  preapprovalId?: string;
+  externalReference?: string;
+  holderName?: string;
+  dni?: string;
+  phone?: string;
+}): Promise<{
+  ok: boolean;
+  verified: boolean;
+  pending?: boolean;
+  subscriptionId?: string;
+  amount?: number;
+  payerEmail?: string;
+  nextPaymentDate?: string;
+  error?: string;
+}> {
+  const pendingCtx = getPendingMercadoPagoCheckout();
+  const cleanSubId = (params.preapprovalId || pendingCtx?.preapprovalId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(cleanSubId)) {
+    return {
+      ok: false,
+      verified: false,
+      error: 'Código de suscripción inválido o faltante.'
+    };
+  }
+
+  const effectiveRef = (params.externalReference || pendingCtx?.externalReference || '').trim();
+  const effectiveHolder = (params.holderName || pendingCtx?.holderName || '').trim();
+  const effectiveDni = (params.dni || pendingCtx?.dni || '').trim();
+  const effectivePhone = (params.phone || pendingCtx?.phone || '').trim();
+
+  try {
+    const res = await fetch('/api/payments/mercadopago/verify-subscription', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        preapprovalId: cleanSubId,
+        externalReference: effectiveRef || undefined,
+        holderName: effectiveHolder || undefined,
+        dni: effectiveDni || undefined,
+        phone: effectivePhone || undefined
+      })
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      verified?: boolean;
+      pending?: boolean;
+      subscriptionId?: string;
+      amount?: number;
+      payerEmail?: string;
+      holderName?: string;
+      dni?: string;
+      phone?: string;
+      nextPaymentDate?: string;
+      error?: string;
+    };
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        verified: false,
+        error: data?.error || 'No se pudo verificar el débito automático en Mercado Pago.'
+      };
+    }
+
+    if (data.verified) {
+      unlockMembershipLocally({
+        holderName: data.holderName || effectiveHolder || data.payerEmail || 'Suscriptor Débito Automático',
+        phone: data.phone || effectiveDni,
+        paymentId: `SUB-${data.subscriptionId || cleanSubId}`,
+        method: 'mercadopago',
+        amount: data.amount
+      });
+      clearPendingMercadoPagoCheckout();
+      return {
+        ok: true,
+        verified: true,
+        subscriptionId: data.subscriptionId || cleanSubId,
+        amount: data.amount,
+        payerEmail: data.payerEmail,
+        nextPaymentDate: data.nextPaymentDate
+      };
+    }
+
+    return {
+      ok: true,
+      verified: false,
+      pending: Boolean(data.pending),
+      error: data?.error || 'El débito automático todavía figura pendiente de autorización en Mercado Pago.'
+    };
+  } catch {
+    return {
+      ok: false,
+      verified: false,
+      error: 'No se pudo comunicar con el servidor para validar la suscripción.'
     };
   }
 }

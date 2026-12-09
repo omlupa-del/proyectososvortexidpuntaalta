@@ -15,9 +15,13 @@ import {
 import {
   getMercadoPagoConfigStatus,
   createMercadoPagoPreference,
+  createMercadoPagoSubscription,
   verifyMercadoPagoPayment,
+  verifyMercadoPagoSubscription,
+  verifyMercadoPagoAuthorizedPayment,
   verifyMercadoPagoWebhookSignature,
-  VerifiedPaymentResult
+  VerifiedPaymentResult,
+  VerifiedSubscriptionResult
 } from './server/mercadoPago.ts';
 import { getUnifiedPuntaAltaWeather, getUnifiedWeatherReport } from './server/weather.ts';
 import {
@@ -1418,11 +1422,58 @@ async function startServer() {
     res.json({ success: true, removed: before !== subscribersList.length });
   });
 
-  // --- Mercado Pago Checkout Pro Automatic Payment & Verification API ---
+  // --- Mercado Pago Checkout Pro & Recurring Subscriptions (Débito Automático) ---
   const mpCreateLimiter = createRateLimiter('mp_create', 15, 10 * 60 * 1000);
   const mpVerifyLimiter = createRateLimiter('mp_verify', 25, 10 * 60 * 1000);
 
+  interface StoredPreapprovalCtx {
+    externalReference: string;
+    preapprovalId: string;
+    holderName: string;
+    dni: string;
+    phone: string;
+    payerEmail: string;
+    createdAt: string;
+  }
+  const MP_SUBS_FILE = path.join(__dirname, '.mp_subscriptions.json');
+  let mpPreapprovalContexts: StoredPreapprovalCtx[] = [];
+  try {
+    if (fs.existsSync(MP_SUBS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(MP_SUBS_FILE, 'utf-8'));
+      if (Array.isArray(parsed)) mpPreapprovalContexts = parsed.slice(0, 500);
+    }
+  } catch {
+    mpPreapprovalContexts = [];
+  }
+  const persistMpPreapprovals = () => {
+    try {
+      fs.writeFileSync(MP_SUBS_FILE, JSON.stringify(mpPreapprovalContexts.slice(0, 500), null, 2), 'utf-8');
+    } catch {
+      // ignore
+    }
+  };
+  const savePreapprovalContext = (ctx: StoredPreapprovalCtx) => {
+    mpPreapprovalContexts = [
+      ctx,
+      ...mpPreapprovalContexts.filter(
+        (c) => c.preapprovalId !== ctx.preapprovalId && c.externalReference !== ctx.externalReference
+      )
+    ].slice(0, 500);
+    persistMpPreapprovals();
+  };
+  const findPreapprovalContext = (preapprovalId?: string, externalReference?: string) =>
+    mpPreapprovalContexts.find(
+      (c) =>
+        (preapprovalId && c.preapprovalId === preapprovalId) ||
+        (externalReference && c.externalReference === externalReference)
+    );
+
   const upsertSubscriberFromVerifiedMpPayment = (verified: VerifiedPaymentResult) => {
+    const ctx = findPreapprovalContext(verified.subscriptionId, verified.externalReference);
+    const mergedHolder = verified.holderName || ctx?.holderName || '';
+    const mergedDni = verified.dni || ctx?.dni || '';
+    const mergedPhone = verified.phone || ctx?.phone || '';
+
     const paymentTag = `MP#${verified.paymentId}`;
     const alreadyRecorded = subscribersList.find((s) => (s.notes || '').includes(paymentTag));
     if (alreadyRecorded) return alreadyRecorded;
@@ -1433,11 +1484,95 @@ async function startServer() {
     nextMonthDateObj.setMonth(nextMonthDateObj.getMonth() + 1);
     const nextMonthDate = nextMonthDateObj.toISOString().slice(0, 10);
 
-    const cleanDni = (verified.dni || '').trim();
+    const cleanDni = mergedDni.trim();
     const cleanDniDigits = cleanDni.replace(/\D/g, '');
-    const cleanPhone = (verified.phone || '').trim();
+    const cleanPhone = mergedPhone.trim();
     const cleanPhoneDigits = cleanPhone.replace(/\D/g, '');
-    const cleanName = (verified.holderName || verified.payerName || 'Suscriptor Mercado Pago').trim().slice(0, 140);
+    const cleanName = (mergedHolder || verified.payerName || ctx?.payerEmail || 'Suscriptor Mercado Pago')
+      .trim()
+      .slice(0, 140);
+    const subTag = verified.subscriptionId ? `SUB#${verified.subscriptionId}` : '';
+
+    const matchIdx = subscribersList.findIndex((s) => {
+      if (subTag && (s.notes || '').includes(subTag)) return true;
+      const sDniDigits = (s.dni || '').replace(/\D/g, '');
+      if (cleanDniDigits && sDniDigits && sDniDigits === cleanDniDigits) return true;
+      const sPhoneDigits = (s.phone || '').replace(/\D/g, '');
+      if (cleanPhoneDigits && sPhoneDigits && sPhoneDigits === cleanPhoneDigits) return true;
+      return Boolean(cleanName && s.fullName.trim().toLowerCase() === cleanName.toLowerCase());
+    });
+
+    const label = verified.isRecurringDebit ? `Débito Automático ${paymentTag}` : `Pago automático ${paymentTag}`;
+
+    if (matchIdx >= 0) {
+      const prev = subscribersList[matchIdx];
+      const updated: SubscriberPayload = {
+        ...prev,
+        fullName: prev.fullName || cleanName,
+        dni: prev.dni || cleanDni.slice(0, 24),
+        phone: prev.phone && prev.phone !== 'Sin teléfono cargado' ? prev.phone : (cleanPhone || 'Mercado Pago').slice(0, 40),
+        paymentStatus: 'al_dia',
+        paymentMethod: 'mercadopago',
+        lastPaymentAmount: verified.amount,
+        lastPaymentDate: todayDate,
+        nextDueDate: nextMonthDate,
+        payerAliasOrName: (verified.payerName || ctx?.payerEmail || prev.payerAliasOrName || '').slice(0, 120),
+        activationCodeDelivered: true,
+        notes: `${prev.notes ? `${prev.notes} · ` : ''}${label} ($${verified.amount})`.slice(0, 500),
+        updatedAt: now
+      };
+      subscribersList[matchIdx] = updated;
+      persistSubscribers();
+      return updated;
+    }
+
+    const created: SubscriberPayload = {
+      id: `sub_mp_${verified.paymentId}`.slice(0, 128),
+      fullName: cleanName,
+      dni: cleanDni.slice(0, 24),
+      phone: (cleanPhone || verified.payerEmail || ctx?.payerEmail || 'Mercado Pago').slice(0, 40),
+      altPhone: '',
+      address: '',
+      neighborhood: '',
+      keychainId: '',
+      paymentStatus: 'al_dia',
+      planType: 'individual',
+      monthlyFee: Number(systemConfig.monthlyFee) || verified.amount,
+      lastPaymentAmount: verified.amount,
+      lastPaymentDate: todayDate,
+      nextDueDate: nextMonthDate,
+      paymentMethod: 'mercadopago',
+      payerAliasOrName: (verified.payerName || ctx?.payerEmail || '').slice(0, 120),
+      activationCodeDelivered: true,
+      notes: `Alta automática verificada ${label} ($${verified.amount})`,
+      createdAt: now,
+      updatedAt: now
+    };
+    subscribersList.unshift(created);
+    persistSubscribers();
+    return created;
+  };
+
+  const upsertSubscriberFromVerifiedMpSubscription = (verified: VerifiedSubscriptionResult) => {
+    const ctx = findPreapprovalContext(verified.subscriptionId, verified.externalReference);
+    const mergedHolder = verified.holderName || ctx?.holderName || '';
+    const mergedDni = verified.dni || ctx?.dni || '';
+    const mergedPhone = verified.phone || ctx?.phone || '';
+    const mergedEmail = verified.payerEmail || ctx?.payerEmail || '';
+
+    const subTag = `SUB#${verified.subscriptionId}`;
+    const alreadyRecorded = subscribersList.find((s) => (s.notes || '').includes(subTag));
+    if (alreadyRecorded) return alreadyRecorded;
+
+    const now = new Date().toISOString();
+    const todayDate = now.slice(0, 10);
+    const cleanDni = mergedDni.trim();
+    const cleanDniDigits = cleanDni.replace(/\D/g, '');
+    const cleanPhone = mergedPhone.trim();
+    const cleanPhoneDigits = cleanPhone.replace(/\D/g, '');
+    const cleanName = (mergedHolder || mergedEmail || 'Suscriptor Débito Automático MP')
+      .trim()
+      .slice(0, 140);
 
     const matchIdx = subscribersList.findIndex((s) => {
       const sDniDigits = (s.dni || '').replace(/\D/g, '');
@@ -1453,15 +1588,15 @@ async function startServer() {
         ...prev,
         fullName: prev.fullName || cleanName,
         dni: prev.dni || cleanDni.slice(0, 24),
-        phone: prev.phone && prev.phone !== 'Sin teléfono cargado' ? prev.phone : (cleanPhone || 'Mercado Pago').slice(0, 40),
+        phone: prev.phone && prev.phone !== 'Sin teléfono cargado' ? prev.phone : (cleanPhone || mergedEmail || 'Mercado Pago').slice(0, 40),
         paymentStatus: 'al_dia',
         paymentMethod: 'mercadopago',
         lastPaymentAmount: verified.amount,
         lastPaymentDate: todayDate,
-        nextDueDate: nextMonthDate,
-        payerAliasOrName: verified.payerName.slice(0, 120),
+        nextDueDate: verified.nextPaymentDate || prev.nextDueDate,
+        payerAliasOrName: `Débito Automático MP · ${mergedEmail || cleanName}`.slice(0, 120),
         activationCodeDelivered: true,
-        notes: `${prev.notes ? `${prev.notes} · ` : ''}Pago automático ${paymentTag} ($${verified.amount})`.slice(0, 500),
+        notes: `${prev.notes ? `${prev.notes} · ` : ''}Débito Automático Mensual ${subTag} ($${verified.amount}/mes)`.slice(0, 500),
         updatedAt: now
       };
       subscribersList[matchIdx] = updated;
@@ -1470,10 +1605,10 @@ async function startServer() {
     }
 
     const created: SubscriberPayload = {
-      id: `sub_mp_${verified.paymentId}`.slice(0, 128),
+      id: `sub_mpauto_${verified.subscriptionId.slice(-16)}`.slice(0, 128),
       fullName: cleanName,
       dni: cleanDni.slice(0, 24),
-      phone: (cleanPhone || verified.payerEmail || 'Mercado Pago').slice(0, 40),
+      phone: (cleanPhone || mergedEmail || 'Mercado Pago').slice(0, 40),
       altPhone: '',
       address: '',
       neighborhood: '',
@@ -1483,11 +1618,11 @@ async function startServer() {
       monthlyFee: Number(systemConfig.monthlyFee) || verified.amount,
       lastPaymentAmount: verified.amount,
       lastPaymentDate: todayDate,
-      nextDueDate: nextMonthDate,
+      nextDueDate: verified.nextPaymentDate,
       paymentMethod: 'mercadopago',
-      payerAliasOrName: verified.payerName.slice(0, 120),
+      payerAliasOrName: `Débito Automático MP · ${mergedEmail || cleanName}`.slice(0, 120),
       activationCodeDelivered: true,
-      notes: `Alta automática verificada ${paymentTag} ($${verified.amount})`,
+      notes: `Alta automática con Débito Automático Mensual ${subTag} ($${verified.amount}/mes)`,
       createdAt: now,
       updatedAt: now
     };
@@ -1533,6 +1668,56 @@ async function startServer() {
       initPoint: result.initPoint,
       externalReference: result.externalReference,
       amount: result.amount,
+      mode: result.mode
+    });
+  });
+
+  app.post('/api/payments/mercadopago/create-subscription', mpCreateLimiter, async (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const returnOrigin =
+      typeof body.returnOrigin === 'string' && body.returnOrigin.trim()
+        ? body.returnOrigin.trim()
+        : `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+
+    const holderName = typeof body.holderName === 'string' ? body.holderName.trim().slice(0, 100) : '';
+    const dni = typeof body.dni === 'string' ? body.dni.trim().slice(0, 24) : '';
+    const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 32) : '';
+    const payerEmail = typeof body.payerEmail === 'string' ? body.payerEmail.trim() : '';
+
+    const result = await createMercadoPagoSubscription({
+      payerEmail,
+      holderName,
+      dni,
+      phone,
+      returnOrigin,
+      billingConfig: {
+        monthlyFee: Number(systemConfig.monthlyFee) || 3000,
+        membershipTitle: systemConfig.membershipTitle,
+        billingDescription: systemConfig.billingDescription
+      }
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, error: result.error });
+    }
+
+    savePreapprovalContext({
+      externalReference: result.externalReference,
+      preapprovalId: result.preapprovalId,
+      holderName,
+      dni,
+      phone,
+      payerEmail: result.payerEmail,
+      createdAt: new Date().toISOString()
+    });
+
+    return res.json({
+      success: true,
+      preapprovalId: result.preapprovalId,
+      initPoint: result.initPoint,
+      externalReference: result.externalReference,
+      amount: result.amount,
+      payerEmail: result.payerEmail,
       mode: result.mode
     });
   });
@@ -1586,15 +1771,60 @@ async function startServer() {
     });
   });
 
+  app.post('/api/payments/mercadopago/verify-subscription', mpVerifyLimiter, async (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const preapprovalId = typeof body.preapprovalId === 'string' ? body.preapprovalId.trim() : '';
+
+    const result = await verifyMercadoPagoSubscription({
+      preapprovalId,
+      externalReference: typeof body.externalReference === 'string' ? body.externalReference : undefined,
+      holderName: typeof body.holderName === 'string' ? body.holderName : undefined,
+      dni: typeof body.dni === 'string' ? body.dni : undefined,
+      phone: typeof body.phone === 'string' ? body.phone : undefined,
+      billingConfig: {
+        monthlyFee: Number(systemConfig.monthlyFee) || 3000,
+        membershipTitle: systemConfig.membershipTitle,
+        billingDescription: systemConfig.billingDescription
+      }
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, verified: false, error: result.error });
+    }
+
+    if (!result.verified) {
+      return res.json({
+        success: true,
+        verified: false,
+        pending: result.pending,
+        status: result.status,
+        error: result.error
+      });
+    }
+
+    const saved = upsertSubscriberFromVerifiedMpSubscription(result);
+    console.log(`[Vortex ID MP Suscripción] Authorized preapproval #${result.subscriptionId} ($${result.amount}/mes) for ${saved.fullName}`);
+
+    return res.json({
+      success: true,
+      verified: true,
+      subscriptionId: result.subscriptionId,
+      amount: result.amount,
+      payerEmail: result.payerEmail,
+      holderName: saved.fullName,
+      dni: saved.dni || result.dni,
+      phone: saved.phone || result.phone,
+      nextPaymentDate: result.nextPaymentDate,
+      approvedAt: result.approvedAt
+    });
+  });
+
   app.post('/api/payments/mercadopago/webhook', async (req: Request, res: Response) => {
     const body = (req.body || {}) as { type?: string; topic?: string; action?: string; data?: { id?: string | number }; id?: string | number };
     const topic = String(req.query.type || req.query.topic || body.type || body.topic || '').trim().toLowerCase();
     const dataId = String(req.query['data.id'] || req.query.id || body.data?.id || body.id || '').trim();
 
-    if (topic && topic !== 'payment') {
-      return res.status(200).json({ received: true, ignored: true });
-    }
-    if (!/^\d{5,20}$/.test(dataId)) {
+    if (!dataId || !/^[a-zA-Z0-9_-]{5,64}$/.test(dataId)) {
       return res.status(200).json({ received: true, ignored: true });
     }
 
@@ -1607,14 +1837,38 @@ async function startServer() {
       return res.status(401).json({ error: 'Firma webhook inválida.' });
     }
 
-    const verified = await verifyMercadoPagoPayment({
-      paymentId: dataId,
-      billingConfig: {
-        monthlyFee: Number(systemConfig.monthlyFee) || 3000,
-        membershipTitle: systemConfig.membershipTitle,
-        billingDescription: systemConfig.billingDescription
+    const billingConfig = {
+      monthlyFee: Number(systemConfig.monthlyFee) || 3000,
+      membershipTitle: systemConfig.membershipTitle,
+      billingDescription: systemConfig.billingDescription
+    };
+
+    if (topic === 'subscription_preapproval' || topic === 'preapproval') {
+      const subRes = await verifyMercadoPagoSubscription({ preapprovalId: dataId, billingConfig });
+      if (subRes.ok && subRes.verified) {
+        upsertSubscriberFromVerifiedMpSubscription(subRes);
+        console.log(`[Vortex ID MP Webhook] Authorized subscription #${subRes.subscriptionId} ($${subRes.amount}/mes)`);
       }
-    });
+      return res.status(200).json({ received: true });
+    }
+
+    if (topic === 'subscription_authorized_payment') {
+      const authRes = await verifyMercadoPagoAuthorizedPayment({ authorizedPaymentId: dataId, billingConfig });
+      if (authRes.ok && authRes.verified) {
+        upsertSubscriberFromVerifiedMpPayment(authRes);
+        console.log(`[Vortex ID MP Webhook] Recurring debit #${authRes.paymentId} ($${authRes.amount})`);
+      }
+      return res.status(200).json({ received: true });
+    }
+
+    if (topic && topic !== 'payment') {
+      return res.status(200).json({ received: true, ignored: true });
+    }
+    if (!/^\d{5,20}$/.test(dataId)) {
+      return res.status(200).json({ received: true, ignored: true });
+    }
+
+    const verified = await verifyMercadoPagoPayment({ paymentId: dataId, billingConfig });
     if (verified.ok && verified.verified) {
       upsertSubscriberFromVerifiedMpPayment(verified);
       console.log(`[Vortex ID MP Webhook] Approved payment #${verified.paymentId} ($${verified.amount})`);

@@ -1,7 +1,10 @@
 import {
   getMercadoPagoConfigStatus,
   createMercadoPagoPreference,
+  createMercadoPagoSubscription,
   verifyMercadoPagoPayment,
+  verifyMercadoPagoSubscription,
+  verifyMercadoPagoAuthorizedPayment,
   verifyMercadoPagoWebhookSignature,
   fetchAuthoritativeBillingConfig
 } from '../../server/mercadoPago';
@@ -65,6 +68,37 @@ export default async (req: Request): Promise<Response> => {
     });
   }
 
+  // POST /api/payments/mercadopago/create-subscription (Débito Automático Mensual)
+  if (req.method === 'POST' && action === 'create-subscription') {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ success: false, error: 'Formato JSON inválido.' }, 400);
+    }
+
+    const result = await createMercadoPagoSubscription({
+      payerEmail: typeof body.payerEmail === 'string' ? body.payerEmail : '',
+      holderName: typeof body.holderName === 'string' ? body.holderName : '',
+      dni: typeof body.dni === 'string' ? body.dni : '',
+      phone: typeof body.phone === 'string' ? body.phone : '',
+      returnOrigin: typeof body.returnOrigin === 'string' ? body.returnOrigin : url.origin
+    });
+
+    if (!result.ok) {
+      return jsonResponse({ success: false, error: result.error }, result.status);
+    }
+    return jsonResponse({
+      success: true,
+      preapprovalId: result.preapprovalId,
+      initPoint: result.initPoint,
+      externalReference: result.externalReference,
+      amount: result.amount,
+      payerEmail: result.payerEmail,
+      mode: result.mode
+    });
+  }
+
   // POST /api/payments/mercadopago/verify
   if (req.method === 'POST' && action === 'verify') {
     let body: Record<string, unknown> = {};
@@ -113,6 +147,51 @@ export default async (req: Request): Promise<Response> => {
     });
   }
 
+  // POST /api/payments/mercadopago/verify-subscription
+  if (req.method === 'POST' && action === 'verify-subscription') {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ success: false, verified: false, error: 'Formato JSON inválido.' }, 400);
+    }
+
+    const preapprovalId = typeof body.preapprovalId === 'string' ? body.preapprovalId : '';
+    const result = await verifyMercadoPagoSubscription({
+      preapprovalId,
+      externalReference: typeof body.externalReference === 'string' ? body.externalReference : undefined,
+      holderName: typeof body.holderName === 'string' ? body.holderName : undefined,
+      dni: typeof body.dni === 'string' ? body.dni : undefined,
+      phone: typeof body.phone === 'string' ? body.phone : undefined
+    });
+
+    if (!result.ok) {
+      return jsonResponse({ success: false, verified: false, error: result.error }, result.status);
+    }
+    if (!result.verified) {
+      return jsonResponse({
+        success: true,
+        verified: false,
+        pending: result.pending,
+        status: result.status,
+        error: result.error
+      });
+    }
+
+    return jsonResponse({
+      success: true,
+      verified: true,
+      subscriptionId: result.subscriptionId,
+      amount: result.amount,
+      payerEmail: result.payerEmail,
+      holderName: result.holderName,
+      dni: result.dni,
+      phone: result.phone,
+      nextPaymentDate: result.nextPaymentDate,
+      approvedAt: result.approvedAt
+    });
+  }
+
   // POST /api/payments/mercadopago/webhook
   if (req.method === 'POST' && action === 'webhook') {
     let body: {
@@ -140,10 +219,7 @@ export default async (req: Request): Promise<Response> => {
       url.searchParams.get('data.id') || url.searchParams.get('id') || body.data?.id || body.id || ''
     ).trim();
 
-    if (topic && topic !== 'payment') {
-      return jsonResponse({ received: true, ignored: true });
-    }
-    if (!/^\d{5,20}$/.test(dataId)) {
+    if (!dataId || !/^[a-zA-Z0-9_-]{5,64}$/.test(dataId)) {
       return jsonResponse({ received: true, ignored: true });
     }
 
@@ -154,6 +230,23 @@ export default async (req: Request): Promise<Response> => {
     });
     if (!sigOk) {
       return jsonResponse({ error: 'Firma webhook inválida.' }, 401);
+    }
+
+    if (topic === 'subscription_preapproval' || topic === 'preapproval') {
+      const subRes = await verifyMercadoPagoSubscription({ preapprovalId: dataId });
+      return jsonResponse({ received: true, verified: subRes.ok && subRes.verified });
+    }
+
+    if (topic === 'subscription_authorized_payment') {
+      const authRes = await verifyMercadoPagoAuthorizedPayment({ authorizedPaymentId: dataId });
+      return jsonResponse({ received: true, verified: authRes.ok && authRes.verified });
+    }
+
+    if (topic && topic !== 'payment') {
+      return jsonResponse({ received: true, ignored: true });
+    }
+    if (!/^\d{5,20}$/.test(dataId)) {
+      return jsonResponse({ received: true, ignored: true });
     }
 
     const verified = await verifyMercadoPagoPayment({ paymentId: dataId });

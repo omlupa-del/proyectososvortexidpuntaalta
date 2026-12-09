@@ -1050,9 +1050,20 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                           {sub.address || 'Sin dirección'}
                           {sub.neighborhood ? ` · ${sub.neighborhood}` : ''}
                         </div>
-                        {sub.payerAliasOrName && (
-                          <div className="text-[11px] text-slate-500">
-                            Transf.: {sub.payerAliasOrName}
+                        {(sub.payerAliasOrName || (sub.notes || '').includes('SUB#')) && (
+                          <div
+                            className={`text-[11px] ${
+                              (sub.payerAliasOrName || '').startsWith('Débito Automático') ||
+                              (sub.notes || '').includes('SUB#')
+                                ? 'text-sky-700 dark:text-cyan-300 font-semibold'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {(sub.payerAliasOrName || '').startsWith('Débito Automático')
+                              ? `🔄 ${sub.payerAliasOrName}`
+                              : (sub.notes || '').includes('SUB#')
+                                ? `🔄 Débito Automático MP${sub.payerAliasOrName ? ` · ${sub.payerAliasOrName}` : ''}`
+                                : `Transf.: ${sub.payerAliasOrName}`}
                           </div>
                         )}
                       </td>

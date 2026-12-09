@@ -15,7 +15,9 @@ import {
   ExternalLink,
   Zap,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  RefreshCw,
+  Mail
 } from 'lucide-react';
 import {
   SystemConfig,
@@ -26,7 +28,9 @@ import {
   unlockMembershipLocally,
   fetchMercadoPagoStatus,
   createMercadoPagoCheckout,
-  verifyMercadoPagoPaymentClient
+  createMercadoPagoSubscriptionClient,
+  verifyMercadoPagoPaymentClient,
+  verifyMercadoPagoSubscriptionClient
 } from '../utils/systemConfig';
 import { playChirp, openExternalUrl } from '../utils/callHandler';
 import { KeychainGiftBanner } from './KeychainGiftBanner';
@@ -68,6 +72,8 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
     mode: 'unconfigured'
   });
   const [mpStatusChecked, setMpStatusChecked] = useState<boolean>(false);
+  const [mpBillingMode, setMpBillingMode] = useState<'subscription' | 'one_time'>('subscription');
+  const [mpPayerEmail, setMpPayerEmail] = useState<string>('');
   const [mpCreating, setMpCreating] = useState<boolean>(false);
   const [mpError, setMpError] = useState<string>('');
   const [showManualOpVerify, setShowManualOpVerify] = useState<boolean>(false);
@@ -127,6 +133,46 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
   const handleStartMercadoPagoCheckout = async () => {
     playChirp('click');
     setMpError('');
+
+    if (mpBillingMode === 'subscription') {
+      const cleanEmail = mpPayerEmail.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+        setMpError('Ingresá el email de tu cuenta de Mercado Pago para adherirte al débito automático mensual.');
+        return;
+      }
+
+      setMpCreating(true);
+      try {
+        const result = await createMercadoPagoSubscriptionClient({
+          payerEmail: cleanEmail,
+          holderName: applicantName,
+          dni: applicantDni
+        });
+        if (!result.ok || !result.initPoint) {
+          setMpError(result.error || 'No se pudo iniciar el débito automático con Mercado Pago.');
+          return;
+        }
+
+        const isInsideIframe = (() => {
+          try {
+            return window.self !== window.top;
+          } catch {
+            return true;
+          }
+        })();
+
+        if (isInsideIframe) {
+          openExternalUrl(result.initPoint);
+          setShowManualOpVerify(true);
+        } else {
+          window.location.assign(result.initPoint);
+        }
+      } finally {
+        setMpCreating(false);
+      }
+      return;
+    }
+
     setMpCreating(true);
     try {
       const result = await createMercadoPagoCheckout({
@@ -160,8 +206,34 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
   const handleVerifyMpOperationId = async (e: React.FormEvent) => {
     e.preventDefault();
     setMpError('');
-    const clean = mpOperationId.replace(/\D/g, '').trim();
-    if (!clean) {
+    const clean = mpOperationId.trim();
+
+    if (mpBillingMode === 'subscription') {
+      setMpVerifyingOp(true);
+      try {
+        const res = await verifyMercadoPagoSubscriptionClient({
+          preapprovalId: clean || undefined,
+          holderName: applicantName,
+          dni: applicantDni
+        });
+        if (res.verified) {
+          playChirp('success');
+          setJustUnlockedMsg(
+            `✔ ¡Débito Automático Mensual activado en Mercado Pago! Tu membresía quedó activa y se renovará mes a mes.`
+          );
+          onUnlocked();
+        } else {
+          playChirp('click');
+          setMpError(res.error || 'Todavía no figura autorizada la suscripción en Mercado Pago.');
+        }
+      } finally {
+        setMpVerifyingOp(false);
+      }
+      return;
+    }
+
+    const cleanDigits = clean.replace(/\D/g, '');
+    if (!cleanDigits) {
       setMpError('Ingresá el número de operación que figura en tu comprobante de Mercado Pago.');
       return;
     }
@@ -169,7 +241,7 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
     setMpVerifyingOp(true);
     try {
       const res = await verifyMercadoPagoPaymentClient({
-        paymentId: clean,
+        paymentId: cleanDigits,
         holderName: applicantName,
         dni: applicantDni
       });
@@ -401,22 +473,90 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
         />
       </div>
 
-      {/* OPTION 1: Automatic Mercado Pago Checkout & Instant Auto-Unlock */}
+      {/* OPTION 1: Automatic Mercado Pago (Monthly Recurring Debit OR One-Time Payment) */}
       {mpStatusChecked && mpStatus.configured && (
-        <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-cyan-50 dark:from-[#071e3d] dark:via-[#061834] dark:to-[#041127] border-2 border-[#009EE3] space-y-2.5 shadow-lg">
+        <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-cyan-50 dark:from-[#071e3d] dark:via-[#061834] dark:to-[#041127] border-2 border-[#009EE3] space-y-3 shadow-lg">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-xs font-black uppercase tracking-wider text-[#007eb5] dark:text-[#38bdf8] flex items-center gap-1.5">
               <Zap className="w-4 h-4" />
-              <span>Opción Rápida · Pago Automático con Mercado Pago</span>
+              <span>Opción Rápida · Mercado Pago Automático</span>
             </span>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-400/50">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-400/50">
               Desbloqueo al instante
             </span>
           </div>
 
-          <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
-            Aboná con tu cuenta de Mercado Pago, débito o crédito. Apenas se aprueba el pago, el sistema verifica la operación y <strong>habilita tu ficha automáticamente sin esperar código</strong>.
-          </p>
+          {/* Billing Mode Selector: Débito Automático Mensual vs Pago Único */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playChirp('click');
+                setMpBillingMode('subscription');
+                setMpError('');
+              }}
+              className={`p-2.5 rounded-xl border text-left transition ${
+                mpBillingMode === 'subscription'
+                  ? 'bg-[#009EE3]/15 dark:bg-[#009EE3]/25 border-[#009EE3] ring-1 ring-[#009EE3]/60'
+                  : 'bg-white/80 dark:bg-[#050b1f]/60 border-slate-300 dark:border-white/15 hover:border-[#009EE3]/60'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-black text-slate-900 dark:text-white">
+                <RefreshCw className="w-3.5 h-3.5 text-[#009EE3]" />
+                <span>Débito Automático Mensual</span>
+              </div>
+              <span className="text-[11px] text-slate-600 dark:text-slate-300 block mt-0.5 leading-snug">
+                Tarjeta de crédito, débito adherida o saldo en Mercado Pago
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playChirp('click');
+                setMpBillingMode('one_time');
+                setMpError('');
+              }}
+              className={`p-2.5 rounded-xl border text-left transition ${
+                mpBillingMode === 'one_time'
+                  ? 'bg-[#009EE3]/15 dark:bg-[#009EE3]/25 border-[#009EE3] ring-1 ring-[#009EE3]/60'
+                  : 'bg-white/80 dark:bg-[#050b1f]/60 border-slate-300 dark:border-white/15 hover:border-[#009EE3]/60'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-black text-slate-900 dark:text-white">
+                <CreditCard className="w-3.5 h-3.5 text-[#009EE3]" />
+                <span>Pago Único (Solo este mes)</span>
+              </div>
+              <span className="text-[11px] text-slate-600 dark:text-slate-300 block mt-0.5 leading-snug">
+                Abonás una sola vez sin renovación automática
+              </span>
+            </button>
+          </div>
+
+          {mpBillingMode === 'subscription' ? (
+            <div className="space-y-2">
+              <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
+                Adherite una única vez con tu <strong>tarjeta de crédito, débito adherida o saldo de Mercado Pago</strong>. Se debita {feeFormatted} por mes automáticamente y podés pausar o cancelar cuando quieras.
+              </p>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-[#009EE3] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  value={mpPayerEmail}
+                  onChange={(e) => {
+                    setMpPayerEmail(e.target.value);
+                    if (mpError) setMpError('');
+                  }}
+                  placeholder="Email de tu cuenta Mercado Pago (para débito automático)"
+                  className="w-full py-2.5 pl-9 pr-3 rounded-xl bg-white dark:bg-[#050b1f] border border-sky-300 dark:border-cyan-500/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#009EE3]"
+                />
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
+              Aboná este mes con tu cuenta de Mercado Pago, débito o crédito. Apenas se aprueba el pago, el sistema verifica la operación y <strong>habilita tu ficha automáticamente sin esperar código</strong>.
+            </p>
+          )}
 
           <button
             type="button"
@@ -429,10 +569,15 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Conectando con Mercado Pago…</span>
               </>
+            ) : mpBillingMode === 'subscription' ? (
+              <>
+                <RefreshCw className="w-4 h-4" />
+                <span>Adherirme al Débito Automático ({feeFormatted}/mes)</span>
+              </>
             ) : (
               <>
                 <CreditCard className="w-4 h-4" />
-                <span>Pagar {feeFormatted} con Mercado Pago (Automático)</span>
+                <span>Pagar {feeFormatted} con Mercado Pago (1 mes)</span>
               </>
             )}
           </button>
@@ -444,8 +589,10 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
               className="text-[11px] text-[#007eb5] dark:text-cyan-300 hover:underline font-semibold"
             >
               {showManualOpVerify
-                ? 'Ocultar validación por N° de operación'
-                : '¿Ya pagaste en otra pestaña? Validar por N° de operación'}
+                ? 'Ocultar validación manual'
+                : mpBillingMode === 'subscription'
+                  ? '¿Ya autorizaste el débito en otra pestaña? Confirmar ahora'
+                  : '¿Ya pagaste en otra pestaña? Validar por N° de operación'}
             </button>
           </div>
 
@@ -453,13 +600,21 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
             <form onSubmit={handleVerifyMpOperationId} className="pt-2 border-t border-sky-200 dark:border-sky-800/60 flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
-                inputMode="numeric"
+                inputMode={mpBillingMode === 'subscription' ? 'text' : 'numeric'}
                 value={mpOperationId}
                 onChange={(e) => {
-                  setMpOperationId(e.target.value.replace(/\D/g, ''));
+                  setMpOperationId(
+                    mpBillingMode === 'subscription'
+                      ? e.target.value
+                      : e.target.value.replace(/\D/g, '')
+                  );
                   if (mpError) setMpError('');
                 }}
-                placeholder="N° de operación de Mercado Pago (solo números)"
+                placeholder={
+                  mpBillingMode === 'subscription'
+                    ? 'ID de suscripción (o dejalo vacío si acabás de autorizar acá)'
+                    : 'N° de operación de Mercado Pago (solo números)'
+                }
                 className="flex-1 py-2 px-3 rounded-xl bg-white dark:bg-[#050b1f] border border-sky-300 dark:border-cyan-500/50 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-[#009EE3]"
               />
               <button
@@ -468,7 +623,13 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
                 className="py-2 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
               >
                 {mpVerifyingOp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                <span>{mpVerifyingOp ? 'Validando…' : 'Validar Pago'}</span>
+                <span>
+                  {mpVerifyingOp
+                    ? 'Validando…'
+                    : mpBillingMode === 'subscription'
+                      ? 'Confirmar Débito'
+                      : 'Validar Pago'}
+                </span>
               </button>
             </form>
           )}
