@@ -6,12 +6,13 @@ import {
   CheckCircle2,
   ShieldCheck,
   User,
-  QrCode,
   Copy,
-  ExternalLink,
   Sparkles,
   AlertCircle,
-  Unlink
+  Unlink,
+  Cloud,
+  LogIn,
+  Loader2
 } from 'lucide-react';
 import {
   MedicalRecord,
@@ -25,25 +26,33 @@ import {
 } from '../utils/medicalData';
 import { playChirp } from '../utils/callHandler';
 import { KeychainGiftBanner } from './KeychainGiftBanner';
+import { useAuth } from '../context/AuthContext';
+import { auth } from '../firebase/firebase';
+import { saveMedicalRecordToFirestore } from '../firebase/firestoreService';
 
 interface KeychainLinkModalProps {
   isOpen: boolean;
   onClose: () => void;
   record: MedicalRecord | null;
   onRecordUpdated: (updated: MedicalRecord) => void;
+  onKeychainUnlinked?: (oldId: string) => void;
 }
 
 export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
   isOpen,
   onClose,
   record,
-  onRecordUpdated
+  onRecordUpdated,
+  onKeychainUnlinked
 }) => {
+  const { user, signInWithGoogle } = useAuth();
   const [keychainInput, setKeychainInput] = useState<string>('');
   const [successMessage, setSuccessMessage] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
   const [isChanging, setIsChanging] = useState<boolean>(false);
+  const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
@@ -51,7 +60,38 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
   const isFichaComplete = hasCompletePersonalFicha(record);
   const missingFields = getMissingCoreFichaFields(record);
 
-  const handleLink = (idToLink?: string) => {
+  const handleGoogleConnect = async () => {
+    setErrorMessage('');
+    setSuccessMessage('');
+    setIsSigningIn(true);
+    playChirp('click');
+    try {
+      await signInWithGoogle();
+      const signedUser = auth.currentUser;
+      if (signedUser && record && hasMedicalData(record)) {
+        await saveMedicalRecordToFirestore(record, signedUser.uid);
+        if (record.keychainId) {
+          setSuccessMessage(
+            `¡Cuenta Google conectada! Tu llavero #${record.keychainId} ya quedó subido a la nube para cualquier celular.`
+          );
+        } else {
+          setSuccessMessage('¡Cuenta Google conectada! Ahora ingresá el número de tu llavero para subirlo a la nube.');
+        }
+        playChirp('success');
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/popup-closed-by-user|cancelled/i.test(msg)) {
+        setErrorMessage('Cancelaste el inicio de sesión con Google. Conectalo para poder subir el llavero a la nube.');
+      } else {
+        setErrorMessage('No se pudo conectar con Google. Verificá permitir ventanas emergentes e intentá nuevamente.');
+      }
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleLink = async (idToLink?: string) => {
     if (!isFichaComplete || !record) {
       setErrorMessage(
         `Primero completá todos tus datos personales en la Ficha Médica (faltan: ${missingFields.join(', ')}).`
@@ -59,24 +99,54 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
       return;
     }
 
-    const rawId = idToLink || keychainInput;
-    const cleanId = rawId.trim().replace(/^#+/, '');
-
-    if (!cleanId) {
-      setErrorMessage('Por favor escribí el número impreso en el llavero (ej: 0042).');
+    const activeUser = auth.currentUser || user;
+    if (!activeUser) {
+      setErrorMessage(
+        'Primero conectá tu cuenta Google para guardar el llavero en la nube y que pueda abrirse desde cualquier otro celular.'
+      );
       return;
     }
 
+    const rawId = idToLink || keychainInput;
+    const cleanId = rawId.trim().toUpperCase().replace(/^#+/, '');
+
+    if (!cleanId) {
+      setErrorMessage('Por favor escribí el número impreso en el llavero (ej: 0001 o 0042).');
+      return;
+    }
+
+    setErrorMessage('');
+    setSuccessMessage('');
+    setIsSyncingCloud(true);
+
     try {
+      const candidateRecord: MedicalRecord = {
+        ...record,
+        keychainId: cleanId
+      };
+      await saveMedicalRecordToFirestore(candidateRecord, activeUser.uid);
+
       const updated = linkRecordToKeychain(record, cleanId);
       onRecordUpdated(updated);
-      setSuccessMessage(`¡Llavero #${cleanId.toUpperCase()} vinculado exitosamente a tu ficha!`);
-      setErrorMessage('');
+      setSuccessMessage(
+        `¡Llavero #${cleanId} vinculado y subido a la nube! Quien lo escanee desde cualquier celular verá toda tu ficha.`
+      );
       setIsChanging(false);
       setKeychainInput('');
       playChirp('success');
-    } catch (err) {
-      setErrorMessage('Error al vincular el llavero. Intentá nuevamente.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/permission|insufficient|missing or insufficient/i.test(msg)) {
+        setErrorMessage(
+          `El llavero #${cleanId} ya está registrado por otro titular o no tenés permiso para sobrescribirlo. Verificá el número impreso.`
+        );
+      } else {
+        setErrorMessage(
+          'No pudimos confirmar el guardado en la nube. Verificá tu conexión a internet e intentá nuevamente.'
+        );
+      }
+    } finally {
+      setIsSyncingCloud(false);
     }
   };
 
@@ -85,6 +155,9 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
     const oldId = record.keychainId;
     const updated = unlinkRecordFromKeychain(record);
     onRecordUpdated(updated);
+    if (onKeychainUnlinked) {
+      onKeychainUnlinked(oldId);
+    }
     setSuccessMessage(`Se desvinculó el llavero #${oldId}.`);
     setErrorMessage('');
     setIsChanging(false);
@@ -169,7 +242,7 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
           </div>
 
           {record?.sangre && (
-            <div className="shrink-0 text-center px-3 py-1.5 rounded-xl bg-red-100 dark:bg-red-600/90 text-white border border-red-400 text-xs font-black font-heading">
+            <div className="shrink-0 text-center px-3 py-1.5 rounded-xl bg-red-600 text-white border border-red-400 text-xs font-black font-heading">
               {record.sangre}
             </div>
           )}
@@ -178,6 +251,54 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
         {!isFichaComplete && (
           <div className="mt-4 p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/70 border border-amber-400/80 text-amber-900 dark:text-amber-100 text-xs leading-snug">
             <strong>Ficha incompleta:</strong> Para vincular un llavero físico o copiar el enlace SOS, primero completá todos tus datos personales (faltan: <strong>{missingFields.join(', ')}</strong>).
+          </div>
+        )}
+
+        {/* Cloud / Google Sign-In Gate */}
+        {!user ? (
+          <div className="mt-4 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border-2 border-amber-400 dark:border-amber-500/80 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <Cloud className="w-5 h-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                  {currentId
+                    ? `Llavero #${currentId} guardado solo en este celular`
+                    : 'Conectá Google antes de vincular tu llavero'}
+                </h3>
+                <p className="text-xs text-amber-900/90 dark:text-amber-100/90 leading-relaxed">
+                  {currentId
+                    ? `Como todavía no iniciaste sesión con Google, el llavero #${currentId} no está subido a la nube. Conectá tu cuenta Google para que cualquier médico o ambulancia pueda verlo al escanearlo desde otro teléfono.`
+                    : 'Para que tu número de llavero (ej: #0001) funcione cuando otra persona lo escanee desde otro celular, primero iniciá sesión con Google para guardar tu ficha en la nube.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={isSigningIn}
+              onClick={handleGoogleConnect}
+              className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 transition active:scale-95 disabled:opacity-60"
+            >
+              {isSigningIn ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Conectando cuenta Google…</span>
+                </>
+              ) : (
+                <>
+                  <LogIn className="w-4 h-4" />
+                  <span>
+                    {currentId ? `Conectar Google y subir #${currentId} a la nube` : 'Conectar Google para vincular'}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/45 border border-emerald-400/50 text-emerald-800 dark:text-emerald-200 text-[11px] flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            <span>
+              Sesión en la nube activa (<strong>{user.email || user.displayName || 'Google'}</strong>): el llavero quedará accesible desde cualquier celular.
+            </span>
           </div>
         )}
 
@@ -203,9 +324,9 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
             <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 dark:from-emerald-950/60 to-slate-50 dark:to-[#071536] border-2 border-emerald-300 dark:border-emerald-500/80 shadow-lg">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className={`w-3 h-3 rounded-full ${user ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
                   <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                    Llavero Físico Enlazado
+                    {user ? 'Llavero Físico Enlazado en la Nube' : 'Llavero Físico Enlazado (Solo Local)'}
                   </span>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-emerald-500 text-black font-black font-mono text-sm shadow">
@@ -214,7 +335,15 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
               </div>
 
               <p className="text-xs text-slate-700 dark:text-gray-200 mt-2 leading-relaxed">
-                ¡Tu ficha médica ya está activa en el llavero físico <strong>#{currentId}</strong>! No necesitás volver a cargar nada. Quien escanee el QR del llavero verá inmediatamente tu foto, tus contactos de emergencia y tus datos médicos.
+                {user ? (
+                  <>
+                    ¡Tu ficha médica ya está activa en el llavero físico <strong>#{currentId}</strong>! No necesitás volver a cargar nada. Quien escanee el QR del llavero desde cualquier celular verá inmediatamente tu foto, tus contactos de emergencia y tus datos médicos.
+                  </>
+                ) : (
+                  <>
+                    El número <strong>#{currentId}</strong> está asociado únicamente en este teléfono. Tocá el botón azul de arriba para conectar Google y publicarlo en la nube.
+                  </>
+                )}
               </p>
 
               <div className="mt-3 pt-3 border-t border-emerald-300 dark:border-emerald-500/30 flex items-center justify-between flex-wrap gap-2">
@@ -265,7 +394,7 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
                 <span>¿Cómo vincular tu llavero de regalo?</span>
               </div>
               <p className="text-xs text-slate-700 dark:text-gray-200 leading-relaxed">
-                Con tu alta te obsequiamos un llavero físico con el QR de tu ficha clínica y su número correlativo impreso (ej: <strong>0042</strong> o <strong>0125</strong>). Solo tenés que escribir ese número aquí.
+                Con tu alta te obsequiamos un llavero físico con el QR de tu ficha clínica y su número correlativo impreso (ej: <strong>0001</strong> o <strong>0042</strong>). Solo tenés que escribir ese número aquí.
               </p>
               <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-300 dark:border-blue-500/40 text-[11px] text-slate-600 dark:text-[#9db6dd] flex items-start gap-2">
                 <Sparkles className="w-4 h-4 text-sky-700 dark:text-[#37c8ff] shrink-0 mt-0.5" />
@@ -287,8 +416,8 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
                   </span>
                   <input
                     type="text"
-                    placeholder="Ej: 0042"
-                    disabled={!isFichaComplete}
+                    placeholder="Ej: 0001"
+                    disabled={!isFichaComplete || !user || isSyncingCloud}
                     value={keychainInput}
                     onChange={(e) => {
                       setKeychainInput(e.target.value);
@@ -296,18 +425,27 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
                     }}
                     onKeyDown={(e) => e.key === 'Enter' && handleLink()}
                     className="w-full py-3 pl-8 pr-4 rounded-xl bg-slate-50 dark:bg-[#050b1f] border-2 border-blue-500 dark:border-[#1e5bff] focus:border-emerald-500 dark:focus:border-emerald-400 text-slate-900 dark:text-white font-mono font-bold text-lg placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition uppercase disabled:opacity-45 disabled:cursor-not-allowed"
-                    autoFocus
+                    autoFocus={Boolean(user && isFichaComplete)}
                   />
                 </div>
 
                 <button
                   type="button"
-                  disabled={!isFichaComplete}
+                  disabled={!isFichaComplete || !user || isSyncingCloud}
                   onClick={() => handleLink()}
                   className="py-3 px-5 rounded-xl bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-500 hover:from-emerald-500 hover:to-green-400 text-white font-black font-heading text-sm shadow-lg shadow-emerald-950 flex items-center gap-2 active:scale-95 transition shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
                 >
-                  <Link2 className="w-4 h-4" />
-                  <span>Vincular Ahora</span>
+                  {isSyncingCloud ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Subiendo…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="w-4 h-4" />
+                      <span>Vincular Ahora</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -320,9 +458,9 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
                   <button
                     key={num}
                     type="button"
-                    disabled={!isFichaComplete}
+                    disabled={!isFichaComplete || !user || isSyncingCloud}
                     onClick={() => {
-                      if (!isFichaComplete) return;
+                      if (!isFichaComplete || !user || isSyncingCloud) return;
                       setKeychainInput(num);
                       handleLink(num);
                     }}

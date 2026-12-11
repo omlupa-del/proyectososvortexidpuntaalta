@@ -7,7 +7,7 @@
  * 4. Web Push Notifications for Critical Alerts
  */
 
-const SW_VERSION = 'v55';
+const SW_VERSION = 'v56';
 const STATIC_CACHE_NAME = `vortexid-static-${SW_VERSION}`;
 const EMERGENCY_CACHE_NAME = `vortexid-emergency-offline-${SW_VERSION}`;
 

@@ -82,6 +82,7 @@ import {
 } from './utils/voiceAssistant';
 import { initPushNotifications } from './utils/pushNotifications';
 import { useAuth } from './context/AuthContext';
+import { auth } from './firebase/firebase';
 import {
   saveMedicalRecordToFirestore,
   loadMedicalRecordFromFirestore,
@@ -107,7 +108,7 @@ import {
 import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock, ArrowUp, Volume2 } from 'lucide-react';
 
 export default function App() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, signInWithGoogle } = useAuth();
   const [medicalRecord, setMedicalRecord] = useState<MedicalRecord | null>(null);
   const [isFromLink, setIsFromLink] = useState<boolean>(false);
   const [showFullPortal, setShowFullPortal] = useState<boolean>(false);
@@ -180,6 +181,8 @@ export default function App() {
   const [isDemoPreviewOpen, setIsDemoPreviewOpen] = useState<boolean>(false);
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [scannedUnlinkedId, setScannedUnlinkedId] = useState<string | null>(null);
+  const [isLinkingScannedKeychain, setIsLinkingScannedKeychain] = useState<boolean>(false);
+  const [scannedLinkError, setScannedLinkError] = useState<string>('');
   const [confirmClearRecord, setConfirmClearRecord] = useState<boolean>(false);
   const [dutyClockTick, setDutyClockTick] = useState<number>(0);
   const [isSpeakingTopDuty, setIsSpeakingTopDuty] = useState<boolean>(false);
@@ -1151,7 +1154,7 @@ export default function App() {
     setMedicalRecord(updatedRecord);
     syncEmergencyRecordToWorker(updatedRecord);
     if (user) {
-      saveMedicalRecordToFirestore(updatedRecord, user.uid);
+      saveMedicalRecordToFirestore(updatedRecord, user.uid).catch(() => {});
     }
     if (!hadCompleteBefore && hasCompletePersonalFicha(updatedRecord) && !isFromLink) {
       setIsSosModalOpen(false);
@@ -1413,49 +1416,90 @@ export default function App() {
 
           {/* Unlinked Keychain Detected Prompt Banner */}
           {scannedUnlinkedId && (
-            <div className="my-3 p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-yellow-50 to-sky-50 dark:from-amber-950 dark:via-[#1e1b0a] dark:to-[#0d2252] border-2 border-amber-500 dark:border-amber-400 shadow-xl flex items-center justify-between gap-3 animate-fade-in">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/20 border border-amber-500 dark:border-amber-400 flex items-center justify-center text-xl shrink-0">
-                  🏷️
+            <div className="my-3 p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-yellow-50 to-sky-50 dark:from-amber-950 dark:via-[#1e1b0a] dark:to-[#0d2252] border-2 border-amber-500 dark:border-amber-400 shadow-xl space-y-2.5 animate-fade-in">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/20 border border-amber-500 dark:border-amber-400 flex items-center justify-center text-xl shrink-0">
+                    🏷️
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <span>Llavero Físico #{scannedUnlinkedId} Detectado</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-black">Nuevo</span>
+                    </h3>
+                    <p className="text-xs text-amber-900 dark:text-amber-200/90 mt-0.5 leading-snug">
+                      {hasData
+                        ? user
+                          ? `Detectamos que ya tenés tu ficha médica cargada (${medicalRecord?.nombre}). ¿Querés vincular este llavero en la nube con 1 clic?`
+                          : `Ya tenés tu ficha cargada (${medicalRecord?.nombre}). Conectá Google para asociar el #${scannedUnlinkedId} en la nube y que otro celular pueda verlo.`
+                        : 'Cargá tu ficha médica e iniciá sesión con Google para asociarla a este llavero físico en 1 clic.'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <span>Llavero Físico #{scannedUnlinkedId} Detectado</span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-black">Nuevo</span>
-                  </h3>
-                  <p className="text-xs text-amber-900 dark:text-amber-200/90 mt-0.5 leading-snug">
-                    {hasData
-                      ? `Detectamos que ya tenés tu ficha médica cargada (${medicalRecord?.nombre}). ¿Querés vincular este llavero físico con 1 clic?`
-                      : 'Cargá tu ficha médica para asociarla a este llavero físico en 1 clic.'}
-                  </p>
-                </div>
-              </div>
-              {hasData ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (medicalRecord) {
-                      const updated = linkRecordToKeychain(scannedUnlinkedId, medicalRecord);
-                      handleRecordUpdated(updated);
+                {hasData ? (
+                  <button
+                    type="button"
+                    disabled={isLinkingScannedKeychain}
+                    onClick={async () => {
+                      if (!medicalRecord || !scannedUnlinkedId) return;
+                      setScannedLinkError('');
+                      setIsLinkingScannedKeychain(true);
+                      try {
+                        let activeUser = auth.currentUser || user;
+                        if (!activeUser) {
+                          await signInWithGoogle();
+                          activeUser = auth.currentUser;
+                        }
+                        if (!activeUser) {
+                          setScannedLinkError('Conectá tu cuenta Google para poder subir el llavero a la nube.');
+                          return;
+                        }
+                        await saveMedicalRecordToFirestore(
+                          { ...medicalRecord, keychainId: scannedUnlinkedId },
+                          activeUser.uid
+                        );
+                        const updated = linkRecordToKeychain(scannedUnlinkedId, medicalRecord);
+                        handleRecordUpdated(updated);
+                        setScannedUnlinkedId(null);
+                        setIsQrModalOpen(true);
+                      } catch (err: unknown) {
+                        const msg = err instanceof Error ? err.message : '';
+                        if (/popup-closed-by-user|cancelled/i.test(msg)) {
+                          setScannedLinkError('Cancelaste el acceso con Google. Conectalo para vincular el llavero en la nube.');
+                        } else if (/permission|insufficient/i.test(msg)) {
+                          setScannedLinkError(`El llavero #${scannedUnlinkedId} ya pertenece a otro titular.`);
+                        } else {
+                          setScannedLinkError('No se pudo vincular el llavero en la nube. Intentá nuevamente.');
+                        }
+                      } finally {
+                        setIsLinkingScannedKeychain(false);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-gray-950 font-bold text-xs shrink-0 shadow-lg active:scale-95 transition disabled:opacity-60"
+                  >
+                    {isLinkingScannedKeychain
+                      ? 'Subiendo a la nube…'
+                      : user
+                        ? '🔗 Vincular ya'
+                        : '🔗 Conectar Google y vincular'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
                       setScannedUnlinkedId(null);
-                      setIsQrModalOpen(true);
-                    }
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-gray-950 font-bold text-xs shrink-0 shadow-lg active:scale-95 transition"
-                >
-                  🔗 Vincular ya
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setScannedUnlinkedId(null);
-                    document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shrink-0 shadow-lg active:scale-95 transition"
-                >
-                  Completar ficha
-                </button>
+                      document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shrink-0 shadow-lg active:scale-95 transition"
+                  >
+                    Completar ficha
+                  </button>
+                )}
+              </div>
+              {scannedLinkError && (
+                <p className="text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-500/50 rounded-xl px-3 py-2">
+                  {scannedLinkError}
+                </p>
               )}
             </div>
           )}
@@ -1692,9 +1736,15 @@ export default function App() {
                     Llavero Físico (#ID)
                   </span>
                   {medicalRecord?.keychainId ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40">
-                      #{medicalRecord.keychainId} VINCULADO
-                    </span>
+                    user ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40">
+                        #{medicalRecord.keychainId} EN LA NUBE
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40">
+                        #{medicalRecord.keychainId} SOLO LOCAL
+                      </span>
+                    )
                   ) : (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40">
                       Sin asociar
@@ -1703,9 +1753,11 @@ export default function App() {
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
                   {medicalRecord?.keychainId
-                    ? `Enlazado al llavero #${medicalRecord.keychainId}. Quien lo escanee verá tu ficha.`
+                    ? user
+                      ? `Enlazado al llavero #${medicalRecord.keychainId}. Quien lo escanee desde cualquier celular verá tu ficha.`
+                      : `El #${medicalRecord.keychainId} está solo en este celular. Tocá "Subir a la Nube" y conectá Google para que funcione al escanearlo.`
                     : hasCompleteFicha
-                    ? '¿Compraste un llavero con número impreso? Vinculalo acá en 1 clic.'
+                    ? '¿Tenés un llavero con número impreso (ej: 0001)? Vinculalo acá con tu cuenta Google.'
                     : 'Completá todos tus datos personales en la Ficha SOS para habilitar la vinculación.'}
                 </p>
               </div>
@@ -1730,7 +1782,13 @@ export default function App() {
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span>{medicalRecord?.keychainId ? 'Gestionar Llavero' : '🔗 Vincular Llavero Físico'}</span>
+              <span>
+                {medicalRecord?.keychainId
+                  ? user
+                    ? 'Gestionar Llavero'
+                    : 'Subir a la Nube'
+                  : '🔗 Vincular Llavero Físico'}
+              </span>
             </button>
           </div>
 
@@ -1972,7 +2030,7 @@ export default function App() {
         onRecordUpdated={handleRecordUpdated}
         onKeychainUnlinked={(oldId) => {
           if (user) {
-            deleteKeychainFromFirestore(oldId);
+            deleteKeychainFromFirestore(oldId).catch(() => {});
           }
         }}
       />
@@ -1983,6 +2041,11 @@ export default function App() {
         onClose={() => setIsKeychainModalOpen(false)}
         record={medicalRecord}
         onRecordUpdated={handleRecordUpdated}
+        onKeychainUnlinked={(oldId) => {
+          if (user) {
+            deleteKeychainFromFirestore(oldId).catch(() => {});
+          }
+        }}
       />
 
       {/* Dedicated PWA Install & Distribution Modal Guide */}
