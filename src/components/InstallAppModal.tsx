@@ -26,6 +26,7 @@ import {
 } from '../utils/systemConfig';
 import { usePWAInstall } from '../utils/usePWAInstall';
 import { OfficialQrFrame } from './OfficialQrFrame';
+import { safeDownloadPng } from '../utils/safePngDownload';
 
 const OFFICIAL_FUTURISTIC_QR_URL = '/assets/qr_vortex_id_futurista.png?v=43';
 const OFFICIAL_NETLIFY_URL = 'https://proyectososvortexid.netlify.app/';
@@ -47,7 +48,11 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   const [qrMode, setQrMode] = useState<'oficial' | 'app' | 'keychain'>('oficial');
   const [customKeychainNum, setCustomKeychainNum] = useState<string>('0001');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [downloadingQr, setDownloadingQr] = useState<boolean>(false);
   const [generatingPoster, setGeneratingPoster] = useState<boolean>(false);
+  const [downloadNotice, setDownloadNotice] = useState<string>('');
+  const [downloadedPreviewUrl, setDownloadedPreviewUrl] = useState<string>('');
+  const [downloadedFileName, setDownloadedFileName] = useState<string>('vortex_id_qr.png');
   const {
     deferredPrompt,
     isInstalled,
@@ -105,8 +110,15 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
     if (isOpen) {
       setActiveTab(initialTab);
       setInstallHint('');
+      setDownloadNotice('');
+      setDownloadedPreviewUrl('');
     }
   }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    setDownloadNotice('');
+    setDownloadedPreviewUrl('');
+  }, [qrMode, customKeychainNum]);
 
   useEffect(() => {
     if (qrMode === 'oficial' && effectiveShareUrl === OFFICIAL_NETLIFY_URL) {
@@ -226,26 +238,83 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
     openExternalUrl(url);
   };
 
-  const handleDownloadQr = () => {
-    if (!qrDataUrl) return;
-    playChirp('click');
-    const a = document.createElement('a');
-    a.href = qrDataUrl;
-    a.download =
-      qrMode === 'oficial'
-        ? 'vortex_id_qr_futurista_punta_alta.png'
-        : qrMode === 'keychain'
-          ? `vortex_id_llavero_${cleanKey}.png`
-          : 'vortex_id_qr_alta_membresia.png';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+  const getQrFileName = () =>
+    qrMode === 'oficial'
+      ? 'vortex_id_qr_futurista_punta_alta.png'
+      : qrMode === 'keychain'
+        ? `vortex_id_llavero_${cleanKey}.png`
+        : 'vortex_id_qr_alta_membresia.png';
+
+  const ensureActiveQrSource = async (): Promise<string> => {
+    if (qrMode === 'oficial' && effectiveShareUrl === OFFICIAL_NETLIFY_URL) {
+      return OFFICIAL_FUTURISTIC_QR_URL;
+    }
+    if (qrDataUrl) return qrDataUrl;
+    try {
+      const { generateVortexQrDataUrl } = await import('../utils/vortexQrGenerator');
+      return await generateVortexQrDataUrl(effectiveShareUrl, {
+        width: 900,
+        margin: 3,
+        errorCorrectionLevel: 'H'
+      });
+    } catch {
+      return await QRCode.toDataURL(effectiveShareUrl, {
+        width: 440,
+        margin: 2,
+        errorCorrectionLevel: 'H'
+      });
+    }
   };
 
-  const handleDownloadPrintablePoster = () => {
-    const activeQrSrc = qrDataUrl || OFFICIAL_FUTURISTIC_QR_URL;
-    setGeneratingPoster(true);
+  const handleDownloadQr = async (preferShare = false) => {
+    setDownloadingQr(true);
+    setDownloadNotice('');
     playChirp('click');
+    try {
+      const activeSrc = await ensureActiveQrSource();
+      const fileName = getQrFileName();
+      const result = await safeDownloadPng(activeSrc, fileName, {
+        preferShare,
+        shareTitle: qrMode === 'keychain' ? `QR Llavero #${cleanKey} · Vortex ID` : 'QR Oficial · Vortex ID',
+        shareText: `Código QR para ${effectiveShareUrl}`
+      });
+
+      setDownloadedFileName(fileName);
+      if (result.previewUrl || result.blobUrl) {
+        setDownloadedPreviewUrl(result.previewUrl || result.blobUrl);
+      }
+
+      if (!result.ok) {
+        setDownloadNotice(
+          result.error || 'No se pudo iniciar la descarga automática. Mantené presionada la imagen de abajo → Guardar imagen.'
+        );
+      } else if (result.shared) {
+        playChirp('success');
+        setDownloadNotice(`✔ Imagen "${fileName}" enviada para guardar o compartir.`);
+      } else if (result.isInIframe) {
+        playChirp('success');
+        setDownloadNotice(
+          `✔ QR generado (${fileName}). Si esta vista previa embebida bloquea descargas, tocá "Guardar / Compartir" o abrí la app en pestaña directa.`
+        );
+      } else {
+        playChirp('success');
+        setDownloadNotice(
+          `✔ ¡QR descargado (${fileName})! Si en tu celular no aparece en Descargas, mantené presionada la vista previa de abajo → Guardar imagen.`
+        );
+      }
+    } catch {
+      setDownloadNotice('No se pudo generar la descarga del QR. Intentá nuevamente.');
+    } finally {
+      setDownloadingQr(false);
+    }
+  };
+
+  const handleDownloadPrintablePoster = async (preferShare = false) => {
+    setGeneratingPoster(true);
+    setDownloadNotice('');
+    playChirp('click');
+
+    const activeQrSrc = await ensureActiveQrSource();
 
     const canvas = document.createElement('canvas');
     canvas.width = 1200;
@@ -299,7 +368,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
     ctx.stroke();
 
     const qrImg = new Image();
-    qrImg.onload = () => {
+    qrImg.onload = async () => {
       ctx.drawImage(qrImg, 210, 375, 780, 780);
 
       ctx.fillStyle = '#ffffff';
@@ -327,20 +396,36 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
       ctx.font = '24px sans-serif';
       ctx.fillText('SAME Salud: 107  ·  Policía: 911  ·  Bomberos: 100', 600, 1482);
 
-      const url = canvas.toDataURL('image/png');
-      const a = document.createElement('a');
-      a.href = url;
-      a.download =
+      const fileName =
         qrMode === 'keychain'
           ? `poster_vortex_id_llavero_${cleanKey}.png`
           : 'poster_qr_oficial_vortex_id.png';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      playChirp('success');
+
+      const result = await safeDownloadPng(canvas, fileName, {
+        preferShare,
+        shareTitle: 'Cartel QR · Vortex ID',
+        shareText: `Cartel imprimible Vortex ID (${effectiveShareUrl})`
+      });
+
+      setDownloadedFileName(fileName);
+      if (result.previewUrl || result.blobUrl) {
+        setDownloadedPreviewUrl(result.previewUrl || result.blobUrl);
+      }
+
+      if (result.ok) {
+        playChirp('success');
+        setDownloadNotice(
+          result.isInIframe
+            ? `✔ Cartel armado (${fileName}). Si la vista previa bloquea descargas, tocá "Guardar / Compartir" abajo.`
+            : `✔ Cartel descargado (${fileName}). También podés guardarlo desde la vista previa de abajo.`
+        );
+      } else {
+        setDownloadNotice('No se pudo iniciar la descarga automática. Guardá la imagen desde la vista previa de abajo.');
+      }
       setGeneratingPoster(false);
     };
     qrImg.onerror = () => {
+      setDownloadNotice('No se pudo cargar la imagen del QR para armar el cartel.');
       setGeneratingPoster(false);
     };
     qrImg.src = activeQrSrc;
@@ -733,16 +818,17 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
-                onClick={handleDownloadQr}
-                className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-black font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition"
+                disabled={downloadingQr}
+                onClick={() => handleDownloadQr(false)}
+                className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-black font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition disabled:opacity-60"
               >
                 <Download className="w-4 h-4" />
-                <span>Descargar QR (PNG HD)</span>
+                <span>{downloadingQr ? 'Preparando PNG…' : 'Descargar QR (PNG HD)'}</span>
               </button>
 
               <button
                 type="button"
-                onClick={handleDownloadPrintablePoster}
+                onClick={() => handleDownloadPrintablePoster(false)}
                 disabled={generatingPoster}
                 className="py-2.5 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-sky-300 dark:border-cyan-400/70 text-sky-800 dark:text-cyan-100 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition disabled:opacity-60"
               >
@@ -750,6 +836,57 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
                 <span>{generatingPoster ? 'Armando cartel…' : 'Cartel para Imprimir'}</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              disabled={downloadingQr}
+              onClick={() => handleDownloadQr(true)}
+              className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#071330] hover:bg-sky-50 dark:hover:bg-[#0f2454] border border-sky-400/70 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition disabled:opacity-60"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>Guardar en Fotos / Compartir imagen PNG</span>
+            </button>
+
+            {downloadNotice && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-400/70 text-emerald-900 dark:text-emerald-100 text-[11px] font-semibold leading-snug">
+                {downloadNotice}
+              </div>
+            )}
+
+            {downloadedPreviewUrl && (
+              <div className="p-3 rounded-2xl bg-white dark:bg-[#040917] border-2 border-cyan-400/70 space-y-2 text-center animate-fade-in">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-sky-800 dark:text-cyan-300 truncate">
+                    Archivo listo: {downloadedFileName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDownloadedPreviewUrl('')}
+                    className="text-slate-500 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded bg-slate-100 dark:bg-white/10"
+                  >
+                    Ocultar
+                  </button>
+                </div>
+                <div className="flex justify-center">
+                  <img
+                    src={downloadedPreviewUrl}
+                    alt={downloadedFileName}
+                    className="max-h-48 rounded-xl border border-sky-300 dark:border-cyan-400/50 bg-white p-1 object-contain"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
+                  Si no bajó solo: mantené presionada la imagen (o clic derecho → Guardar imagen como…) o tocá el botón de abajo.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => safeDownloadPng(downloadedPreviewUrl, downloadedFileName)}
+                  className="inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-black text-xs shadow active:scale-95 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Guardar PNG ahora</span>
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
@@ -911,14 +1048,17 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
                 </div>
                 <div className="space-y-1">
                   <h4 className="text-xs font-black text-slate-900 dark:text-white">Escudo Oficial Vortex ID</h4>
-                  <a
-                    href="/assets/aistudio/image__2__7d12aee0.png"
-                    download="vortex_id_escudo_oficial.png"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playChirp('click');
+                      safeDownloadPng('/assets/aistudio/image__2__7d12aee0.png', 'vortex_id_escudo_oficial.png');
+                    }}
                     className="inline-flex py-1.5 px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] items-center gap-1.5 shadow active:scale-95 transition"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Descargar Logo PNG</span>
-                  </a>
+                  </button>
                 </div>
               </div>
 
@@ -931,14 +1071,17 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
                 />
                 <div className="space-y-1">
                   <h4 className="text-xs font-black text-slate-900 dark:text-white">QR Oficial con Logo Central</h4>
-                  <a
-                    href={OFFICIAL_FUTURISTIC_QR_URL}
-                    download="vortex_id_qr_futurista_punta_alta.png"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playChirp('click');
+                      safeDownloadPng(OFFICIAL_FUTURISTIC_QR_URL, 'vortex_id_qr_futurista_punta_alta.png');
+                    }}
                     className="inline-flex py-1.5 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-black text-[11px] items-center gap-1.5 shadow active:scale-95 transition"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Descargar QR PNG</span>
-                  </a>
+                  </button>
                 </div>
               </div>
             </div>

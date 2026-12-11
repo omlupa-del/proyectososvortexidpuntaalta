@@ -19,11 +19,24 @@ function loadEmblemImage(): Promise<HTMLImageElement | null> {
 
   emblemLoadPromise = new Promise((resolve) => {
     const img = new Image();
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, 2500);
     img.onload = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
       cachedEmblemImage = img;
       resolve(img);
     };
     img.onerror = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
       resolve(null);
     };
     img.src = '/assets/aistudio/image__2__7d12aee0.png';

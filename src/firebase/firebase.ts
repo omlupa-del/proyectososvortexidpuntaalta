@@ -8,17 +8,35 @@ import {
   User
 } from 'firebase/auth';
 import {
+  initializeFirestore,
   getFirestore,
   doc,
-  getDocFromServer
+  getDocFromServer,
+  type Firestore
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 // Initialize Firebase App
 export const app = initializeApp(firebaseConfig);
 
-// Initialize Firestore with designated database ID (CRITICAL)
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Initialize Firestore with designated database ID (CRITICAL) and forced long-polling
+// to prevent 10s WebChannel stream timeouts inside preview iframes, proxies, or buffered networks.
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 
 // Initialize Firebase Auth
 export const auth = getAuth(app);
@@ -27,10 +45,13 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // Diagnostic connection check (never fails with permission-denied on public systemSettings)
 export async function validateFirestoreConnection() {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'systemSettings', 'public'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    if (error instanceof Error && /offline|unavailable/i.test(error.message)) {
       console.warn('Verificando conexión con Firebase Firestore...');
       import('../utils/systemTelemetry')
         .then(({ logSystemEvent }) => {
@@ -46,7 +67,7 @@ export async function validateFirestoreConnection() {
     }
   }
 }
-validateFirestoreConnection();
+void validateFirestoreConnection();
 
 export enum OperationType {
   CREATE = 'create',

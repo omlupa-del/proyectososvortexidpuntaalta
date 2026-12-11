@@ -47,6 +47,7 @@ import { OfficialQrFrame, OfficialQrMetaItem } from './OfficialQrFrame';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../firebase/firebase';
 import { saveMedicalRecordToFirestore } from '../firebase/firestoreService';
+import { safeDownloadPng } from '../utils/safePngDownload';
 
 interface EmergencyCredentialModalProps {
   isOpen: boolean;
@@ -74,6 +75,8 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
   const [wallpaperNotice, setWallpaperNotice] = useState<string>('');
   const [generatedWallpaperUrl, setGeneratedWallpaperUrl] = useState<string>('');
   const [generatedWallpaperFilename, setGeneratedWallpaperFilename] = useState<string>('VortexID_PantallaBloqueo.png');
+  const [generatedBadgeUrl, setGeneratedBadgeUrl] = useState<string>('');
+  const [generatedBadgeFilename, setGeneratedBadgeFilename] = useState<string>('VortexID_Llavero_QR.png');
   const { user, signInWithGoogle } = useAuth();
   const [keychainInput, setKeychainInput] = useState<string>('');
   const [linkingSuccess, setLinkingSuccess] = useState<string>('');
@@ -262,8 +265,16 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
   }, [isOpen, qrUrl, record?.keychainId]);
 
   useEffect(() => {
-    // Clear stale generated wallpaper preview whenever modal closes or record changes
+    // Clear stale generated previews whenever modal closes or record changes
     setGeneratedWallpaperUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(prev);
+        } catch {}
+      }
+      return '';
+    });
+    setGeneratedBadgeUrl((prev) => {
       if (prev && prev.startsWith('blob:')) {
         try {
           URL.revokeObjectURL(prev);
@@ -276,52 +287,9 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
 
   if (!isOpen) return null;
 
-  const triggerCanvasDownload = (canvas: HTMLCanvasElement, fileName: string): Promise<string> => {
-    return new Promise((resolve) => {
-      try {
-        canvas.toBlob((blob) => {
-          if (blob) {
-            const blobUrl = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = blobUrl;
-            link.download = fileName;
-            link.style.display = 'none';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            resolve(blobUrl);
-            return;
-          }
-          let dataUrl = '';
-          try {
-            dataUrl = canvas.toDataURL('image/png');
-            const link = document.createElement('a');
-            link.href = dataUrl;
-            link.download = fileName;
-            link.style.display = 'none';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-          } catch {
-            // Canvas tainted fallback
-          }
-          resolve(dataUrl);
-        }, 'image/png');
-      } catch {
-        let dataUrl = '';
-        try {
-          dataUrl = canvas.toDataURL('image/png');
-          const link = document.createElement('a');
-          link.href = dataUrl;
-          link.download = fileName;
-          link.style.display = 'none';
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-        } catch {}
-        resolve(dataUrl);
-      }
-    });
+  const triggerCanvasDownload = async (canvas: HTMLCanvasElement, fileName: string): Promise<string> => {
+    const res = await safeDownloadPng(canvas, fileName);
+    return res.previewUrl || res.blobUrl || '';
   };
 
   const handleCopyLink = async () => {
@@ -512,13 +480,27 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
           ctx.fillText('IDENTIDAD VERIFICADA · VORTEX ID PUNTA ALTA', 400, 870);
 
           const badgeFileName = `VortexID_Llavero_${(record?.nombre || 'QR').replace(/\s+/g, '_')}.png`;
-          await triggerCanvasDownload(canvas, badgeFileName);
+          const dlRes = await safeDownloadPng(canvas, badgeFileName);
+          const preview = dlRes.previewUrl || dlRes.blobUrl;
+          setGeneratedBadgeFilename(badgeFileName);
+          if (preview) {
+            setGeneratedBadgeUrl(preview);
+          }
           playChirp('success');
+          setWallpaperNotice(
+            dlRes.isInIframe
+              ? `✔ Credencial QR lista (${badgeFileName}). Si la vista previa embebida bloquea la descarga automática, guardala desde la vista previa de abajo.`
+              : `✔ Credencial QR descargada (${badgeFileName}). Si no la ves en Descargas, mantené presionada la vista previa de abajo → Guardar imagen.`
+          );
           setDownloading(false);
         };
-        qrImg.onerror = () => setDownloading(false);
+        qrImg.onerror = () => {
+          setWallpaperNotice('No se pudo renderizar el QR para descargar. Intentá nuevamente.');
+          setDownloading(false);
+        };
         qrImg.src = url;
       } catch {
+        setWallpaperNotice('Error al generar la credencial QR PNG.');
         setDownloading(false);
       }
     };
@@ -1312,6 +1294,55 @@ export const EmergencyCredentialModal: React.FC<EmergencyCredentialModalProps> =
               {wallpaperNotice && (
                 <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/80 border border-purple-400 dark:border-purple-400 text-purple-800 dark:text-purple-100 text-xs font-semibold text-center animate-fade-in">
                   {wallpaperNotice}
+                </div>
+              )}
+
+              {generatedBadgeUrl && (
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#040917] border-2 border-cyan-400 space-y-2.5 animate-fade-in text-center">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-sky-800 dark:text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
+                      <QrCode className="w-4 h-4 text-sky-700 dark:text-cyan-300" />
+                      <span>Credencial QR Lista ({generatedBadgeFilename})</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setGeneratedBadgeUrl('')}
+                      className="text-[11px] text-slate-600 dark:text-gray-400 hover:text-slate-950 dark:hover:text-white px-2 py-0.5 rounded bg-slate-200/70 dark:bg-white/10"
+                    >
+                      Ocultar
+                    </button>
+                  </div>
+                  <div className="flex justify-center">
+                    <img
+                      src={generatedBadgeUrl}
+                      alt={generatedBadgeFilename}
+                      className="max-h-64 rounded-2xl border-2 border-cyan-400/70 shadow-2xl object-contain bg-[#050b1f]"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => safeDownloadPng(generatedBadgeUrl, generatedBadgeFilename)}
+                      className="inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-black shadow transition active:scale-95"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Guardar PNG ahora</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        safeDownloadPng(generatedBadgeUrl, generatedBadgeFilename, {
+                          preferShare: true,
+                          shareTitle: 'Credencial QR · Vortex ID',
+                          shareText: 'Guardá tu credencial QR Vortex ID en tu galería.'
+                        })
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow transition active:scale-95"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Compartir / Guardar</span>
+                    </button>
+                  </div>
                 </div>
               )}
 

@@ -106,6 +106,7 @@ import {
   playGalacticMedicationSound
 } from './utils/galacticSound';
 import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock, ArrowUp, Volume2 } from 'lucide-react';
+import { safeDownloadPng } from './utils/safePngDownload';
 
 export default function App() {
   const { user, isAdmin, signInWithGoogle } = useAuth();
@@ -1919,13 +1920,20 @@ export default function App() {
                     <QrCode className="w-3.5 h-3.5" />
                     <span>Ver QR / Instalar App</span>
                   </button>
-                  <a
-                    href={bannerQrSrc}
-                    download="vortex_id_qr_futurista_punta_alta.png"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      safeDownloadPng(bannerQrSrc, 'vortex_id_qr_futurista_punta_alta.png').then((res) => {
+                        if (!res.ok || res.isInIframe) {
+                          setInstallModalTab('qr');
+                          setIsInstallModalOpen(true);
+                        }
+                      });
+                    }}
                     className="px-3 py-2 rounded-xl bg-white hover:bg-sky-50 dark:bg-[#050b1f] dark:hover:bg-[#0d2252] border border-sky-400/70 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
                   >
                     <span>Descargar PNG</span>
-                  </a>
+                  </button>
                 </div>
               </div>
             </div>
