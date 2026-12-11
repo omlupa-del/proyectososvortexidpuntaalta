@@ -75,12 +75,14 @@ export async function syncUserProfile(user: User): Promise<UserProfileData | nul
   }
 }
 
+const KEYCHAIN_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
 /**
  * Deletes a public keychain mirror document when unlinked
  */
 export async function deleteKeychainFromFirestore(keychainId: string): Promise<void> {
   const cleanKey = keychainId.trim().toUpperCase().replace(/^#/, '');
-  if (!cleanKey) return;
+  if (!cleanKey || !KEYCHAIN_ID_RE.test(cleanKey) || !auth.currentUser) return;
   const path = `keychains/${cleanKey}`;
   try {
     await deleteDoc(doc(db, 'keychains', cleanKey));
@@ -100,22 +102,46 @@ export async function saveMedicalRecordToFirestore(
   const userPath = `users/${userId}/medicalRecords/primary`;
   try {
     const userDocRef = doc(db, 'users', userId, 'medicalRecords', 'primary');
-    const {
-      fotoQr: _omitQr,
-      donanteTieneDoc: _omitDonanteDoc,
-      sangreTieneDoc: _omitSangreDoc,
-      ...firestoreSafeRecord
-    } = record;
+    const safeRecord: Record<string, unknown> = {
+      keychainId: typeof record.keychainId === 'string' ? record.keychainId.trim().toUpperCase().replace(/^#/, '').slice(0, 32) : undefined,
+      nombre: typeof record.nombre === 'string' ? record.nombre.slice(0, 160) : undefined,
+      dni: typeof record.dni === 'string' ? record.dni.slice(0, 32) : undefined,
+      domicilio: typeof record.domicilio === 'string' ? record.domicilio.slice(0, 200) : undefined,
+      sexo: typeof record.sexo === 'string' ? record.sexo.slice(0, 32) : undefined,
+      sangre: typeof record.sangre === 'string' ? record.sangre.slice(0, 16) : undefined,
+      sangreLaboratorio: typeof record.sangreLaboratorio === 'string' ? record.sangreLaboratorio.slice(0, 160) : undefined,
+      sangreCertificado: typeof record.sangreCertificado === 'string' ? record.sangreCertificado.slice(0, 160000) : undefined,
+      donanteOrganos: record.donanteOrganos === 'si' || record.donanteOrganos === 'no' || record.donanteOrganos === '' ? record.donanteOrganos : undefined,
+      donanteRegistro: typeof record.donanteRegistro === 'string' ? record.donanteRegistro.slice(0, 120) : undefined,
+      donanteCertificado: typeof record.donanteCertificado === 'string' ? record.donanteCertificado.slice(0, 160000) : undefined,
+      embarazada: typeof record.embarazada === 'boolean' ? record.embarazada : undefined,
+      embarazoFum: typeof record.embarazoFum === 'string' ? record.embarazoFum.slice(0, 32) : undefined,
+      embarazoObstetra: typeof record.embarazoObstetra === 'string' ? record.embarazoObstetra.slice(0, 200) : undefined,
+      enf: typeof record.enf === 'string' ? record.enf.slice(0, 600) : undefined,
+      med: typeof record.med === 'string' ? record.med.slice(0, 600) : undefined,
+      obraSocial: typeof record.obraSocial === 'string' ? record.obraSocial.slice(0, 160) : undefined,
+      doc: typeof record.doc === 'string' ? record.doc.slice(0, 160) : undefined,
+      tel: typeof record.tel === 'string' ? record.tel.slice(0, 48) : undefined,
+      cfam: typeof record.cfam === 'string' ? record.cfam.slice(0, 48) : undefined,
+      cami: typeof record.cami === 'string' ? record.cami.slice(0, 48) : undefined,
+      cmed: typeof record.cmed === 'string' ? record.cmed.slice(0, 48) : undefined,
+      foto: typeof record.foto === 'string' ? record.foto.slice(0, 400000) : undefined,
+      historialClinico: Array.isArray(record.historialClinico) ? record.historialClinico.slice(0, 40) : undefined,
+      cirugiasPrevias: typeof record.cirugiasPrevias === 'string' ? record.cirugiasPrevias.slice(0, 600) : undefined,
+      internacionesPrevias: typeof record.internacionesPrevias === 'string' ? record.internacionesPrevias.slice(0, 600) : undefined,
+      antecedentesFamiliares: typeof record.antecedentesFamiliares === 'string' ? record.antecedentesFamiliares.slice(0, 600) : undefined,
+      historialClinicoProtected: typeof record.historialClinicoProtected === 'boolean' ? record.historialClinicoProtected : undefined
+    };
     const payload = stripUndefinedFields({
-      ...firestoreSafeRecord,
+      ...safeRecord,
       userId,
       updatedAt: new Date().toISOString()
     });
     await setDoc(userDocRef, payload);
 
     // If record has a linked physical keychain ID (e.g. 0001, 0042), mirror to /keychains collection
-    if (record.keychainId && record.keychainId.trim()) {
-      const cleanKey = record.keychainId.trim().toUpperCase().replace(/^#/, '');
+    const cleanKey = typeof safeRecord.keychainId === 'string' ? safeRecord.keychainId : '';
+    if (cleanKey && KEYCHAIN_ID_RE.test(cleanKey)) {
       const keychainPath = `keychains/${cleanKey}`;
       try {
         const keychainRef = doc(db, 'keychains', cleanKey);
@@ -162,6 +188,9 @@ export async function fetchKeychainFromFirestore(
   keychainId: string
 ): Promise<MedicalRecord | null> {
   const cleanKey = keychainId.trim().toUpperCase().replace(/^#/, '');
+  if (!cleanKey || !KEYCHAIN_ID_RE.test(cleanKey)) {
+    return null;
+  }
   const path = `keychains/${cleanKey}`;
   try {
     const ref = doc(db, 'keychains', cleanKey);

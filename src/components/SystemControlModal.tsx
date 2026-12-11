@@ -269,7 +269,8 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
       const res = await fetch('/api/pharmacies/colegio-inbox', {
         headers: { 'x-admin-pin': pin }
       });
-      if (!res.ok) return;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/json')) return;
       const data = await res.json();
       if (data && data.success) {
         setColegioInbox({
@@ -301,6 +302,13 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
         },
         body: JSON.stringify({ forceReparse })
       });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        setYahooNotice(
+          'El buzón IMAP de Yahoo requiere servidor Node/Express activo; en Netlify usá "Cargar Turnos Colegio" (Importador Manual).'
+        );
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (data) {
         setColegioInbox((prev) => ({
@@ -320,6 +328,8 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
         } else {
           setYahooNotice('Bandeja de Yahoo revisada: no hay circulares nuevas sin procesar.');
         }
+      } else {
+        setYahooNotice('No se pudo leer la respuesta de Yahoo Mail.');
       }
     } catch {
       setYahooNotice('No se pudo consultar la bandeja de Yahoo Mail en este momento.');
@@ -340,6 +350,8 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
         },
         body: JSON.stringify({ status })
       });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) return;
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setColegioInbox((prev) =>
@@ -402,7 +414,10 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
       });
 
       fetch('/api/records/all')
-        .then((res) => (res.ok ? res.json() : null))
+        .then((res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          return res.ok && ct.includes('application/json') ? res.json() : null;
+        })
         .then((data) => {
           if (data && typeof data.count === 'number') {
             setKeychainCount(data.count || 1);

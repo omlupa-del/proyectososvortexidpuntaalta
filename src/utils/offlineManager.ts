@@ -78,7 +78,8 @@ export async function primeEmergencyOfflineCache(): Promise<boolean> {
 
   try {
     const res = await fetch('/api/emergency/offline-bundle');
-    return res.ok;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    return res.ok && ct.includes('application/json');
   } catch (err) {
     console.warn('Could not prime offline bundle over network (may already be offline):', err);
     return false;

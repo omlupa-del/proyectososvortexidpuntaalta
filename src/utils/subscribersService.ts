@@ -239,7 +239,10 @@ export async function deleteSubscriberRecord(
     fetch(`/api/subscribers/${encodeURIComponent(subscriberId)}`, {
       method: 'DELETE',
       headers: adminPin ? { 'x-admin-pin': adminPin } : {}
-    }).then((r) => r.ok)
+    }).then((r) => {
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      return r.ok && ct.includes('application/json');
+    })
   ]);
 
   const syncedToCloud = cloudRes.status === 'fulfilled' && cloudRes.value.ok;
@@ -282,7 +285,10 @@ export async function importSubscribersFromLinkedKeychains(
     fetch('/api/records/all?includeRecords=true', {
       headers: adminPin ? { 'x-admin-pin': adminPin } : {}
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        return r.ok && ct.includes('application/json') ? r.json() : null;
+      })
       .catch(() => null)
   ]);
 

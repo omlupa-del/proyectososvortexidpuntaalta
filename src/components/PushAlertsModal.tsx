@@ -130,7 +130,10 @@ export const PushAlertsModal: React.FC<PushAlertsModalProps> = ({
         }
       }),
       fetch('/api/push/history')
-        .then((res) => (res.ok ? res.json() : null))
+        .then((res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          return res.ok && ct.includes('application/json') ? res.json() : null;
+        })
         .then((data) => {
           if (!cancelled && data && Array.isArray(data.alerts) && data.alerts.length > 0) {
             setAlerts((prev) => sanitizePushAlerts([...data.alerts, ...prev]).slice(0, 40));

@@ -79,6 +79,7 @@ interface MedicalIdModalProps {
   onRequestCoords?: () => void;
   onRecordUpdated?: (updated: MedicalRecord) => void;
   onOpenQrModal?: () => void;
+  onStartRegistration?: () => void;
 }
 
 export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
@@ -90,7 +91,8 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
   gpsStatus,
   onRequestCoords,
   onRecordUpdated,
-  onOpenQrModal
+  onOpenQrModal,
+  onStartRegistration
 }) => {
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [showPinInput, setShowPinInput] = useState<boolean>(false);
@@ -791,10 +793,16 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
                   type="button"
                   onClick={() => {
                     onClose();
-                    const el = document.getElementById('info');
-                    if (el) el.scrollIntoView({ behavior: 'smooth' });
+                    if (onStartRegistration) {
+                      onStartRegistration();
+                    } else {
+                      setTimeout(() => {
+                        const el = document.getElementById('ficha-medica');
+                        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 150);
+                    }
                   }}
-                  className="py-1.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-[#1e5bff] text-white font-bold text-xs shadow active:scale-95 transition"
+                  className="py-2 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-[#1e5bff] text-white font-bold text-xs shadow active:scale-95 transition"
                 >
                   Cargar mis datos y foto ahora
                 </button>
@@ -1148,8 +1156,16 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => setShowPinInput(true)}
-                    className={`py-2.5 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-[#122e7a] border border-blue-400 dark:border-[#1e5bff]/60 text-xs font-semibold text-gray-300 hover:text-white transition flex items-center justify-center gap-1.5 ${
+                    onClick={() => {
+                      if (!getStoredPinHash()) {
+                        setEditForm(record || {});
+                        setIsEditing(true);
+                        setShowPinInput(false);
+                      } else {
+                        setShowPinInput(true);
+                      }
+                    }}
+                    className={`py-2.5 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-[#122e7a] border border-blue-400 dark:border-[#1e5bff]/60 text-xs font-semibold text-slate-800 dark:text-gray-200 hover:text-slate-950 dark:hover:text-white transition flex items-center justify-center gap-1.5 ${
                       !onOpenQrModal ? 'w-full' : ''
                     }`}
                   >

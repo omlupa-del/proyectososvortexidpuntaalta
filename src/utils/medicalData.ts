@@ -539,7 +539,8 @@ export async function fetchRecordFromCloud(keychainId?: string): Promise<Medical
       ? `/api/records/keychain/${encodeURIComponent(keychainId.trim().toUpperCase().replace(/^#/, ''))}`
       : `/api/records/primary`;
     const res = await fetch(url);
-    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !ct.includes('application/json')) return null;
     const data = await res.json();
     const rec = data.record as MedicalRecord | undefined;
     if (rec && hasMedicalData(rec)) {

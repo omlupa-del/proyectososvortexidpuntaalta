@@ -1165,7 +1165,8 @@ export async function fetchGeocodedLocation(query: string): Promise<{ coords: Co
       signal: controller.signal
     });
     clearTimeout(timer);
-    if (resp.ok) {
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (resp.ok && ct.includes('application/json')) {
       const data = await resp.json();
       if (
         data.success &&

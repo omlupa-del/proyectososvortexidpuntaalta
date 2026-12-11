@@ -81,9 +81,15 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
         })
       });
 
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        throw new Error(errData.error || 'No se pudo enviar el mensaje en este momento.');
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        throw new Error(
+          'El buzón directo requiere servidor activo. Tocá "Enviar por WhatsApp" o "Enviar por Mail" aquí abajo para enviarlo al instante.'
+        );
+      }
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.success) {
+        throw new Error(data?.error || 'No se pudo enviar el mensaje en este momento.');
       }
 
       playChirp('success');

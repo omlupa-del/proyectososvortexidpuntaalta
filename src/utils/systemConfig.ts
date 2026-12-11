@@ -280,6 +280,19 @@ export function getStoredSystemConfig(): SystemConfig {
   return stripAdminPin(DEFAULT_SYSTEM_CONFIG);
 }
 
+async function readJsonResponse(res: Response): Promise<{ isJson: boolean; data: any }> {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) {
+    return { isJson: false, data: null };
+  }
+  try {
+    const data = await res.json();
+    return { isJson: true, data };
+  } catch {
+    return { isJson: false, data: null };
+  }
+}
+
 /**
  * Verify admin PIN against server endpoint or synced SHA-256 hash without exposing the stored PIN.
  */
@@ -294,12 +307,11 @@ export async function verifyAdminPin(pin: string): Promise<{ valid: boolean; off
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: clean })
     });
-    if (res.ok) {
-      const data = await res.json();
+    const { isJson, data } = await readJsonResponse(res);
+    if (res.ok && isJson) {
       return { valid: Boolean(data?.valid) };
     }
-    if (res.status === 401 || res.status === 400) {
-      const data = await res.json().catch(() => ({}));
+    if ((res.status === 401 || res.status === 400) && isJson) {
       return { valid: false, error: data?.error || 'PIN incorrecto.' };
     }
   } catch {
@@ -369,8 +381,8 @@ export async function recoverAdminPin(params: {
       })
     });
 
-    if (res.status !== 404) {
-      const data = await res.json().catch(() => ({}));
+    const { isJson, data } = await readJsonResponse(res);
+    if (res.status !== 404 && isJson) {
       if (!res.ok || !data?.success) {
         return { ok: false, error: data?.error || 'No se pudo verificar la identidad del administrador.' };
       }
@@ -519,7 +531,11 @@ export async function fetchSystemConfig(): Promise<SystemConfig> {
 
   const [cloudRes, serverRes] = await Promise.allSettled([
     fetchPublicSystemSettingsFromFirestore(),
-    fetch('/api/system/config').then((r) => (r.ok ? r.json() : null))
+    fetch('/api/system/config').then(async (r) => {
+      if (!r.ok) return null;
+      const { isJson, data } = await readJsonResponse(r);
+      return isJson ? data : null;
+    })
   ]);
 
   if (cloudRes.status === 'fulfilled' && cloudRes.value) {
@@ -604,13 +620,12 @@ export async function saveSystemConfig(
       })
     });
 
-    if (res.ok) {
-      const data = await res.json().catch(() => ({}));
+    const { isJson, data } = await readJsonResponse(res);
+    if (res.ok && isJson) {
       finalConfig = stripAdminPin({ ...sanitizedLocal, ...(data?.config || {}) });
       serverOk = true;
-    } else if (res.status !== 404) {
-      const errData = await res.json().catch(() => ({}));
-      serverError = errData?.error || 'PIN de administrador inválido.';
+    } else if (res.status !== 404 && isJson) {
+      serverError = data?.error || 'PIN de administrador inválido.';
     }
   } catch {
     // Express server not reachable (e.g. static Netlify hosting)
@@ -757,7 +772,10 @@ export async function fetchMercadoPagoStatus(): Promise<MercadoPagoStatusRespons
     if (!res.ok) {
       return { configured: false, mode: 'unconfigured' };
     }
-    const data = (await res.json()) as Partial<MercadoPagoStatusResponse>;
+    const { isJson, data } = await readJsonResponse(res);
+    if (!isJson) {
+      return { configured: false, mode: 'unconfigured' };
+    }
     return {
       configured: Boolean(data?.configured),
       mode: data?.mode === 'production' || data?.mode === 'sandbox' ? data.mode : 'unconfigured',
@@ -798,16 +816,8 @@ export async function createMercadoPagoCheckout(params: {
       })
     });
 
-    const data = (await res.json().catch(() => ({}))) as {
-      success?: boolean;
-      initPoint?: string;
-      externalReference?: string;
-      amount?: number;
-      mode?: 'production' | 'sandbox';
-      error?: string;
-    };
-
-    if (!res.ok || !data?.success || !data?.initPoint) {
+    const { isJson, data } = await readJsonResponse(res);
+    if (!isJson || !res.ok || !data?.success || !data?.initPoint) {
       return {
         ok: false,
         error: data?.error || 'No se pudo generar el link de pago con Mercado Pago.'
@@ -890,20 +900,8 @@ export async function verifyMercadoPagoPaymentClient(params: {
       })
     });
 
-    const data = (await res.json().catch(() => ({}))) as {
-      success?: boolean;
-      verified?: boolean;
-      pending?: boolean;
-      paymentId?: string;
-      amount?: number;
-      payerName?: string;
-      holderName?: string;
-      dni?: string;
-      phone?: string;
-      error?: string;
-    };
-
-    if (!res.ok) {
+    const { isJson, data } = await readJsonResponse(res);
+    if (!isJson || !res.ok) {
       return {
         ok: false,
         verified: false,
@@ -985,17 +983,8 @@ export async function createMercadoPagoSubscriptionClient(params: {
       })
     });
 
-    const data = (await res.json().catch(() => ({}))) as {
-      success?: boolean;
-      preapprovalId?: string;
-      initPoint?: string;
-      externalReference?: string;
-      amount?: number;
-      mode?: 'production' | 'sandbox';
-      error?: string;
-    };
-
-    if (!res.ok || !data?.success || !data?.initPoint) {
+    const { isJson, data } = await readJsonResponse(res);
+    if (!isJson || !res.ok || !data?.success || !data?.initPoint) {
       return {
         ok: false,
         error: data?.error || 'No se pudo iniciar la suscripción de débito automático en Mercado Pago.'
@@ -1082,21 +1071,8 @@ export async function verifyMercadoPagoSubscriptionClient(params: {
       })
     });
 
-    const data = (await res.json().catch(() => ({}))) as {
-      success?: boolean;
-      verified?: boolean;
-      pending?: boolean;
-      subscriptionId?: string;
-      amount?: number;
-      payerEmail?: string;
-      holderName?: string;
-      dni?: string;
-      phone?: string;
-      nextPaymentDate?: string;
-      error?: string;
-    };
-
-    if (!res.ok) {
+    const { isJson, data } = await readJsonResponse(res);
+    if (!isJson || !res.ok) {
       return {
         ok: false,
         verified: false,

@@ -2018,6 +2018,21 @@ export default function App() {
         onRequestCoords={requestGeolocation}
         onRecordUpdated={isDemoPreviewOpen ? undefined : handleRecordUpdated}
         onOpenQrModal={isDemoPreviewOpen ? undefined : () => setIsQrModalOpen(true)}
+        onStartRegistration={() => {
+          setIsSosModalOpen(false);
+          setIsDemoPreviewOpen(false);
+          setShowFullPortal(true);
+          setTimeout(() => {
+            const section = document.getElementById('ficha-medica');
+            if (section) {
+              section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              const firstInput = section.querySelector<HTMLInputElement>('#ficha-field-nombre input');
+              if (firstInput) {
+                setTimeout(() => firstInput.focus({ preventScroll: true }), 450);
+              }
+            }
+          }, 150);
+        }}
       />
 
       {/* Mi QR y Credencial de Emergencia Modal (High-res QR Badge, Wallpaper generator, Copy link) */}
