@@ -13,7 +13,11 @@ import {
   X,
   DatabaseBackup,
   ShieldCheck,
-  Gift
+  Gift,
+  QrCode,
+  Printer,
+  Share2,
+  Sparkles
 } from 'lucide-react';
 import {
   SubscriberData,
@@ -35,6 +39,10 @@ import {
 } from '../utils/subscribersService';
 import { SystemConfig, formatCurrency } from '../utils/systemConfig';
 import { playChirp } from '../utils/callHandler';
+import { generateCorrelativeUrl } from '../utils/medicalData';
+import { generateVortexQrDataUrl } from '../utils/vortexQrGenerator';
+import { safeDownloadPng } from '../utils/safePngDownload';
+import { KeychainBatchSheetModal } from './KeychainBatchSheetModal';
 
 interface SubscribersManagerPanelProps {
   systemConfig: SystemConfig;
@@ -117,6 +125,101 @@ function getPaymentStatusMeta(sub: SubscriberData): {
   return { glyph: '—', label: 'Baja', textClass: 'text-slate-600 dark:text-slate-400' };
 }
 
+function formatCorrelativeKeyId(num: number): string {
+  const safe = Math.max(1, Math.min(999999, Math.floor(num)));
+  return String(safe).padStart(4, '0');
+}
+
+function loadQrImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+async function renderSubscriberKeychainCardDataUrl(
+  keyId: string,
+  fullName: string,
+  rawQrDataUrl: string
+): Promise<string> {
+  const W = 600;
+  const H = 780;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return rawQrDataUrl;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.save();
+  ctx.setLineDash([10, 8]);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(18, 18, W - 36, H - 36, 28);
+  ctx.stroke();
+  ctx.restore();
+
+  // Top emergency brand header
+  ctx.fillStyle = '#071430';
+  ctx.beginPath();
+  ctx.roundRect(30, 30, W - 60, 82, [20, 20, 8, 8]);
+  ctx.fill();
+
+  ctx.fillStyle = '#ff3b4e';
+  ctx.beginPath();
+  ctx.arc(68, 71, 11, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 32px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('VORTEX ID · SOS', W / 2 + 10, 82);
+
+  // Embedded HD QR
+  const qrImg = await loadQrImage(rawQrDataUrl);
+  const qrSize = 440;
+  const qrX = Math.round((W - qrSize) / 2);
+  const qrY = 132;
+  if (qrImg) {
+    ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+  }
+
+  // Correlative ID
+  ctx.fillStyle = '#071430';
+  ctx.font = '900 58px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(`#${keyId}`, W / 2, 640);
+
+  // Subscriber full name caption
+  const cleanName = (fullName || '').trim().slice(0, 34);
+  if (cleanName) {
+    ctx.fillStyle = '#0369a1';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText(cleanName, W / 2, 686);
+  }
+
+  ctx.fillStyle = '#475569';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText('ESCANEAR ANTE EMERGENCIA MÉDICA', W / 2, 728);
+
+  return canvas.toDataURL('image/png');
+}
+
+interface QrPreviewState {
+  subscriberName: string;
+  keychainId: string;
+  cardUrl: string;
+  rawQrUrl: string;
+  fileName: string;
+  rawFileName: string;
+  notice: string;
+}
+
 export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = ({
   systemConfig,
   adminPin,
@@ -141,6 +244,9 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [bonifyTargetId, setBonifyTargetId] = useState<string | null>(null);
+  const [isBatchSheetOpen, setIsBatchSheetOpen] = useState<boolean>(false);
+  const [qrBusySubId, setQrBusySubId] = useState<string | null>(null);
+  const [qrPreviewItem, setQrPreviewItem] = useState<QrPreviewState | null>(null);
   const formSectionRef = useRef<HTMLDivElement>(null);
   const onCountsChangeRef = useRef(onCountsChange);
   onCountsChangeRef.current = onCountsChange;
@@ -250,6 +356,35 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
       return true;
     });
   }, [subscribers, filterTab, searchQuery]);
+
+  const { assignedKeychainIds, nextFreeKeychainNumber } = useMemo(() => {
+    const ids: string[] = [];
+    const usedNums = new Set<number>();
+    let maxNum = 0;
+
+    for (const s of subscribers) {
+      const clean = (s.keychainId || '').trim().toUpperCase().replace(/^#/, '');
+      if (!clean) continue;
+      ids.push(clean);
+      if (/^\d{1,6}$/.test(clean)) {
+        const parsed = parseInt(clean, 10);
+        if (parsed > 0 && parsed < 900000) {
+          usedNums.add(parsed);
+          if (parsed > maxNum) maxNum = parsed;
+        }
+      }
+    }
+
+    let nextNum = maxNum + 1;
+    while (usedNums.has(nextNum)) {
+      nextNum++;
+    }
+
+    return {
+      assignedKeychainIds: ids,
+      nextFreeKeychainNumber: Math.max(1, nextNum)
+    };
+  }, [subscribers]);
 
   const handleOpenNew = () => {
     playChirp('click');
@@ -485,6 +620,83 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
     URL.revokeObjectURL(url);
   };
 
+  const handleSubscriberQrAction = async (sub: SubscriberData) => {
+    if (qrBusySubId) return;
+    setQrBusySubId(sub.id);
+    playChirp('click');
+
+    try {
+      let targetKeyId = (sub.keychainId || '').trim().toUpperCase().replace(/^#/, '');
+      let wasAutoAssigned = false;
+
+      if (!targetKeyId) {
+        targetKeyId = formatCorrelativeKeyId(nextFreeKeychainNumber);
+        const updatedSub: SubscriberData = {
+          ...sub,
+          keychainId: targetKeyId,
+          updatedAt: new Date().toISOString()
+        };
+        const saved = await saveSubscriberRecord(updatedSub, adminPin);
+        setSubscribers((prev) =>
+          prev.map((item) => (item.id === saved.subscriber.id ? saved.subscriber : item))
+        );
+        setCloudSynced(saved.syncedToCloud);
+        wasAutoAssigned = true;
+      }
+
+      const targetUrl = generateCorrelativeUrl(targetKeyId);
+      const rawQrUrl = await generateVortexQrDataUrl(targetUrl, {
+        width: 900,
+        margin: 3,
+        errorCorrectionLevel: 'H'
+      });
+      const cardUrl = await renderSubscriberKeychainCardDataUrl(
+        targetKeyId,
+        sub.fullName,
+        rawQrUrl
+      );
+
+      const safeSlug = (sub.fullName || 'suscriptor')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 24);
+
+      const fileName = `llavero_vortex_${targetKeyId}_${safeSlug || 'titular'}.png`;
+      const rawFileName = `qr_puro_vortex_${targetKeyId}.png`;
+
+      const res = await safeDownloadPng(cardUrl, fileName, {
+        shareTitle: `Llavero Vortex ID #${targetKeyId}`,
+        shareText: `QR del llavero #${targetKeyId} · ${sub.fullName}`
+      });
+
+      const notice = wasAutoAssigned
+        ? `✔ Se asignó el llavero #${targetKeyId} a ${sub.fullName} y se generó su sticker QR.`
+        : res.isInIframe
+          ? `✔ Sticker del llavero #${targetKeyId} listo. Si la vista previa bloquea la descarga automática, tocá "Guardar Sticker" abajo.`
+          : `✔ Sticker del llavero #${targetKeyId} descargado (${fileName}).`;
+
+      setQrPreviewItem({
+        subscriberName: sub.fullName,
+        keychainId: targetKeyId,
+        cardUrl: res.previewUrl || cardUrl,
+        rawQrUrl,
+        fileName,
+        rawFileName,
+        notice
+      });
+
+      playChirp('success');
+      showBanner('ok', notice);
+    } catch {
+      showBanner('err', 'No se pudo generar el QR de este suscriptor. Intentá nuevamente.');
+    } finally {
+      setQrBusySubId(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Google Admin Cloud Sync Reminder if not connected */}
@@ -516,6 +728,19 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playChirp('click');
+                setIsBatchSheetOpen(true);
+              }}
+              title="Generar hoja A4 lista para imprimir con hasta 20 llaveros correlativos"
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-cyan-500/15 hover:bg-sky-100 dark:hover:bg-cyan-500/25 border border-sky-400/60 dark:border-cyan-400/50 text-xs font-semibold text-sky-800 dark:text-cyan-200 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Printer className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-300" />
+              <span>Plancha QR</span>
+            </button>
+
             <button
               type="button"
               onClick={handleImportFromKeychains}
@@ -577,6 +802,70 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
             >
               <X className="w-3.5 h-3.5" />
             </button>
+          </div>
+        )}
+
+        {/* Quick Per-Subscriber QR Sticker Preview */}
+        {qrPreviewItem && (
+          <div className="p-4 bg-sky-50/80 dark:bg-[#081226] border-b border-cyan-500/50 flex flex-col sm:flex-row items-center gap-4">
+            <img
+              src={qrPreviewItem.cardUrl}
+              alt={`Llavero #${qrPreviewItem.keychainId}`}
+              className="w-36 h-44 object-contain rounded-xl bg-white border border-slate-200 dark:border-cyan-500/40 shadow-sm shrink-0"
+            />
+            <div className="flex-1 space-y-2 text-center sm:text-left">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-mono font-bold text-sky-700 dark:text-cyan-300 uppercase">
+                    Llavero #{qrPreviewItem.keychainId} listo para armar
+                  </span>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {qrPreviewItem.subscriberName}
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQrPreviewItem(null)}
+                  className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                  aria-label="Cerrar vista previa del QR"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300">{qrPreviewItem.notice}</p>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => safeDownloadPng(qrPreviewItem.cardUrl, qrPreviewItem.fileName)}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Guardar Sticker (#{qrPreviewItem.keychainId} + Nombre)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => safeDownloadPng(qrPreviewItem.rawQrUrl, qrPreviewItem.rawFileName)}
+                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#0B111E] border border-slate-300 dark:border-[#1C2A45] text-slate-800 dark:text-slate-200 font-semibold text-xs inline-flex items-center gap-1.5"
+                >
+                  <QrCode className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-300" />
+                  <span>Solo QR HD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    safeDownloadPng(qrPreviewItem.cardUrl, qrPreviewItem.fileName, {
+                      preferShare: true,
+                      shareTitle: `Llavero Vortex ID #${qrPreviewItem.keychainId}`,
+                      shareText: `Sticker QR de ${qrPreviewItem.subscriberName}`
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#0B111E] border border-cyan-500/40 text-sky-800 dark:text-cyan-200 font-semibold text-xs inline-flex items-center gap-1.5"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Compartir / Fotos</span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -659,7 +948,23 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
               </div>
 
               <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">N° de Llavero QR</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-slate-700 dark:text-slate-300">N° de Llavero QR</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playChirp('click');
+                      setFormState((p) => ({
+                        ...p,
+                        keychainId: formatCorrelativeKeyId(nextFreeKeychainNumber)
+                      }));
+                    }}
+                    className="text-[11px] font-semibold text-sky-700 dark:text-cyan-300 hover:underline inline-flex items-center gap-1"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>Sugerir #{formatCorrelativeKeyId(nextFreeKeychainNumber)}</span>
+                  </button>
+                </div>
                 <input
                   type="text"
                   maxLength={32}
@@ -670,7 +975,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                       keychainId: e.target.value.toUpperCase().replace(/^#/, '')
                     }))
                   }
-                  placeholder="Ej: 0042"
+                  placeholder={`Ej: ${formatCorrelativeKeyId(nextFreeKeychainNumber)}`}
                   className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-sky-700 dark:text-cyan-300 uppercase focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 />
               </div>
@@ -1155,6 +1460,27 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                           <div className="inline-flex items-center justify-end gap-1">
                             <button
                               type="button"
+                              disabled={qrBusySubId === sub.id}
+                              onClick={() => handleSubscriberQrAction(sub)}
+                              title={
+                                sub.keychainId
+                                  ? `Descargar sticker QR del llavero #${sub.keychainId}`
+                                  : `Asignar automáticamente el próximo #ID libre (#${formatCorrelativeKeyId(nextFreeKeychainNumber)}) y bajar su QR`
+                              }
+                              className="px-2 py-1 rounded-md bg-sky-100 dark:bg-cyan-500/15 hover:bg-sky-200 dark:hover:bg-cyan-500/25 border border-sky-400/50 text-sky-800 dark:text-cyan-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                            >
+                              <QrCode className="w-3 h-3" />
+                              <span>
+                                {qrBusySubId === sub.id
+                                  ? 'Generando…'
+                                  : sub.keychainId
+                                    ? `QR #${sub.keychainId}`
+                                    : 'Asignar QR'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => handleQuickMarkPaid(sub)}
                               title="Registrar pago de hoy (+1 mes)"
                               className="px-2 py-1 rounded-md bg-emerald-100 dark:bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
@@ -1230,6 +1556,13 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
           )}
         </div>
       </section>
+
+      <KeychainBatchSheetModal
+        isOpen={isBatchSheetOpen}
+        onClose={() => setIsBatchSheetOpen(false)}
+        suggestedStartNumber={nextFreeKeychainNumber}
+        existingAssignedIds={assignedKeychainIds}
+      />
     </div>
   );
 };

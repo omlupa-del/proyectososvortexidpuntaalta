@@ -14,7 +14,8 @@ import {
   DollarSign,
   Palette,
   QrCode,
-  Monitor
+  Monitor,
+  Printer
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { playChirp, openExternalUrl } from '../utils/callHandler';
@@ -27,6 +28,7 @@ import {
 import { usePWAInstall } from '../utils/usePWAInstall';
 import { OfficialQrFrame } from './OfficialQrFrame';
 import { safeDownloadPng } from '../utils/safePngDownload';
+import { KeychainBatchSheetModal } from './KeychainBatchSheetModal';
 
 const OFFICIAL_FUTURISTIC_QR_URL = '/assets/qr_vortex_id_futurista.png?v=43';
 const OFFICIAL_NETLIFY_URL = 'https://proyectososvortexid.netlify.app/';
@@ -65,6 +67,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [copiedAlias, setCopiedAlias] = useState<boolean>(false);
   const [systemConfig, setSystemConfig] = useState<SystemConfig>(getStoredSystemConfig());
+  const [isBatchSheetOpen, setIsBatchSheetOpen] = useState<boolean>(false);
 
   const isInIframe =
     typeof window !== 'undefined' &&
@@ -757,19 +760,33 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
             </div>
 
             {qrMode === 'keychain' && (
-              <div className="flex items-center justify-center gap-2 p-2 bg-white dark:bg-[#071330] rounded-xl border border-amber-300 dark:border-amber-500/40 text-xs">
-                <span className="text-slate-600 dark:text-gray-400">Número de Llavero:</span>
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={customKeychainNum}
-                  onChange={(e) => setCustomKeychainNum(e.target.value)}
-                  placeholder="0001"
-                  className="w-20 py-1 px-2 rounded-lg bg-black border border-amber-400 dark:border-amber-400 text-amber-700 dark:text-amber-300 font-mono font-bold text-center uppercase"
-                />
-                <span className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
-                  (ej: 0001, 0042)
-                </span>
+              <div className="space-y-2">
+                <div className="flex items-center justify-center gap-2 p-2 bg-white dark:bg-[#071330] rounded-xl border border-amber-300 dark:border-amber-500/40 text-xs">
+                  <span className="text-slate-600 dark:text-gray-400">Número de Llavero:</span>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={customKeychainNum}
+                    onChange={(e) => setCustomKeychainNum(e.target.value)}
+                    placeholder="0001"
+                    className="w-20 py-1 px-2 rounded-lg bg-black border border-amber-400 dark:border-amber-400 text-amber-700 dark:text-amber-300 font-mono font-bold text-center uppercase"
+                  />
+                  <span className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
+                    (ej: 0001, 0042)
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playChirp('click');
+                    setIsBatchSheetOpen(true);
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-cyan-500/60 text-sky-900 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95"
+                >
+                  <Printer className="w-4 h-4 text-sky-700 dark:text-cyan-300" />
+                  <span>Armar Plancha A4 por lote (ej: 0001 al 0020)</span>
+                </button>
               </div>
             )}
 
@@ -1192,6 +1209,12 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
           Cerrar
         </button>
       </div>
+
+      <KeychainBatchSheetModal
+        isOpen={isBatchSheetOpen}
+        onClose={() => setIsBatchSheetOpen(false)}
+        suggestedStartNumber={/^\d{1,6}$/.test(cleanKey) ? Math.max(1, parseInt(cleanKey, 10)) : 1}
+      />
     </div>
   );
 };

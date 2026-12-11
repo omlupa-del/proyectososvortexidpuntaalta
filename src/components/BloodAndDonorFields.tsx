@@ -14,12 +14,23 @@ import {
   BadgeCheck,
   Award,
   Check,
-  Download
+  Download,
+  HelpCircle,
+  Phone,
+  ChevronDown,
+  ChevronUp,
+  Smartphone
 } from 'lucide-react';
 import { MedicalRecord } from '../utils/medicalData';
 import { compressDocumentCertificate } from '../utils/imageCompressor';
 
-export const INCUCAI_OFFICIAL_URL = 'https://www.argentina.gob.ar/salud/incucai';
+export const MI_ARGENTINA_SALUD_URL = 'https://mi.argentina.gob.ar/salud';
+export const INCUCAI_CREDENCIAL_URL =
+  'https://www.argentina.gob.ar/miargentina/servicios/credencial-donar-organos-digital';
+export const INCUCAI_TRAMITE_URL =
+  'https://www.argentina.gob.ar/manifestar-la-voluntad-hacia-la-donacion-de-organos-y-tejidos';
+export const INCUCAI_OFFICIAL_URL = 'https://www.argentina.gob.ar/salud/donarorganos';
+export const DONAR_SANGRE_URL = 'https://www.argentina.gob.ar/salud/donarsangre';
 
 export interface MedicalValidationStatus {
   hasBlood: boolean;
@@ -148,6 +159,8 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
   const [donorFlashKey, setDonorFlashKey] = useState(0);
   const [donorScaleActive, setDonorScaleActive] = useState(false);
   const [donorSavedToast, setDonorSavedToast] = useState(false);
+  const [showBloodGuide, setShowBloodGuide] = useState(false);
+  const [showDonorGuide, setShowDonorGuide] = useState(true);
   const flashTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -181,6 +194,15 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
 
   const validation = getMedicalValidationStatus(formData);
   const certCheck = validateMandatoryCertificates(formData);
+
+  useEffect(() => {
+    if (showRequiredErrors && certCheck.missingBloodCert) {
+      setShowBloodGuide(true);
+    }
+    if (showRequiredErrors && certCheck.missingDonorCert) {
+      setShowDonorGuide(true);
+    }
+  }, [showRequiredErrors, certCheck.missingBloodCert, certCheck.missingDonorCert]);
 
   const handleUploadCertificate = async (
     file: File | undefined,
@@ -436,6 +458,76 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
             </a>
           </div>
         )}
+
+        {/* Guía rápida: Qué papel sirve y dónde obtener el grupo sanguíneo */}
+        <div className="pt-0.5">
+          <button
+            type="button"
+            onClick={() => setShowBloodGuide((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-800 dark:text-rose-200 hover:underline"
+          >
+            <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>¿No tenés el papel a mano? Qué sirve y dónde sacarlo</span>
+            {showBloodGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+
+          {showBloodGuide && (
+            <div className="mt-2 p-3 rounded-xl bg-rose-50/75 dark:bg-[#050b1f] border border-rose-300/80 dark:border-rose-500/40 text-[11px] text-slate-700 dark:text-slate-200 space-y-2 animate-fade-in">
+              <p className="leading-snug">
+                <strong className="text-slate-900 dark:text-white">Importante:</strong> en Argentina el grupo sanguíneo{' '}
+                <strong>no figura en el DNI</strong> ni hay un carnet único nacional. Podés sacarle foto a cualquiera de estos papeles válidos:
+              </p>
+              <ul className="list-disc list-inside space-y-0.5 text-slate-700 dark:text-[#b4ccf0]">
+                <li>Análisis de laboratorio anterior o estudio de obra social (IOSFA / IOMA / PAMI).</li>
+                <li>Planilla médica del registro de conducir, apto físico escolar o libreta sanitaria.</li>
+                <li>Constancia o carnet de donante voluntario de sangre.</li>
+              </ul>
+              <div className="p-2 rounded-lg bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#1e3f8f] space-y-1">
+                <div className="font-bold text-slate-900 dark:text-white">
+                  ¿Nunca te lo hiciste? En Punta Alta podés pedir Tipificación (Grupo y Factor):
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                  <span>
+                    • <strong>Hosp. Municipal Eva Perón</strong> (Uriburu 650):{' '}
+                    <a href="tel:02932421222" className="font-mono font-bold text-sky-700 dark:text-cyan-300 underline">
+                      (02932) 42-1222
+                    </a>
+                  </span>
+                  <span>
+                    • <strong>Hosp. Naval Puerto Belgrano</strong>:{' '}
+                    <a href="tel:02932489600" className="font-mono font-bold text-sky-700 dark:text-cyan-300 underline">
+                      (02932) 48-9600
+                    </a>
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-600 dark:text-[#9db6dd]">
+                  O en cualquier laboratorio bioquímico local (sale en el día con firma y sello).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <a
+                  href={MI_ARGENTINA_SALUD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#0b1f50] border border-sky-400/70 font-bold text-sky-800 dark:text-cyan-200 hover:bg-sky-50 dark:hover:bg-[#143078] transition"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Ver Mi Argentina → Mi Salud</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                <a
+                  href={DONAR_SANGRE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-100 dark:bg-rose-500/20 border border-rose-400/60 font-bold text-rose-800 dark:text-rose-200 hover:bg-rose-200 dark:hover:bg-rose-500/30 transition"
+                >
+                  <span>Donar sangre (gratis dan tu grupo)</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 2. Donante de Órganos y Tejidos (INCUCAI / Ley Justina 27.447) */}
@@ -682,27 +774,111 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-emerald-800 dark:text-emerald-200/85 pt-0.5">
-              <span>
-                ¿Todavía no tenés tu constancia? Descargala gratis desde Mi Argentina / INCUCAI y subila acá.
-              </span>
-              <a
-                href={INCUCAI_OFFICIAL_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400/70 font-bold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-200 dark:hover:bg-emerald-500/35 shrink-0 transition"
-              >
-                <Download className="w-3 h-3" />
-                <span>Descargar constancia en INCUCAI</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+            {/* Guía exacta y enlaces directos para encontrar el comprobante INCUCAI / Mi Argentina */}
+            <div className="rounded-xl bg-emerald-50/85 dark:bg-[#050b1f] border border-emerald-400/60 p-3 space-y-2.5 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                  <HelpCircle className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                  <span>¿Dónde sacar tu comprobante exacto sin perderte?</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowDonorGuide((v) => !v)}
+                  className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 inline-flex items-center gap-0.5 hover:underline shrink-0"
+                >
+                  <span>{showDonorGuide ? 'Ocultar pasos' : 'Ver 3 pasos'}</span>
+                  {showDonorGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+
+              {showDonorGuide && (
+                <ol className="space-y-1 text-slate-700 dark:text-slate-200 leading-snug list-decimal list-inside">
+                  <li>
+                    Tocá <strong>“Abrir Mi Argentina → Mi Salud”</strong> e iniciá sesión con tu <strong>CUIL y clave</strong> (identidad validada).
+                  </li>
+                  <li>
+                    Entrá en <strong>Mi Salud</strong> (o <strong>Mis credenciales</strong>) →{' '}
+                    <strong>“Expresión de voluntad de donación de órganos y tejidos”</strong>.{' '}
+                    <span className="text-slate-600 dark:text-[#9db6dd]">
+                      (Si aún no figura, usá “Manifestar voluntad en INCUCAI” abajo).
+                    </span>
+                  </li>
+                  <li>
+                    Sacale una <strong>captura de pantalla</strong> a tu credencial digital y subila arriba en{' '}
+                    <strong>“Subir comprobante INCUCAI”</strong>.
+                  </li>
+                </ol>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <a
+                  href={MI_ARGENTINA_SALUD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] flex items-center justify-center gap-1.5 shadow transition active:scale-95"
+                >
+                  <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                  <span>Abrir Mi Argentina → Mi Salud</span>
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+                <a
+                  href={INCUCAI_TRAMITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2 px-3 rounded-lg bg-white dark:bg-[#071a33] hover:bg-emerald-100 dark:hover:bg-[#0c294f] border border-emerald-400/70 text-emerald-900 dark:text-emerald-200 font-bold text-[11px] flex items-center justify-center gap-1.5 transition active:scale-95"
+                >
+                  <span>Manifestar voluntad en INCUCAI</span>
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[10px] text-slate-600 dark:text-[#9db6dd]">
+                <a
+                  href={INCUCAI_CREDENCIAL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-300 hover:underline"
+                >
+                  <span>Instructivo credencial digital oficial</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                <a
+                  href="tel:08005554628"
+                  className="inline-flex items-center gap-1 font-bold text-sky-800 dark:text-cyan-300 hover:underline"
+                >
+                  <Phone className="w-3 h-3" />
+                  <span>Consulta INCUCAI gratis: 0800-555-4628</span>
+                </a>
+              </div>
             </div>
           </div>
         )}
 
         {formData.donanteOrganos === 'no' && (
-          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-400/40 text-[11px] text-amber-800 dark:text-amber-100 leading-snug">
-            Quedará visible tu manifestación expresa de <strong>NO donante</strong>. Para que tenga validez legal plena en Argentina (Ley 27.447), asegurate de registrarla también en <strong>Mi Argentina / INCUCAI</strong>.
+          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-400/40 text-[11px] text-amber-800 dark:text-amber-100 space-y-2 leading-snug">
+            <p>
+              Quedará visible tu manifestación expresa de <strong>NO donante</strong>. Para que tenga validez legal plena en Argentina (Ley 27.447), asegurate de registrarla también en <strong>Mi Argentina / INCUCAI</strong>.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={INCUCAI_TRAMITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-500/20 border border-amber-400/60 font-bold text-amber-900 dark:text-amber-200 hover:underline"
+              >
+                <span>Registrar oposición en INCUCAI</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <a
+                href={MI_ARGENTINA_SALUD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-[#07122c] border border-amber-300 dark:border-amber-400/40 font-semibold text-amber-900 dark:text-amber-200 hover:underline"
+              >
+                <span>Mi Argentina → Mi Salud</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
           </div>
         )}
       </div>
