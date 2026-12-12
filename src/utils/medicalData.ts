@@ -870,6 +870,7 @@ export const SAMPLE_DEMO_RECORD: MedicalRecord = {
   nombre: 'Carlos Alberto Gómez',
   dni: '28.452.910',
   domicilio: 'Rivadavia 350, Punta Alta',
+  sexo: 'Masculino',
   sangre: 'O+',
   sangreLaboratorio: 'Hosp. Naval Puerto Belgrano · Lab. Hemoterapia',
   sangreCertificado: makeDemoProofSvg(
@@ -898,6 +899,21 @@ export const SAMPLE_DEMO_RECORD: MedicalRecord = {
   antecedentesFamiliares: 'Padre: Infarto a los 62 años. Madre: Hipertensión.',
   historialClinicoProtected: true
 };
+
+/**
+ * Returns a fresh clone of SAMPLE_DEMO_RECORD with a guaranteed face photo
+ */
+export function getFreshSampleDemoRecord(): MedicalRecord {
+  const safeFoto =
+    SAMPLE_DEMO_RECORD.foto && SAMPLE_DEMO_RECORD.foto.startsWith('data:image/')
+      ? SAMPLE_DEMO_RECORD.foto
+      : generateVerifiedFacePhoto({ name: 'Carlos Alberto Gómez' });
+
+  return {
+    ...SAMPLE_DEMO_RECORD,
+    foto: safeFoto
+  };
+}
 
 /**
  * Build rich SOS Emergency WhatsApp message

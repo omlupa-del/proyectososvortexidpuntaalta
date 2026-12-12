@@ -37,6 +37,7 @@ import {
   getMissingCoreFichaFields,
   clearMedicalRecord,
   SAMPLE_DEMO_RECORD,
+  getFreshSampleDemoRecord,
   calculatePregnancyProgress,
   optimizeRecordPhoto
 } from '../utils/medicalData';
@@ -98,6 +99,8 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [showCertErrors, setShowCertErrors] = useState<boolean>(false);
   const [showFieldErrors, setShowFieldErrors] = useState<boolean>(false);
+  const [demoLoaded, setDemoLoaded] = useState<boolean>(false);
+  const [savingDemo, setSavingDemo] = useState<boolean>(false);
 
   // Form state
   const [formData, setFormData] = useState<MedicalRecord>({});
@@ -229,17 +232,62 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
 
   // Helper to load sample test data if user wants to preview or test scanning
   const handleLoadDemo = () => {
-    setFormData({ ...SAMPLE_DEMO_RECORD });
+    const freshDemo = getFreshSampleDemoRecord();
+    setFormData(freshDemo);
+    setDemoLoaded(true);
     setShowFieldErrors(false);
-    setStatusMessage('ℹ️ Datos de prueba cargados. Creá tu PIN abajo y tocá "GUARDAR DATOS Y BLOQUEAR FORMULARIO" para generar tu QR y Fondo de Bloqueo.');
-    playChirp('click');
-    setTimeout(() => setStatusMessage(''), 7000);
+    setShowCertErrors(false);
+    setStatusMessage(
+      '✔ Datos de prueba cargados (Carlos Alberto Gómez · Llavero #0042). Revisalos abajo y tocá "Guardar Demo (PIN 1234)" o creá tu propio PIN.'
+    );
+    playChirp('success');
+    setTimeout(() => {
+      document.getElementById('ficha-form-start')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
+    }, 60);
+  };
+
+  // 1-tap activation for Demo mode so users testing the app can immediately generate QR, Wallpaper & SOS view
+  const handleQuickSaveDemo = async () => {
+    if (savingDemo) return;
+    setSavingDemo(true);
+    try {
+      const base = hasMedicalData(formData) ? { ...formData } : getFreshSampleDemoRecord();
+      if (!hasPinConfigured) {
+        const pinToUse = /^\d{4,6}$/.test(newPin.trim()) && newPin === confirmPin ? newPin.trim() : '1234';
+        const hashed = await hashPin(pinToUse);
+        savePinHash(hashed);
+      }
+      let recordToSave: MedicalRecord = base;
+      if (recordToSave.foto) {
+        recordToSave = await optimizeRecordPhoto(recordToSave, true);
+      }
+      const saved = saveMedicalRecord(recordToSave);
+      if (saved) {
+        onRecordUpdated(recordToSave);
+        setDemoLoaded(false);
+        setIsUnlocked(false);
+        setNewPin('');
+        setConfirmPin('');
+        setStatusMessage('✔ Ficha Demo guardada y activada (PIN de prueba: 1234). Ya podés probar tu QR, Fondo de Bloqueo y Vista SOS.');
+        playChirp('success');
+        setTimeout(() => setStatusMessage(''), 7000);
+      } else {
+        setStatusMessage('No se pudo guardar la ficha Demo en este dispositivo.');
+      }
+    } finally {
+      setSavingDemo(false);
+    }
   };
 
   // Helper to clear form in edit mode
   const handleClearForm = () => {
     setFormData({});
+    setDemoLoaded(false);
     setShowFieldErrors(false);
+    setShowCertErrors(false);
     setStatusMessage('Formulario en blanco listo para completar.');
     playChirp('click');
     setTimeout(() => setStatusMessage(''), 3000);
@@ -829,7 +877,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
 
           {isGateBlocked ? null : (
             <>
-          {!hasData && (
+          {!hasData && !demoLoaded && (
             <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-sky-100/80 dark:from-[#0d2a6e]/70 via-sky-50/70 dark:via-[#091b42] to-slate-50 dark:to-[#071536] border-2 border-sky-500 dark:border-[#37c8ff] text-slate-900 dark:text-white space-y-3 shadow-xl">
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl sm:text-3xl">👋</span>
@@ -864,14 +912,83 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                 <span className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
                   ¿Querés probar con un ejemplo primero?
                 </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onPreviewDemoSos && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playChirp('click');
+                        onPreviewDemoSos();
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#07122c] hover:bg-sky-50 dark:hover:bg-[#0d2252] border border-sky-400/70 text-xs font-bold text-sky-700 dark:text-cyan-300 flex items-center gap-1.5 transition active:scale-95"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Ver Demo SOS</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleLoadDemo}
+                    className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/90 hover:bg-blue-100 dark:hover:bg-blue-900 border border-sky-400 dark:border-[#37c8ff]/70 text-xs font-bold text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white flex items-center gap-1.5 transition active:scale-95 shadow"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                    <span>Cargar datos de prueba (Demo)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {demoLoaded && (
+            <div
+              id="ficha-form-start"
+              className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 dark:from-emerald-950/80 via-sky-50/70 dark:via-[#081c38] to-white dark:to-[#071536] border-2 border-emerald-500 dark:border-emerald-400 text-slate-900 dark:text-white space-y-3 shadow-lg animate-fade-in scroll-mt-24"
+            >
+              <div className="flex items-start justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <strong className="text-sm font-black text-emerald-800 dark:text-emerald-300 block">
+                      Datos de prueba cargados en el formulario
+                    </strong>
+                    <span className="text-xs text-slate-700 dark:text-[#cfe4ff]">
+                      Titular ejemplo: <strong>{formData.nombre || 'Carlos Alberto Gómez'}</strong> · Grupo{' '}
+                      <strong>{formData.sangre || 'O+'}</strong> · Llavero <strong>#{formData.keychainId || '0042'}</strong>
+                    </span>
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={handleLoadDemo}
-                  className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/90 hover:bg-blue-100 dark:hover:bg-blue-900 border border-sky-400 dark:border-[#37c8ff]/70 text-xs font-bold text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white flex items-center gap-1.5 transition active:scale-95 shadow"
+                  onClick={handleClearForm}
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f] text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                  <span>Cargar datos de prueba (Demo)</span>
+                  Volver a blanco
                 </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingDemo}
+                  onClick={handleQuickSaveDemo}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center gap-1.5 shadow active:scale-95 transition disabled:opacity-60"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{savingDemo ? 'Activando Demo…' : 'Guardar y Activar Demo ahora (PIN 1234)'}</span>
+                </button>
+                {onPreviewDemoSos && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playChirp('click');
+                      onPreviewDemoSos();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#07122c] hover:bg-sky-50 dark:hover:bg-[#0d2252] border border-sky-400 text-sky-800 dark:text-cyan-200 font-bold text-xs flex items-center gap-1.5 active:scale-95 transition"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Ver Demo Ficha SOS</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -904,7 +1021,12 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             </button>
           </div>
 
-          <form noValidate onSubmit={handleSave} className={`space-y-3 ${largeTextMode ? 'vortex-large-text' : ''}`}>
+          <form
+            id={demoLoaded ? undefined : 'ficha-form-start'}
+            noValidate
+            onSubmit={handleSave}
+            className={`space-y-3 scroll-mt-24 ${largeTextMode ? 'vortex-large-text' : ''}`}
+          >
             {/* Profile Photo Uploader */}
             <PhotoUploader
               currentPhoto={formData.foto}
@@ -1275,6 +1397,15 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
               >
                 <Save className="w-5 h-5" />
                 <span>GUARDAR DATOS Y BLOQUEAR FORMULARIO</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLoadDemo}
+                className="py-3 px-4 rounded-xl bg-blue-50 dark:bg-blue-950/70 hover:bg-blue-100 dark:hover:bg-blue-900 border border-sky-400 dark:border-[#37c8ff]/60 text-sky-800 dark:text-cyan-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition active:scale-95"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" />
+                <span>Cargar datos Demo</span>
               </button>
 
               {Boolean(formData.nombre || formData.dni || formData.foto) && (

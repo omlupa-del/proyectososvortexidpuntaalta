@@ -57,7 +57,8 @@ import {
   findMatchingLocalHdPhoto,
   recordsMatchSamePerson,
   clearMedicalRecord,
-  SAMPLE_DEMO_RECORD
+  SAMPLE_DEMO_RECORD,
+  getFreshSampleDemoRecord
 } from './utils/medicalData';
 import {
   fetchSystemConfig,
@@ -2011,7 +2012,7 @@ export default function App() {
           setIsSosModalOpen(false);
           setIsDemoPreviewOpen(false);
         }}
-        record={isDemoPreviewOpen ? SAMPLE_DEMO_RECORD : medicalRecord}
+        record={isDemoPreviewOpen ? getFreshSampleDemoRecord() : medicalRecord}
         coords={emergencyCoords}
         ipFallback={ipFallbackCoords}
         gpsStatus={gpsStatus}
