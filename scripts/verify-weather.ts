@@ -13,7 +13,9 @@ import {
   computeSmnApparentTemp,
   translateMetarWx,
   getWindCardinal,
-  isPointNearOrInsidePolygon
+  isPointNearOrInsidePolygon,
+  parseSmnCapXmlAlert,
+  matchSmnOfficialAlertsForPoint
 } from '../server/weather.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -171,6 +173,80 @@ const ROOT = path.resolve(__dirname, '..');
     true,
     'Polygon enclosing Punta Alta must match'
   );
+}
+
+// 2b. Official SMN CAP 1.2 XML parser (unprefixed tags, empty <areaDesc>, HTML entities, polygon & daily window matching)
+{
+  const yellowXml = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <status>Actual</status><msgType>Update</msgType>
+    <info><event>Tormentas</event><severity>Moderate</severity>
+      <onset>2026-12-12T15:00:00-03:00</onset><expires>2026-12-12T20:59:59-03:00</expires>
+      <headline>Tormentas</headline>
+      <description>El &#xE1;rea ser&#xE1; afectada por tormentas fuertes.</description>
+      <area><areaDesc></areaDesc><polygon>-38.50,-62.60 -38.50,-61.50 -39.30,-61.50 -39.30,-62.60</polygon></area>
+    </info>
+  </alert>`;
+  const orangeXml = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <status>Actual</status><msgType>Update</msgType>
+    <info><event>Tormentas</event><severity>Severe</severity>
+      <onset>2026-12-12T21:00:00-03:00</onset><expires>2026-12-13T02:59:59-03:00</expires>
+      <headline>Tormentas</headline>
+      <description>Tormentas fuertes, algunas severas.</description>
+      <area><areaDesc></areaDesc><polygon>-38.50,-62.60 -38.50,-61.50 -39.30,-61.50 -39.30,-62.60</polygon></area>
+    </info>
+  </alert>`;
+  const distantFutureXml = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <status>Actual</status><msgType>Alert</msgType>
+    <info><event>Viento</event><severity>Extreme</severity>
+      <onset>2026-12-14T15:00:00-03:00</onset><expires>2026-12-14T21:00:00-03:00</expires>
+      <headline>Viento</headline>
+      <area><areaDesc></areaDesc><polygon>-38.50,-62.60 -38.50,-61.50 -39.30,-61.50 -39.30,-62.60</polygon></area>
+    </info>
+  </alert>`;
+
+  const pYellow = parseSmnCapXmlAlert(yellowXml, 'yellow.xml');
+  const pOrange = parseSmnCapXmlAlert(orangeXml, 'orange.xml');
+  const pFuture = parseSmnCapXmlAlert(distantFutureXml, 'future.xml');
+  assert.ok(pYellow && pOrange && pFuture, 'All SMN CAP 1.2 XML alerts must parse');
+  assert.equal(pYellow.level, 'amarilla');
+  assert.equal(pOrange.level, 'naranja');
+  assert.ok(pYellow.description.includes('área será'), 'Numeric XML entities must decode properly');
+
+  const nowMorningMs = Date.parse('2026-12-12T08:55:00-03:00');
+  const match = matchSmnOfficialAlertsForPoint(
+    {
+      feedReachable: true,
+      acpGeoItems: [],
+      parsedCaps: [pYellow, pOrange, pFuture],
+      rssTextFallbacks: []
+    },
+    -38.885,
+    -62.0736,
+    true,
+    ['coronel rosales', 'punta alta'],
+    nowMorningMs
+  );
+  assert.equal(match.matched, true, 'SMN CAP polygon covering Punta Alta today must match');
+  assert.equal(match.level, 'naranja', 'Highest SMN level for today (Naranja 21:00) must take precedence and ignore +48h Extreme');
+  assert.ok(match.headline?.includes('21:00'), 'Matched SMN headline should display today schedule');
+
+  const outsideMatch = matchSmnOfficialAlertsForPoint(
+    {
+      feedReachable: true,
+      acpGeoItems: [],
+      parsedCaps: [pYellow, pOrange],
+      rssTextFallbacks: []
+    },
+    -34.6037,
+    -58.3816,
+    false,
+    ['ciudad autonoma de buenos aires'],
+    nowMorningMs
+  );
+  assert.equal(outsideMatch.matched, false, 'Coordinates outside Punta Alta CAP polygon must not match');
 }
 
 // 3. METAR wxString & physical calibration assertions

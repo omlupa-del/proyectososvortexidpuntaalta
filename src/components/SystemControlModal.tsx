@@ -39,6 +39,7 @@ import {
   Gift
 } from 'lucide-react';
 import { ColegioDutyImporterModal, ColegioEmailDraftInput } from './ColegioDutyImporterModal';
+import { MissionDutySchedulePanel } from './MissionDutySchedulePanel';
 import {
   SystemConfig,
   getStoredSystemConfig,
@@ -1861,6 +1862,16 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
               {/* MODULE 3: OPERACIONES (TURNOS FARMACIAS & SPONSORS) */}
               {activeModule === 'operaciones' && (
                 <div className="space-y-4">
+                  <MissionDutySchedulePanel
+                    adminPin={verifiedAdminPin}
+                    isAdmin={isAdmin}
+                    onSignInGoogle={() => signInWithGoogle()}
+                    onOpenImporter={() => {
+                      setUseDraftForImporter(false);
+                      setIsDutyImporterOpen(true);
+                    }}
+                  />
+
                   <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1.5 min-w-0 flex-1">

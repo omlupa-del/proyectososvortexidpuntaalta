@@ -81,7 +81,6 @@ import {
   stopVoiceAssistant,
   buildDutyPharmaciesSpeech
 } from './utils/voiceAssistant';
-import { initPushNotifications } from './utils/pushNotifications';
 import { useAuth } from './context/AuthContext';
 import { auth } from './firebase/firebase';
 import {
@@ -205,6 +204,10 @@ export default function App() {
   const [ipFallbackCoords, setIpFallbackCoords] = useState<Coordinates | null>(null);
   const emergencyCoordsRef = useRef<Coordinates | null>(emergencyCoords);
   emergencyCoordsRef.current = emergencyCoords;
+  const gpsPermissionDeniedRef = useRef<boolean>(false);
+  const gpsRequestInFlightRef = useRef<boolean>(false);
+  const lastIpFallbackAtRef = useRef<number>(0);
+  const lastReverseGeocodeRef = useRef<{ lat: number; lng: number; at: number } | null>(null);
   const [travelerWeatherTarget, setTravelerWeatherTarget] = useState<WeatherTargetLocation | null>(null);
 
   // Synchronized pharmacy radar origin selected in PharmacySection (for consistent Header label)
@@ -622,11 +625,6 @@ export default function App() {
       setDutyClockTick((t) => t + 1);
     });
 
-    // Initialize Push Notifications and Service Worker
-    initPushNotifications().catch((err) => {
-      console.warn('Push init error:', err);
-    });
-
     // Daily Medication Reminder Scheduler
     const stopMedicationLoop = startMedicationReminderLoop();
     const handleMedicationDue = (e: Event) => {
@@ -856,12 +854,50 @@ export default function App() {
     };
   }, []);
 
-  // Multi-Stage Geolocation Watcher (fast GPS + network triangulation + honest IP diagnostic)
+  // Multi-Stage Geolocation Watcher (fast GPS + network triangulation + throttled IP diagnostic)
   const requestGeolocation = (forceFresh = false) => {
     const isForced = forceFresh === true;
+    if (isForced) {
+      gpsPermissionDeniedRef.current = false;
+    }
+
+    const tryThrottledIpFallback = (onResult: (ipCoords: Coordinates | null) => void) => {
+      const now = Date.now();
+      if (!isForced && now - lastIpFallbackAtRef.current < 60000) {
+        onResult(null);
+        return;
+      }
+      lastIpFallbackAtRef.current = now;
+      fetchIpFallbackCoordinates()
+        .then(onResult)
+        .catch(() => onResult(null));
+    };
+
+    const tryThrottledReverseGeocode = (c: Coordinates, onResolved: (cityLabel: string) => void) => {
+      const prev = lastReverseGeocodeRef.current;
+      const now = Date.now();
+      if (
+        !isForced &&
+        prev &&
+        now - prev.at < 60000 &&
+        Math.abs(prev.lat - c.lat) < 0.0045 &&
+        Math.abs(prev.lng - c.lng) < 0.0045
+      ) {
+        return;
+      }
+      lastReverseGeocodeRef.current = { lat: c.lat, lng: c.lng, at: now };
+      reverseGeocodeDetailedLocation(c)
+        .then((place) => {
+          if (!place) return;
+          const cityLabel = [place.locality, place.state].filter(Boolean).join(', ') || place.displayLabel;
+          onResolved(cityLabel);
+        })
+        .catch(() => {});
+    };
+
     if (!('geolocation' in navigator)) {
       setGpsStatus('⚠️ Este navegador no soporta GPS. Indicá tu esquina o localidad manualmente.');
-      fetchIpFallbackCoordinates().then((ipCoords) => {
+      tryThrottledIpFallback((ipCoords) => {
         if (ipCoords) {
           setIpFallbackCoords(ipCoords);
           if (isWithinPuntaAltaArea(ipCoords)) {
@@ -872,6 +908,11 @@ export default function App() {
       return;
     }
 
+    if (!isForced && (gpsPermissionDeniedRef.current || gpsRequestInFlightRef.current)) {
+      return;
+    }
+
+    gpsRequestInFlightRef.current = true;
     setGpsStatus(isForced ? 'Actualizando GPS en vivo…' : 'Buscando señal GPS real del dispositivo…');
 
     const handleCoarseBrowserFix = (lat: number, lng: number, acc: number) => {
@@ -896,6 +937,7 @@ export default function App() {
       source: 'gps' | 'network',
       statusPrefix: string
     ) => {
+      gpsPermissionDeniedRef.current = false;
       const nextCoords: Coordinates = {
         lat: rawLat,
         lng: rawLng,
@@ -916,9 +958,7 @@ export default function App() {
       setGpsStatus(`${statusPrefix} (±${acc}m · ${zone})`);
 
       if (!isWithinPuntaAltaArea(nextCoords)) {
-        reverseGeocodeDetailedLocation(nextCoords).then((place) => {
-          if (!place) return;
-          const cityLabel = [place.locality, place.state].filter(Boolean).join(', ') || place.displayLabel;
+        tryThrottledReverseGeocode(nextCoords, (cityLabel) => {
           setCoords((prev) =>
             prev && Math.abs(prev.lat - rawLat) < 0.005 && Math.abs(prev.lng - rawLng) < 0.005
               ? { ...prev, label: cityLabel }
@@ -932,6 +972,7 @@ export default function App() {
     // Stage 1: High accuracy GPS hardware
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        gpsRequestInFlightRef.current = false;
         const acc = Math.round(pos.coords.accuracy || 15);
         if (acc > 1500) {
           handleCoarseBrowserFix(pos.coords.latitude, pos.coords.longitude, acc);
@@ -960,6 +1001,7 @@ export default function App() {
           });
           navigator.geolocation.getCurrentPosition(
             (pos) => {
+              gpsRequestInFlightRef.current = false;
               const acc = Math.round(pos.coords.accuracy || 120);
               if (acc > 1500) {
                 handleCoarseBrowserFix(pos.coords.latitude, pos.coords.longitude, acc);
@@ -974,6 +1016,7 @@ export default function App() {
               );
             },
             (fallbackErr) => {
+              gpsRequestInFlightRef.current = false;
               logSystemEvent({
                 level: 'error',
                 category: 'gps',
@@ -982,7 +1025,7 @@ export default function App() {
                 detail: fallbackErr?.message || `Código ${fallbackErr?.code}`
               });
               // Coarse IP fallback ONLY stored as non-verified diagnostic hint
-              fetchIpFallbackCoordinates().then((ipCoords) => {
+              tryThrottledIpFallback((ipCoords) => {
                 if (ipCoords) {
                   setIpFallbackCoords(ipCoords);
                   if (isWithinPuntaAltaArea(ipCoords)) {
@@ -1004,6 +1047,8 @@ export default function App() {
             }
           );
         } else if (err.code === 1) {
+          gpsRequestInFlightRef.current = false;
+          gpsPermissionDeniedRef.current = true;
           logSystemEvent({
             level: 'error',
             category: 'gps',
@@ -1011,13 +1056,15 @@ export default function App() {
             message: 'Permiso de GPS denegado por el usuario o navegador',
             detail: err.message || 'PERMISSION_DENIED'
           });
-          // Permission denied -> record IP diagnostic only, never overwrite GPS or claim verified GPS
-          fetchIpFallbackCoordinates().then((ipCoords) => {
+          // Permission denied -> record IP diagnostic only once, never keep polling
+          tryThrottledIpFallback((ipCoords) => {
             if (ipCoords) {
               setIpFallbackCoords(ipCoords);
             }
             setGpsStatus('⚠️ Permiso GPS bloqueado. Activá Ubicación en tu navegador o elegí tu localidad manualmente.');
           });
+        } else {
+          gpsRequestInFlightRef.current = false;
         }
       },
       {
@@ -1039,6 +1086,7 @@ export default function App() {
       try {
         watchId = navigator.geolocation.watchPosition(
           (pos) => {
+            gpsPermissionDeniedRef.current = false;
             const acc = Math.round(pos.coords.accuracy || 15);
             if (acc > 1500) {
               setIpFallbackCoords({
@@ -1063,11 +1111,23 @@ export default function App() {
             const zone = describePuntaAltaLocation(nextCoords);
             setGpsStatus(`📍 GPS en vivo (±${acc}m · ${zone})`);
             if (!isWithinPuntaAltaArea(nextCoords)) {
-              reverseGeocodeDetailedLocation(nextCoords).then((place) => {
-                if (!place) return;
-                const cityLabel = [place.locality, place.state].filter(Boolean).join(', ') || place.displayLabel;
-                setGpsStatus(`📍 GPS en vivo (±${acc}m · ${cityLabel})`);
-              });
+              const prevGeo = lastReverseGeocodeRef.current;
+              const now = Date.now();
+              if (
+                !prevGeo ||
+                now - prevGeo.at >= 60000 ||
+                Math.abs(prevGeo.lat - nextCoords.lat) >= 0.0045 ||
+                Math.abs(prevGeo.lng - nextCoords.lng) >= 0.0045
+              ) {
+                lastReverseGeocodeRef.current = { lat: nextCoords.lat, lng: nextCoords.lng, at: now };
+                reverseGeocodeDetailedLocation(nextCoords)
+                  .then((place) => {
+                    if (!place) return;
+                    const cityLabel = [place.locality, place.state].filter(Boolean).join(', ') || place.displayLabel;
+                    setGpsStatus(`📍 GPS en vivo (±${acc}m · ${cityLabel})`);
+                  })
+                  .catch(() => {});
+              }
             }
           },
           () => {
@@ -1075,7 +1135,7 @@ export default function App() {
           },
           {
             enableHighAccuracy: true,
-            maximumAge: 5000,
+            maximumAge: 10000,
             timeout: 15000
           }
         );
@@ -1085,7 +1145,7 @@ export default function App() {
     }
 
     const handleVisibilityRefresh = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !gpsPermissionDeniedRef.current) {
         const last = getLastRealGpsCoords(20000);
         if (!last) {
           requestGeolocation();
@@ -1095,6 +1155,7 @@ export default function App() {
     document.addEventListener('visibilitychange', handleVisibilityRefresh);
 
     const retryTimer = setInterval(() => {
+      if (gpsPermissionDeniedRef.current || gpsRequestInFlightRef.current) return;
       const curr = emergencyCoordsRef.current;
       const isMissingOrStale =
         !curr ||
@@ -1103,7 +1164,7 @@ export default function App() {
       if (isMissingOrStale && document.visibilityState === 'visible') {
         requestGeolocation();
       }
-    }, 25000);
+    }, 60000);
 
     return () => {
       clearTimeout(timer);

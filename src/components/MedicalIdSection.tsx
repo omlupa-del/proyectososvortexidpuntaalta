@@ -23,7 +23,11 @@ import {
   HelpCircle,
   ZoomIn,
   BadgeCheck,
-  Award
+  Award,
+  Zap,
+  ClipboardList,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import {
   MedicalRecord,
@@ -48,8 +52,7 @@ import { PregnancyFields } from './PregnancyFields';
 import {
   BloodAndDonorFields,
   DonorAndBloodStatusCard,
-  getMedicalValidationStatus,
-  validateMandatoryCertificates
+  getMedicalValidationStatus
 } from './BloodAndDonorFields';
 import { SystemConfig, getStoredSystemConfig, isMembershipUnlockedLocally } from '../utils/systemConfig';
 import { MembershipGateCard, MercadoPagoReturnFeedback } from './MembershipGateCard';
@@ -97,10 +100,12 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   const [showRecoveryMode, setShowRecoveryMode] = useState<boolean>(false);
   const [pinError, setPinError] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string>('');
-  const [showCertErrors, setShowCertErrors] = useState<boolean>(false);
   const [showFieldErrors, setShowFieldErrors] = useState<boolean>(false);
   const [demoLoaded, setDemoLoaded] = useState<boolean>(false);
   const [savingDemo, setSavingDemo] = useState<boolean>(false);
+  const [formMode, setFormMode] = useState<'fast' | 'complete'>('fast');
+  const [showNewPin, setShowNewPin] = useState<boolean>(false);
+  const [showConfirmPin, setShowConfirmPin] = useState<boolean>(false);
 
   // Form state
   const [formData, setFormData] = useState<MedicalRecord>({});
@@ -167,9 +172,24 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   useEffect(() => {
     if (medicalRecord && hasMedicalData(medicalRecord)) {
       setFormData(medicalRecord);
+      const hasExtendedData = Boolean(
+        medicalRecord.enf?.trim() ||
+        medicalRecord.med?.trim() ||
+        medicalRecord.obraSocial?.trim() ||
+        medicalRecord.doc?.trim() ||
+        medicalRecord.donanteOrganos ||
+        medicalRecord.sangreCertificado ||
+        medicalRecord.donanteCertificado ||
+        medicalRecord.cfam?.trim() ||
+        medicalRecord.cami?.trim() ||
+        medicalRecord.cmed?.trim() ||
+        medicalRecord.embarazada
+      );
+      setFormMode(hasExtendedData ? 'complete' : 'fast');
     } else {
       setFormData({});
       setIsUnlocked(true);
+      setFormMode('fast');
     }
   }, [medicalRecord]);
 
@@ -234,9 +254,9 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   const handleLoadDemo = () => {
     const freshDemo = getFreshSampleDemoRecord();
     setFormData(freshDemo);
+    setFormMode('complete');
     setDemoLoaded(true);
     setShowFieldErrors(false);
-    setShowCertErrors(false);
     setStatusMessage(
       '✔ Datos de prueba cargados (Carlos Alberto Gómez · Llavero #0042). Revisalos abajo y tocá "Guardar Demo (PIN 1234)" o creá tu propio PIN.'
     );
@@ -287,7 +307,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
     setFormData({});
     setDemoLoaded(false);
     setShowFieldErrors(false);
-    setShowCertErrors(false);
+    setFormMode('fast');
     setStatusMessage('Formulario en blanco listo para completar.');
     playChirp('click');
     setTimeout(() => setStatusMessage(''), 3000);
@@ -300,9 +320,6 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
         ...prev,
         [field]: value
       };
-      if (showCertErrors && validateMandatoryCertificates(next).valid) {
-        setShowCertErrors(false);
-      }
       if (showFieldErrors && getMissingCoreFichaFields(next).length === 0) {
         setStatusMessage('');
       }
@@ -338,19 +355,6 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
       }, 60);
       return;
     }
-
-    const certCheck = validateMandatoryCertificates(formData);
-    if (!certCheck.valid) {
-      setShowCertErrors(true);
-      setStatusMessage(certCheck.message);
-      playChirp('click');
-      document.getElementById('blood-donor-fields')?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center'
-      });
-      return;
-    }
-    setShowCertErrors(false);
 
     // If no PIN configured yet, require one
     if (!hasPinConfigured) {
@@ -1021,6 +1025,40 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
             </button>
           </div>
 
+          {/* Mode Switcher: Carga Rápida (1 min) vs Ficha Completa */}
+          <div className="p-2 rounded-2xl bg-slate-100 dark:bg-[#050c20] border border-slate-200 dark:border-[#1e3f8f] grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playChirp('click');
+                setFormMode('fast');
+              }}
+              className={`py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                formMode === 'fast'
+                  ? 'bg-cyan-500 text-slate-950 shadow-md'
+                  : 'bg-white/70 dark:bg-[#071536] text-slate-700 dark:text-[#b4ccf0] hover:bg-white dark:hover:bg-[#0c2152]'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 shrink-0" />
+              <span>Carga Rápida (1 min)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playChirp('click');
+                setFormMode('complete');
+              }}
+              className={`py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                formMode === 'complete'
+                  ? 'bg-blue-600 text-white shadow-md'
+                  : 'bg-white/70 dark:bg-[#071536] text-slate-700 dark:text-[#b4ccf0] hover:bg-white dark:hover:bg-[#0c2152]'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+              <span>Ficha Completa</span>
+            </button>
+          </div>
+
           <form
             id={demoLoaded ? undefined : 'ficha-form-start'}
             noValidate
@@ -1136,82 +1174,85 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
               </div>
             </div>
 
-            {/* Respaldo de Grupo Sanguíneo y Donante de Órganos (INCUCAI) */}
-            <BloodAndDonorFields
-              formData={formData}
-              onChange={handleChange}
-              showRequiredErrors={showCertErrors}
-            />
-
-            {/* Selector de Sexo Biológico y Datos de Embarazo Auto-Actualizables */}
-            <PregnancyFields
-              formData={formData}
-              onChange={handleChange}
-            />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-amber-700 dark:text-amber-300 mb-1">
-                  ¿Tiene alguna enfermedad o alergia?
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej: Hipertensión, Diabetes, Alérgico a penicilina"
-                  value={formData.enf || ''}
-                  onChange={(e) => handleChange('enf', e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
+            {formMode === 'complete' && (
+              <>
+                {/* Respaldo de Grupo Sanguíneo y Donante de Órganos (INCUCAI) */}
+                <BloodAndDonorFields
+                  formData={formData}
+                  onChange={handleChange}
                 />
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-sky-700 dark:text-cyan-300 mb-1">
-                  ¿Toma medicamentos habitualmente?
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej: Losartán 50mg, Levotiroxina"
-                  value={formData.med || ''}
-                  onChange={(e) => handleChange('med', e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                {/* Selector de Sexo Biológico y Datos de Embarazo Auto-Actualizables */}
+                <PregnancyFields
+                  formData={formData}
+                  onChange={handleChange}
                 />
-              </div>
-            </div>
 
-            {/* Gestión de Medicación Diaria y Recordatorios Simples */}
-            <DailyMedicationSection
-              compact={true}
-              defaultExpanded={false}
-              currentSosMedText={formData.med}
-              onSyncToSosMedField={(summary) => handleChange('med', summary)}
-            />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-amber-700 dark:text-amber-300 mb-1">
+                      ¿Tiene alguna enfermedad o alergia?
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Hipertensión, Diabetes, Alérgico a penicilina"
+                      value={formData.enf || ''}
+                      onChange={(e) => handleChange('enf', e.target.value)}
+                      className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
+                    />
+                  </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
-                  Obra Social / Prepaga (DIBA, IOMA, PAMI, etc.)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej: DIBA, IOMA, PAMI, OSDE"
-                  value={formData.obraSocial || ''}
-                  onChange={(e) => handleChange('obraSocial', e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
+                  <div>
+                    <label className="block text-xs font-semibold text-sky-700 dark:text-cyan-300 mb-1">
+                      ¿Toma medicamentos habitualmente?
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Losartán 50mg, Levotiroxina"
+                      value={formData.med || ''}
+                      onChange={(e) => handleChange('med', e.target.value)}
+                      className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                    />
+                  </div>
+                </div>
+
+                {/* Gestión de Medicación Diaria y Recordatorios Simples */}
+                <DailyMedicationSection
+                  compact={true}
+                  defaultExpanded={false}
+                  currentSosMedText={formData.med}
+                  onSyncToSosMedField={(summary) => handleChange('med', summary)}
                 />
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
-                  Médico de cabecera / Centro de salud
-                </label>
-                <input
-                  type="text"
-                  placeholder="Nombre de tu doctor o clínica"
-                  value={formData.doc || ''}
-                  onChange={(e) => handleChange('doc', e.target.value)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
-                />
-              </div>
-            </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
+                      Obra Social / Prepaga (DIBA, IOMA, PAMI, etc.)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej: DIBA, IOMA, PAMI, OSDE"
+                      value={formData.obraSocial || ''}
+                      onChange={(e) => handleChange('obraSocial', e.target.value)}
+                      className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-[#9db6dd] mb-1">
+                      Médico de cabecera / Centro de salud
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Nombre de tu doctor o clínica"
+                      value={formData.doc || ''}
+                      onChange={(e) => handleChange('doc', e.target.value)}
+                      className="w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] border border-slate-300 dark:border-[#1e3f8f] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-600 dark:focus:border-[#37c8ff]"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
 
             {/* Contact Phones */}
             <div
@@ -1223,17 +1264,23 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
               }`}
             >
               <h4 className={`text-xs font-bold uppercase tracking-wider ${hasContactoError ? 'text-red-700 dark:text-red-300' : 'text-sky-700 dark:text-[#37c8ff]'}`}>
-                Teléfonos y WhatsApp para auxilio de emergencia *
+                {formMode === 'fast'
+                  ? 'Teléfono / WhatsApp de emergencia *'
+                  : 'Teléfonos y WhatsApp para auxilio de emergencia *'}
               </h4>
               <p className={`text-[11px] ${hasContactoError ? 'text-red-700 dark:text-red-200 font-semibold' : 'text-slate-600 dark:text-[#9db6dd]'}`}>
                 {hasContactoError
-                  ? 'Falta un contacto de emergencia: ingresá al menos un teléfono o número de WhatsApp en cualquiera de las 4 casillas.'
-                  : 'Cargá al menos un teléfono o WhatsApp con código de área (ej: 2932123456) junto con tu Nombre, DNI, Domicilio y Grupo sanguíneo (*) para activar los envíos de auxilio y el QR.'}
+                  ? 'Falta un contacto de emergencia: ingresá al menos un teléfono o número de WhatsApp.'
+                  : formMode === 'fast'
+                    ? 'Con un solo número de WhatsApp o teléfono (ej: 2932123456) ya alcanza para activar tus alertas SOS y el QR.'
+                    : 'Cargá al menos un teléfono o WhatsApp con código de área (ej: 2932123456) para activar los envíos de auxilio y el QR.'}
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={`grid grid-cols-1 ${formMode === 'complete' ? 'sm:grid-cols-2' : ''} gap-3`}>
                 <div>
-                  <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">Teléfono principal de auxilio</label>
+                  <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">
+                    {formMode === 'fast' ? 'Teléfono o WhatsApp de auxilio (ej: familiar) *' : 'Teléfono principal de auxilio'}
+                  </label>
                   <input
                     type="tel"
                     placeholder="Ej: 2932420000"
@@ -1248,63 +1295,94 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">WhatsApp de Familiar</label>
-                  <input
-                    type="tel"
-                    placeholder="Ej: 2932123456"
-                    value={formData.cfam || ''}
-                    onChange={(e) => handleChange('cfam', e.target.value)}
-                    aria-invalid={hasContactoError}
-                    className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
-                      hasContactoError
-                        ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
-                        : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-emerald-500 dark:focus:border-emerald-400'
-                    }`}
-                  />
-                </div>
+                {formMode === 'complete' && (
+                  <>
+                    <div>
+                      <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">WhatsApp de Familiar</label>
+                      <input
+                        type="tel"
+                        placeholder="Ej: 2932123456"
+                        value={formData.cfam || ''}
+                        onChange={(e) => handleChange('cfam', e.target.value)}
+                        aria-invalid={hasContactoError}
+                        className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                          hasContactoError
+                            ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
+                            : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-emerald-500 dark:focus:border-emerald-400'
+                        }`}
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">WhatsApp de Amigo / Allegado</label>
-                  <input
-                    type="tel"
-                    placeholder="Ej: 2932654321"
-                    value={formData.cami || ''}
-                    onChange={(e) => handleChange('cami', e.target.value)}
-                    aria-invalid={hasContactoError}
-                    className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
-                      hasContactoError
-                        ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
-                        : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-emerald-500 dark:focus:border-emerald-400'
-                    }`}
-                  />
-                </div>
+                    <div>
+                      <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">WhatsApp de Amigo / Allegado</label>
+                      <input
+                        type="tel"
+                        placeholder="Ej: 2932654321"
+                        value={formData.cami || ''}
+                        onChange={(e) => handleChange('cami', e.target.value)}
+                        aria-invalid={hasContactoError}
+                        className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                          hasContactoError
+                            ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
+                            : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-emerald-500 dark:focus:border-emerald-400'
+                        }`}
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">WhatsApp de Médico de cabecera</label>
-                  <input
-                    type="tel"
-                    placeholder="Ej: 2932987654"
-                    value={formData.cmed || ''}
-                    onChange={(e) => handleChange('cmed', e.target.value)}
-                    aria-invalid={hasContactoError}
-                    className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
-                      hasContactoError
-                        ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
-                        : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-emerald-500 dark:focus:border-emerald-400'
-                    }`}
-                  />
-                </div>
+                    <div>
+                      <label className="block text-xs text-slate-700 dark:text-gray-300 mb-1">WhatsApp de Médico de cabecera</label>
+                      <input
+                        type="tel"
+                        placeholder="Ej: 2932987654"
+                        value={formData.cmed || ''}
+                        onChange={(e) => handleChange('cmed', e.target.value)}
+                        aria-invalid={hasContactoError}
+                        className={`w-full py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#050b1f] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                          hasContactoError
+                            ? 'border-2 border-red-500 focus:border-red-600 dark:focus:border-red-400'
+                            : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-emerald-500 dark:focus:border-emerald-400'
+                        }`}
+                      />
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
-            {/* Historial Clínico y Antecedentes (Editable) */}
-            <ClinicalHistorySection
-              record={medicalRecord}
-              isEditing={true}
-              editForm={formData}
-              onFormChange={handleChange}
-            />
+            {formMode === 'fast' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  playChirp('click');
+                  setFormMode('complete');
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-sky-50 dark:bg-[#071536] hover:bg-sky-100 dark:hover:bg-[#0c2152] border border-dashed border-sky-400/70 text-sky-800 dark:text-cyan-200 text-xs font-bold flex items-center justify-center gap-2 transition"
+              >
+                <ChevronDown className="w-4 h-4 shrink-0" />
+                <span>+ Agregar alergias, medicación, donante, obra social o más teléfonos (opcional)</span>
+              </button>
+            ) : (
+              <>
+                {/* Historial Clínico y Antecedentes (Editable) */}
+                <ClinicalHistorySection
+                  record={medicalRecord}
+                  isEditing={true}
+                  editForm={formData}
+                  onFormChange={handleChange}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    playChirp('click');
+                    setFormMode('fast');
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-slate-100 dark:bg-[#07122c] border border-slate-200 dark:border-[#1e3f8f] text-slate-600 dark:text-[#9db6dd] text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  <span>Volver a vista rápida (solo datos esenciales)</span>
+                </button>
+              </>
+            )}
 
             {/* Clave de Seguridad OBLIGATORIA */}
             <div
@@ -1326,32 +1404,53 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="Clave (4 a 6 números)"
-                  value={newPin}
-                  onChange={(e) => setNewPin(e.target.value)}
-                  className={`w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white focus:outline-none ${
-                    hasPinLengthError
-                      ? 'border-2 border-red-500 focus:border-red-600'
-                      : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
-                  }`}
-                />
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="Repetir clave para confirmar"
-                  value={confirmPin}
-                  onChange={(e) => setConfirmPin(e.target.value)}
-                  className={`w-full py-2.5 px-3 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white focus:outline-none ${
-                    hasPinMismatchError
-                      ? 'border-2 border-red-500 focus:border-red-600'
-                      : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
-                  }`}
-                />
+                <div className="relative">
+                  <input
+                    type={showNewPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Clave (4 a 6 números)"
+                    value={newPin}
+                    onChange={(e) => setNewPin(e.target.value)}
+                    className={`w-full py-2.5 pl-3 pr-10 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                      hasPinLengthError
+                        ? 'border-2 border-red-500 focus:border-red-600'
+                        : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPin((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-sky-700 dark:text-slate-400 dark:hover:text-cyan-300"
+                    aria-label={showNewPin ? 'Ocultar clave' : 'Ver clave'}
+                  >
+                    {showNewPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <input
+                    type={showConfirmPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Repetir clave para confirmar"
+                    value={confirmPin}
+                    onChange={(e) => setConfirmPin(e.target.value)}
+                    className={`w-full py-2.5 pl-3 pr-10 rounded-xl bg-white dark:bg-[#07122c] text-sm text-slate-900 dark:text-white focus:outline-none ${
+                      hasPinMismatchError
+                        ? 'border-2 border-red-500 focus:border-red-600'
+                        : 'border border-slate-300 dark:border-[#1e3f8f] focus:border-sky-600 dark:focus:border-[#37c8ff]'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPin((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-sky-700 dark:text-slate-400 dark:hover:text-cyan-300"
+                    aria-label={showConfirmPin ? 'Ocultar confirmación' : 'Ver confirmación'}
+                  >
+                    {showConfirmPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               {(hasPinLengthError || hasPinMismatchError) && (
                 <p className="text-[11px] font-semibold text-red-700 dark:text-red-300">
@@ -1379,13 +1478,6 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                     <li key={item}>{item}</li>
                   ))}
                 </ul>
-              </div>
-            )}
-
-            {showCertErrors && !validateMandatoryCertificates(formData).valid && (
-              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/85 border border-red-400 dark:border-red-500 text-xs font-bold text-red-800 dark:text-red-200 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" />
-                <span>{validateMandatoryCertificates(formData).message}</span>
               </div>
             )}
 

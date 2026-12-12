@@ -17,7 +17,10 @@ import {
   QrCode,
   Printer,
   Share2,
-  Sparkles
+  Sparkles,
+  ChevronDown,
+  ChevronUp,
+  Send
 } from 'lucide-react';
 import {
   SubscriberData,
@@ -29,6 +32,7 @@ import {
   deleteSubscriberRecord,
   importSubscribersFromLinkedKeychains,
   buildSubscriberWhatsAppUrl,
+  buildSubscriberSelfRegistrationWhatsAppUrl,
   exportSubscribersCsv,
   isSubscriberOverdue,
   isSubscriberBonified,
@@ -234,6 +238,8 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
   const [filterTab, setFilterTab] = useState<SubscriberFilterTab>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
+  const [showExtraFields, setShowExtraFields] = useState<boolean>(false);
+  const [lastSavedSub, setLastSavedSub] = useState<SubscriberData | null>(null);
   const [formState, setFormState] = useState<SubscriberFormState>(() =>
     createEmptyForm(systemConfig.monthlyFee)
   );
@@ -251,11 +257,20 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
   const onCountsChangeRef = useRef(onCountsChange);
   onCountsChangeRef.current = onCountsChange;
 
-  const showBanner = (type: 'ok' | 'warn' | 'err', text: string) => {
+  const showBanner = (type: 'ok' | 'warn' | 'err', text: string, keepSavedAction = false) => {
+    if (!keepSavedAction) {
+      setLastSavedSub(null);
+    }
     setFeedbackMsg({ type, text });
     setTimeout(() => {
-      setFeedbackMsg((prev) => (prev?.text === text ? null : prev));
-    }, 5000);
+      setFeedbackMsg((prev) => {
+        if (prev?.text === text) {
+          if (keepSavedAction) setLastSavedSub(null);
+          return null;
+        }
+        return prev;
+      });
+    }, keepSavedAction ? 14000 : 5000);
   };
 
   const fetchRoster = useCallback(async () => {
@@ -389,6 +404,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
   const handleOpenNew = () => {
     playChirp('click');
     setFormState(createEmptyForm(systemConfig.monthlyFee));
+    setShowExtraFields(false);
     setIsFormOpen(true);
     setTimeout(() => {
       formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -408,6 +424,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
       nextDueDate: addMonthsIsoDate(today, 12),
       notes: 'Suscripción 100% bonificada'
     });
+    setShowExtraFields(false);
     setIsFormOpen(true);
     setTimeout(() => {
       formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -437,6 +454,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
       notes: sub.notes || '',
       createdAt: sub.createdAt
     });
+    setShowExtraFields(true);
     setIsFormOpen(true);
     setTimeout(() => {
       formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -485,12 +503,14 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
       });
       setCloudSynced(res.syncedToCloud);
       setIsFormOpen(false);
+      setLastSavedSub(res.subscriber);
       playChirp('success');
       showBanner(
         res.syncedToCloud ? 'ok' : 'warn',
         res.syncedToCloud
-          ? `${res.subscriber.fullName} guardado y sincronizado en la nube.`
-          : `${res.subscriber.fullName} guardado localmente. Conectá Google Admin para sincronizar en Netlify.`
+          ? `${res.subscriber.fullName} guardado en la nube. Ya podés enviarle el link para que complete su ficha médica.`
+          : `${res.subscriber.fullName} guardado localmente. Podés enviarle el link de carga por WhatsApp.`,
+        true
       );
     } finally {
       setSaving(false);
@@ -785,7 +805,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
         {/* Feedback Banner */}
         {feedbackMsg && (
           <div
-            className={`px-4 py-2 text-xs border-b border-slate-200 dark:border-[#1C2A45] flex items-center justify-between gap-2 ${
+            className={`px-4 py-2.5 text-xs border-b border-slate-200 dark:border-[#1C2A45] flex flex-wrap items-center justify-between gap-2 ${
               feedbackMsg.type === 'ok'
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                 : feedbackMsg.type === 'warn'
@@ -793,15 +813,36 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                   : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
             }`}
           >
-            <span>{feedbackMsg.text}</span>
-            <button
-              type="button"
-              onClick={() => setFeedbackMsg(null)}
-              className="text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"
-              aria-label="Cerrar aviso"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <span className="flex-1 min-w-[200px]">{feedbackMsg.text}</span>
+            <div className="flex items-center gap-2">
+              {lastSavedSub && (
+                <a
+                  href={buildSubscriberSelfRegistrationWhatsAppUrl(
+                    lastSavedSub,
+                    systemConfig,
+                    activationCodeInput
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => playChirp('click')}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Enviar link Auto-Carga por WhatsApp</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedbackMsg(null);
+                  setLastSavedSub(null);
+                }}
+                className="text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"
+                aria-label="Cerrar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -869,13 +910,22 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
           </div>
         )}
 
-        {/* Inline Add / Edit Drawer Panel (Positioned right below toolbar for instant Alta access) */}
+        {/* Inline Add / Edit Drawer Panel (Quick 4-field Mode + optional expandable details) */}
         {isFormOpen && (
           <div ref={formSectionRef} className="p-4 bg-slate-50 dark:bg-[#070B14] border-b border-slate-200 dark:border-[#1C2A45] space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm font-semibold text-sky-700 dark:text-cyan-300">
-                {formState.id ? `Editar Suscriptor · ${formState.fullName}` : 'Alta de Nuevo Suscriptor'}
-              </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-semibold text-sky-700 dark:text-cyan-300">
+                  {formState.id
+                    ? `Editar Suscriptor · ${formState.fullName}`
+                    : 'Alta Rápida de Suscriptor (4 campos)'}
+                </h4>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  {showExtraFields
+                    ? 'Completá los datos que necesites y guardá.'
+                    : 'Cargá solo Nombre, Celular, Llavero y Estado en 15 segundos. Después podés enviarle el link para que el vecino cargue su ficha médica.'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsFormOpen(false)}
@@ -886,70 +936,39 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {/* 4 Essential Fields (Always Visible) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Nombre y Apellido *</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                  1. Nombre y Apellido *
+                </label>
                 <input
                   type="text"
                   maxLength={140}
                   value={formState.fullName}
                   onChange={(e) => setFormState((p) => ({ ...p, fullName: e.target.value }))}
                   placeholder="Ej: María Laura Fernández"
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-300 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Nro. de Celular *</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                  2. Nro. de Celular *
+                </label>
                 <input
                   type="tel"
                   maxLength={40}
                   value={formState.phone}
                   onChange={(e) => setFormState((p) => ({ ...p, phone: e.target.value }))}
                   placeholder="Ej: 2932456789"
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">DNI</label>
-                <input
-                  type="text"
-                  maxLength={24}
-                  value={formState.dni}
-                  onChange={(e) => setFormState((p) => ({ ...p, dni: e.target.value }))}
-                  placeholder="Ej: 32.450.112"
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Dirección (Calle y Altura)</label>
-                <input
-                  type="text"
-                  maxLength={200}
-                  value={formState.address}
-                  onChange={(e) => setFormState((p) => ({ ...p, address: e.target.value }))}
-                  placeholder="Ej: Bernardo de Irigoyen 620, Punta Alta"
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Barrio / Zona</label>
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={formState.neighborhood}
-                  onChange={(e) => setFormState((p) => ({ ...p, neighborhood: e.target.value }))}
-                  placeholder="Ej: Centro, Villa Mora, Ciudad Atlántida"
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-300 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="text-slate-700 dark:text-slate-300">N° de Llavero QR</label>
+                  <label className="text-slate-700 dark:text-slate-300 font-medium">3. N° Llavero QR</label>
                   <button
                     type="button"
                     onClick={() => {
@@ -976,171 +995,260 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                     }))
                   }
                   placeholder={`Ej: ${formatCorrelativeKeyId(nextFreeKeychainNumber)}`}
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-sky-700 dark:text-cyan-300 uppercase focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-300 dark:border-[#1C2A45] font-mono text-sky-700 dark:text-cyan-300 uppercase focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Estado de Pago</label>
-                <select
-                  value={formState.paymentStatus}
-                  onChange={(e) =>
-                    setFormState((p) => ({
-                      ...p,
-                      paymentStatus: e.target.value as SubscriberPaymentStatus
-                    }))
-                  }
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                >
-                  <option value="al_dia">Al Día (Pagó)</option>
-                  <option value="adeuda">Adeuda</option>
-                  <option value="prueba">En Prueba (Sin Cargo)</option>
-                  <option value="baja">Baja / Suspendido</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Tipo de Plan</label>
-                <select
-                  value={formState.planType}
-                  onChange={(e) =>
-                    setFormState((p) => ({
-                      ...p,
-                      planType: e.target.value as SubscriberPlanType
-                    }))
-                  }
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                >
-                  <option value="individual">Individual</option>
-                  <option value="familiar">Grupo Familiar</option>
-                  <option value="comercio">Comercio / Sponsor</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">
-                  Cuota Mensual ($ ARS){formState.paymentMethod === 'bonificado' && formState.monthlyFee === 0 ? ' · Bonificado' : ''}
+                <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                  4. Condición / Pago
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={100}
-                  value={formState.monthlyFee}
-                  onChange={(e) =>
-                    setFormState((p) => ({ ...p, monthlyFee: Number(e.target.value) || 0 }))
-                  }
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono tabular-nums text-amber-700 dark:text-amber-300 focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Medio de Pago</label>
                 <select
-                  value={formState.paymentMethod}
+                  value={
+                    formState.paymentMethod === 'bonificado'
+                      ? 'bonificado'
+                      : formState.paymentStatus
+                  }
                   onChange={(e) => {
-                    const nextMethod = e.target.value as SubscriberPaymentMethod;
+                    const val = e.target.value;
+                    const today = getTodayIsoDate();
                     setFormState((p) => {
-                      if (nextMethod === 'bonificado') {
+                      if (val === 'bonificado') {
                         return {
                           ...p,
-                          paymentMethod: nextMethod,
                           paymentStatus: 'al_dia',
+                          paymentMethod: 'bonificado',
                           monthlyFee: 0,
-                          lastPaymentAmount: 0
+                          lastPaymentAmount: 0,
+                          lastPaymentDate: p.lastPaymentDate || today,
+                          nextDueDate: addMonthsIsoDate(today, 12)
                         };
                       }
+                      const nextStatus = val as SubscriberPaymentStatus;
                       const restoredFee = p.monthlyFee === 0 ? systemConfig.monthlyFee : p.monthlyFee;
                       return {
                         ...p,
-                        paymentMethod: nextMethod,
+                        paymentStatus: nextStatus,
+                        paymentMethod: p.paymentMethod === 'bonificado' ? 'mercadopago' : p.paymentMethod,
                         monthlyFee: restoredFee,
-                        lastPaymentAmount: p.lastPaymentAmount === 0 ? restoredFee : p.lastPaymentAmount
+                        lastPaymentAmount:
+                          p.lastPaymentAmount === 0 ? restoredFee : p.lastPaymentAmount
                       };
                     });
                   }}
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-300 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 >
-                  <option value="mercadopago">Mercado Pago / Alias</option>
-                  <option value="transferencia">Transferencia CBU/CVU</option>
-                  <option value="efectivo">Efectivo</option>
+                  <option value="al_dia">Al Día (Pagó {formatCurrency(systemConfig.monthlyFee)})</option>
                   <option value="bonificado">Bonificado ($0 sin cargo)</option>
+                  <option value="prueba">En Prueba (Sin Cargo)</option>
+                  <option value="adeuda">Adeuda</option>
+                  <option value="baja">Baja / Suspendido</option>
                 </select>
               </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Fecha Último Pago</label>
-                <input
-                  type="date"
-                  value={formState.lastPaymentDate}
-                  onChange={(e) =>
-                    setFormState((p) => ({ ...p, lastPaymentDate: e.target.value }))
-                  }
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Próximo Vencimiento</label>
-                <input
-                  type="date"
-                  value={formState.nextDueDate}
-                  onChange={(e) => setFormState((p) => ({ ...p, nextDueDate: e.target.value }))}
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Titular Transferencia / MP</label>
-                <input
-                  type="text"
-                  maxLength={120}
-                  value={formState.payerAliasOrName}
-                  onChange={(e) =>
-                    setFormState((p) => ({ ...p, payerAliasOrName: e.target.value }))
-                  }
-                  placeholder="Si paga otra persona (ej: cónyuge)"
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Tel. Alternativo / Familiar</label>
-                <input
-                  type="tel"
-                  maxLength={40}
-                  value={formState.altPhone}
-                  onChange={(e) => setFormState((p) => ({ ...p, altPhone: e.target.value }))}
-                  placeholder="Ej: 2932419988"
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-slate-700 dark:text-slate-300 mb-1">Observaciones Internas</label>
-                <input
-                  type="text"
-                  maxLength={500}
-                  value={formState.notes}
-                  onChange={(e) => setFormState((p) => ({ ...p, notes: e.target.value }))}
-                  placeholder="Ej: Paga del 1 al 10, llavero entregado en mano…"
-                  className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
-                />
-              </div>
-
-              <div className="flex items-end pb-1">
-                <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={formState.activationCodeDelivered}
-                    onChange={(e) =>
-                      setFormState((p) => ({ ...p, activationCodeDelivered: e.target.checked }))
-                    }
-                    className="accent-cyan-400 rounded"
-                  />
-                  <span>Código de Alta entregado</span>
-                </label>
-              </div>
             </div>
+
+            {/* Expandable Optional Details Toggle */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowExtraFields((prev) => !prev)}
+                className="text-xs font-semibold text-sky-700 dark:text-cyan-300 hover:underline inline-flex items-center gap-1.5"
+              >
+                {showExtraFields ? (
+                  <>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                    <span>Ocultar datos opcionales</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                    <span>+ Más datos opcionales (DNI, domicilio, barrio, plan, fechas de cobro, alias y notas)</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {showExtraFields && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-200 dark:border-[#1C2A45]">
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">DNI</label>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={formState.dni}
+                    onChange={(e) => setFormState((p) => ({ ...p, dni: e.target.value }))}
+                    placeholder="Ej: 32.450.112"
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Dirección (Calle y Altura)</label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={formState.address}
+                    onChange={(e) => setFormState((p) => ({ ...p, address: e.target.value }))}
+                    placeholder="Ej: Bernardo de Irigoyen 620, Punta Alta"
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Barrio / Zona</label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={formState.neighborhood}
+                    onChange={(e) => setFormState((p) => ({ ...p, neighborhood: e.target.value }))}
+                    placeholder="Ej: Centro, Villa Mora, Ciudad Atlántida"
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Tipo de Plan</label>
+                  <select
+                    value={formState.planType}
+                    onChange={(e) =>
+                      setFormState((p) => ({
+                        ...p,
+                        planType: e.target.value as SubscriberPlanType
+                      }))
+                    }
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  >
+                    <option value="individual">Individual</option>
+                    <option value="familiar">Grupo Familiar</option>
+                    <option value="comercio">Comercio / Sponsor</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">
+                    Cuota Mensual ($ ARS){formState.paymentMethod === 'bonificado' && formState.monthlyFee === 0 ? ' · Bonificado' : ''}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={100}
+                    value={formState.monthlyFee}
+                    onChange={(e) =>
+                      setFormState((p) => ({ ...p, monthlyFee: Number(e.target.value) || 0 }))
+                    }
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono tabular-nums text-amber-700 dark:text-amber-300 focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Medio de Pago</label>
+                  <select
+                    value={formState.paymentMethod}
+                    onChange={(e) => {
+                      const nextMethod = e.target.value as SubscriberPaymentMethod;
+                      setFormState((p) => {
+                        if (nextMethod === 'bonificado') {
+                          return {
+                            ...p,
+                            paymentMethod: nextMethod,
+                            paymentStatus: 'al_dia',
+                            monthlyFee: 0,
+                            lastPaymentAmount: 0
+                          };
+                        }
+                        const restoredFee = p.monthlyFee === 0 ? systemConfig.monthlyFee : p.monthlyFee;
+                        return {
+                          ...p,
+                          paymentMethod: nextMethod,
+                          monthlyFee: restoredFee,
+                          lastPaymentAmount: p.lastPaymentAmount === 0 ? restoredFee : p.lastPaymentAmount
+                        };
+                      });
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  >
+                    <option value="mercadopago">Mercado Pago / Alias</option>
+                    <option value="transferencia">Transferencia CBU/CVU</option>
+                    <option value="efectivo">Efectivo</option>
+                    <option value="bonificado">Bonificado ($0 sin cargo)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Fecha Último Pago</label>
+                  <input
+                    type="date"
+                    value={formState.lastPaymentDate}
+                    onChange={(e) =>
+                      setFormState((p) => ({ ...p, lastPaymentDate: e.target.value }))
+                    }
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Próximo Vencimiento</label>
+                  <input
+                    type="date"
+                    value={formState.nextDueDate}
+                    onChange={(e) => setFormState((p) => ({ ...p, nextDueDate: e.target.value }))}
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Titular Transferencia / MP</label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={formState.payerAliasOrName}
+                    onChange={(e) =>
+                      setFormState((p) => ({ ...p, payerAliasOrName: e.target.value }))
+                    }
+                    placeholder="Si paga otra persona (ej: cónyuge)"
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Tel. Alternativo / Familiar</label>
+                  <input
+                    type="tel"
+                    maxLength={40}
+                    value={formState.altPhone}
+                    onChange={(e) => setFormState((p) => ({ ...p, altPhone: e.target.value }))}
+                    placeholder="Ej: 2932419988"
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Observaciones Internas</label>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={formState.notes}
+                    onChange={(e) => setFormState((p) => ({ ...p, notes: e.target.value }))}
+                    placeholder="Ej: Paga del 1 al 10, llavero entregado en mano…"
+                    className="w-full py-2 px-3 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  />
+                </div>
+
+                <div className="flex items-end pb-1">
+                  <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={formState.activationCodeDelivered}
+                      onChange={(e) =>
+                        setFormState((p) => ({ ...p, activationCodeDelivered: e.target.checked }))
+                      }
+                      className="accent-cyan-400 rounded"
+                    />
+                    <span>Código de Alta entregado</span>
+                  </label>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#1C2A45]">
               <button
@@ -1157,7 +1265,7 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                 className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>{saving ? 'Guardando…' : 'Guardar en Base de Datos'}</span>
+                <span>{saving ? 'Guardando…' : 'Guardar Suscriptor'}</span>
               </button>
             </div>
           </div>
@@ -1321,6 +1429,11 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                   const statusMeta = getPaymentStatusMeta(sub);
                   const overdue = isSubscriberOverdue(sub);
                   const waUrl = buildSubscriberWhatsAppUrl(
+                    sub,
+                    systemConfig,
+                    activationCodeInput
+                  );
+                  const selfLoadWaUrl = buildSubscriberSelfRegistrationWhatsAppUrl(
                     sub,
                     systemConfig,
                     activationCodeInput
@@ -1512,6 +1625,18 @@ export const SubscribersManagerPanel: React.FC<SubscribersManagerPanelProps> = (
                                 <AlertTriangle className="w-3.5 h-3.5" />
                               </button>
                             )}
+
+                            <a
+                              href={selfLoadWaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => playChirp('click')}
+                              title="Enviar link directo por WhatsApp para que cargue su ficha médica"
+                              className="px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>Link</span>
+                            </a>
 
                             <a
                               href={waUrl}

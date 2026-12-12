@@ -414,6 +414,39 @@ export function buildSubscriberWhatsAppUrl(
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 
+export function buildSubscriberSelfRegistrationWhatsAppUrl(
+  sub: SubscriberData,
+  config: SystemConfig,
+  activationCode?: string
+): string {
+  const digits = formatAdminWhatsAppNumber(sub.phone);
+  const rawDomain = (config.customDomain || '').trim().replace(/\/+$/, '');
+  const origin =
+    rawDomain && /^https?:\/\//i.test(rawDomain)
+      ? rawDomain
+      : typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://proyectososvortexid.netlify.app';
+
+  const directUrl = sub.keychainId
+    ? `${origin}/#id=${encodeURIComponent(sub.keychainId)}`
+    : `${origin}/?alta=1#ficha-medica`;
+
+  const cleanCode = (activationCode || '').trim().toUpperCase();
+  const codeLine = cleanCode ? `🔑 Código de Alta: *${cleanCode}*\n` : '';
+  const keyLine = sub.keychainId ? `🏷️ Tu llavero QR: *#${sub.keychainId}*\n` : '';
+
+  const text =
+    `Hola *${sub.fullName}*! Te saluda *Vortex ID Punta Alta* 🛡️\n\n` +
+    `Para que cargues tu Ficha Médica de Emergencia en *1 minuto* desde tu celular (sin enviar papeles ni trámites), entrá a este link:\n` +
+    `👉 ${directUrl}\n\n` +
+    `${keyLine}` +
+    `${codeLine}` +
+    `Completá solo tu Nombre, DNI, Grupo Sanguíneo y Teléfono de auxilio en el modo *Carga Rápida*. ¡Con eso ya queda lista y sincronizada en tu llavero!`;
+
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
 export function exportSubscribersCsv(subscribers: SubscriberData[]): string {
   const headers = [
     'ID',

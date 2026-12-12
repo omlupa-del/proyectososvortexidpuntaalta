@@ -117,12 +117,24 @@ export function formatLogsAsText(logs: SystemLogEntry[]): string {
     .join('\n');
 }
 
-async function probeFirestoreNode(): Promise<ServiceNodeTelemetry> {
+const FIRESTORE_PROBE_TTL_MS = 60_000;
+let cachedFirestoreProbe: { result: ServiceNodeTelemetry; timestamp: number } | null = null;
+
+async function probeFirestoreNode(force = false): Promise<ServiceNodeTelemetry> {
   const checkedAt = new Date().toISOString();
+
+  if (
+    !force &&
+    cachedFirestoreProbe &&
+    Date.now() - cachedFirestoreProbe.timestamp < FIRESTORE_PROBE_TTL_MS
+  ) {
+    return cachedFirestoreProbe.result;
+  }
+
   const start = performance.now();
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return {
+    const offlineNode: ServiceNodeTelemetry = {
       id: 'firestore',
       name: 'Firebase Firestore',
       status: 'offline',
@@ -132,12 +144,14 @@ async function probeFirestoreNode(): Promise<ServiceNodeTelemetry> {
       endpoint: 'systemSettings/public',
       checkedAt
     };
+    cachedFirestoreProbe = { result: offlineNode, timestamp: Date.now() };
+    return offlineNode;
   }
 
   try {
     await getDocFromServer(doc(db, 'systemSettings', 'public'));
     const latencyMs = Math.max(1, Math.round(performance.now() - start));
-    return {
+    const nominalNode: ServiceNodeTelemetry = {
       id: 'firestore',
       name: 'Firebase Firestore',
       status: latencyMs > 1800 ? 'degraded' : 'nominal',
@@ -147,6 +161,8 @@ async function probeFirestoreNode(): Promise<ServiceNodeTelemetry> {
       endpoint: 'systemSettings/public',
       checkedAt
     };
+    cachedFirestoreProbe = { result: nominalNode, timestamp: Date.now() };
+    return nominalNode;
   } catch (err) {
     const latencyMs = Math.max(1, Math.round(performance.now() - start));
     const msg = err instanceof Error ? err.message : String(err);
@@ -160,7 +176,7 @@ async function probeFirestoreNode(): Promise<ServiceNodeTelemetry> {
       detail: msg
     });
 
-    return {
+    const errNode: ServiceNodeTelemetry = {
       id: 'firestore',
       name: 'Firebase Firestore',
       status: isOffline ? 'offline' : 'error',
@@ -170,6 +186,8 @@ async function probeFirestoreNode(): Promise<ServiceNodeTelemetry> {
       endpoint: 'systemSettings/public',
       checkedAt
     };
+    cachedFirestoreProbe = { result: errNode, timestamp: Date.now() };
+    return errNode;
   }
 }
 
@@ -370,7 +388,7 @@ function probeClientGpsAndSw(): ServiceNodeTelemetry {
 
 export async function probeAllServices(force = false): Promise<SystemTelemetrySnapshot> {
   const [firestoreNode, serverPair] = await Promise.all([
-    probeFirestoreNode(),
+    probeFirestoreNode(force),
     probeBackendAndGeminiNodes(force)
   ]);
   const clientNode = probeClientGpsAndSw();

@@ -62,17 +62,6 @@ let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = nu
 let swListenersBound = false;
 let lastSwUpdateCheckAt = 0;
 
-function reloadOnceForNewSw() {
-  try {
-    const lastReload = Number(sessionStorage.getItem('vortex_sw_last_reload_ts') || '0');
-    if (Date.now() - lastReload < 15000) return;
-    sessionStorage.setItem('vortex_sw_last_reload_ts', String(Date.now()));
-  } catch {
-    // ignore storage errors
-  }
-  window.location.reload();
-}
-
 /**
  * Register Service Worker and initialize push notification listener
  */
@@ -108,17 +97,17 @@ export function initPushNotifications(): Promise<ServiceWorkerRegistration | nul
         });
       });
 
-      // Force immediate check for newer Service Worker builds (prevents stale Netlify versions)
+      // Check for newer Service Worker builds safely without disrupting active forms
       lastSwUpdateCheckAt = Date.now();
       reg.update().catch(() => {});
 
       if (!swListenersBound) {
         swListenersBound = true;
 
-        // Auto-reload once when a new Service Worker takes over an existing session
+        // Notify listeners passively without jarring mid-session page reloads (prevents iOS/WebView freezes)
         navigator.serviceWorker.addEventListener('controllerchange', () => {
           if (!hadController) return;
-          reloadOnceForNewSw();
+          window.dispatchEvent(new CustomEvent('vortex_sw_updated'));
         });
 
         // Re-check for Netlify SW updates when returning to the app or regaining connectivity

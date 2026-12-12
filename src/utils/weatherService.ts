@@ -21,7 +21,9 @@ export interface SmnOfficialStatus {
   level: 'verde' | 'amarilla' | 'naranja' | 'roja' | null;
   headline?: string;
   description?: string;
+  onsetAt?: string;
   expiresAt?: string;
+  isScheduledLaterToday?: boolean;
   sourceFeed?: string;
 }
 
@@ -68,7 +70,7 @@ export interface WeatherTargetLocation {
   source?: 'gps' | 'traveler';
 }
 
-const STORAGE_KEY_WEATHER_PREFIX = 'vortex_weather_cache_v7';
+const STORAGE_KEY_WEATHER_PREFIX = 'vortex_weather_cache_v8';
 const STORAGE_KEY_ADMIN_ALERT = 'vortex_admin_weather_alert_v1';
 const SMN_URL = 'https://www.smn.gob.ar/alertas';
 const PUNTA_ALTA_LAT = -38.885;
@@ -439,7 +441,7 @@ export async function getLiveWeatherReport(
       }
       const qs = params.toString();
       const endpoint = `/api/weather/punta-alta${qs ? `?${qs}` : ''}`;
-      const res = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      const res = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
       if (res.ok) {
         const payload = (await res.json()) as { success?: boolean; report?: LiveWeatherReport };
         if (payload?.success && payload.report && payload.report.isLive) {

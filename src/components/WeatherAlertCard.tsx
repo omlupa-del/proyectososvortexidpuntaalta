@@ -330,6 +330,11 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
           <h3 className={`text-lg sm:text-2xl font-black font-heading leading-tight text-balance ${alertTextColorClass}`}>
             {currentReport.alertTitle}
           </h3>
+          {currentReport.smnOfficialStatus?.matched && currentReport.smnOfficialStatus.headline && (
+            <p className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 text-balance">
+              {currentReport.smnOfficialStatus.headline}
+            </p>
+          )}
         </div>
       </div>
 

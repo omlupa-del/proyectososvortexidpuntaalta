@@ -1,32 +1,34 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
-  onAuthStateChanged,
   User
 } from 'firebase/auth';
 import {
   initializeFirestore,
   getFirestore,
+  enableNetwork,
+  disableNetwork,
   doc,
   getDocFromServer,
   type Firestore
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-// Initialize Firebase App
-export const app = initializeApp(firebaseConfig);
+// Initialize Firebase App safely as a singleton
+export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-// Initialize Firestore with designated database ID (CRITICAL) and forced long-polling
-// to prevent 10s WebChannel stream timeouts inside preview iframes, proxies, or buffered networks.
+// Initialize Firestore with designated database ID and auto-detected long polling
+// (timeoutSeconds: 15 prevents premature 10s backend timeouts behind proxies/mobile networks)
 function createFirestoreInstance(): Firestore {
   try {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 15 },
         ignoreUndefinedProperties: true
       },
       firebaseConfig.firestoreDatabaseId
@@ -38,12 +40,25 @@ function createFirestoreInstance(): Firestore {
 
 export const db = createFirestoreInstance();
 
+// Pause Firestore network streams when browser is offline so it doesn't stall for 10s retrying streams
+if (typeof window !== 'undefined') {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    disableNetwork(db).catch(() => {});
+  }
+  window.addEventListener('offline', () => {
+    disableNetwork(db).catch(() => {});
+  });
+  window.addEventListener('online', () => {
+    enableNetwork(db).catch(() => {});
+  });
+}
+
 // Initialize Firebase Auth
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Diagnostic connection check (never fails with permission-denied on public systemSettings)
+// Diagnostic connection check (deferred and skipped when offline)
 export async function validateFirestoreConnection() {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
@@ -52,7 +67,6 @@ export async function validateFirestoreConnection() {
     await getDocFromServer(doc(db, 'systemSettings', 'public'));
   } catch (error) {
     if (error instanceof Error && /offline|unavailable/i.test(error.message)) {
-      console.warn('Verificando conexión con Firebase Firestore...');
       import('../utils/systemTelemetry')
         .then(({ logSystemEvent }) => {
           logSystemEvent({
@@ -67,7 +81,14 @@ export async function validateFirestoreConnection() {
     }
   }
 }
-void validateFirestoreConnection();
+
+if (typeof window !== 'undefined') {
+  setTimeout(() => {
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      void validateFirestoreConnection();
+    }
+  }, 1500);
+}
 
 export enum OperationType {
   CREATE = 'create',

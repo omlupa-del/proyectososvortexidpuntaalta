@@ -17,7 +17,9 @@ export interface SmnOfficialStatus {
   level: WeatherAlertLevel | null;
   headline?: string;
   description?: string;
+  onsetAt?: string;
   expiresAt?: string;
+  isScheduledLaterToday?: boolean;
   sourceFeed?: string;
 }
 
@@ -137,8 +139,51 @@ const ALERT_RANK: Record<WeatherAlertLevel, number> = {
   roja: 3
 };
 
+interface ParsedCapArea {
+  areaDesc: string;
+  polygons: Array<{
+    coords: Array<{ lat: number; lon: number }>;
+    minLat: number;
+    maxLat: number;
+    minLon: number;
+    maxLon: number;
+  }>;
+}
+
+export interface ParsedSmnCapAlert {
+  url: string;
+  level: WeatherAlertLevel;
+  headline: string;
+  description: string;
+  onsetAt?: string;
+  expiresAt?: string;
+  onsetMs: number | null;
+  expiresMs: number | null;
+  areas: ParsedCapArea[];
+}
+
+interface SmnFeedSnapshot {
+  fetchedAt: number;
+  expiresAt: number;
+  feedReachable: boolean;
+  acpGeoItems: Array<{
+    title: string;
+    desc: string;
+    issuedMs: number | null;
+    coords: Array<{ lat: number; lon: number }>;
+  }>;
+  parsedCaps: ParsedSmnCapAlert[];
+  rssTextFallbacks: Array<{
+    title: string;
+    desc: string;
+    level: WeatherAlertLevel;
+  }>;
+}
+
 const reportCache = new Map<string, { expiresAt: number; data: LiveWeatherReport }>();
 const reverseGeoCache = new Map<string, { expiresAt: number; data: ResolvedGeoHints }>();
+let smnFeedSnapshotCache: SmnFeedSnapshot | null = null;
+let smnFeedInFlight: Promise<SmnFeedSnapshot> | null = null;
 
 function median(values: number[]): number | null {
   const valid = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
@@ -461,6 +506,14 @@ function decodeXmlEntities(text: string): string {
   return text
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const cp = parseInt(dec, 10);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+    })
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -488,6 +541,24 @@ function extractAllTags(xml: string, tagName: string): string[] {
   return out;
 }
 
+function extractCapTagText(xml: string, tagName: string): string {
+  const escaped = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`<(?:cap:)?${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:cap:)?${escaped}>`, 'i');
+  const m = xml.match(re);
+  return m ? decodeXmlEntities(m[1]) : '';
+}
+
+function extractCapAllTags(xml: string, tagName: string): string[] {
+  const escaped = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`<(?:cap:)?${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:cap:)?${escaped}>`, 'gi');
+  const out: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    out.push(m[1]);
+  }
+  return out;
+}
+
 function inferSmnLevelFromText(headline: string, severity?: string): WeatherAlertLevel | null {
   const h = headline.toUpperCase();
   if (/\bROJ[OA]\b|\bRED\b/.test(h)) return 'roja';
@@ -499,6 +570,7 @@ function inferSmnLevelFromText(headline: string, severity?: string): WeatherAler
   if (s === 'extreme') return 'roja';
   if (s === 'severe') return 'naranja';
   if (s === 'moderate') return 'amarilla';
+  if (s === 'minor') return 'verde';
   return null;
 }
 
@@ -623,6 +695,449 @@ async function resolveTargetGeoHints(
   return result;
 }
 
+function getArgentinaDateKey(ms: number): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Argentina/Buenos_Aires',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+}
+
+export function parseSmnCapXmlAlert(capXml: string, url = ''): ParsedSmnCapAlert | null {
+  if (!capXml || !capXml.includes('<alert')) return null;
+
+  const status = extractCapTagText(capXml, 'status').toLowerCase();
+  const msgType = extractCapTagText(capXml, 'msgType').toLowerCase();
+  if (status === 'test' || status === 'exercise' || msgType === 'cancel') {
+    return null;
+  }
+
+  const event = extractCapTagText(capXml, 'event');
+  const headline = extractCapTagText(capXml, 'headline') || event || 'Alerta SMN';
+  const description = extractCapTagText(capXml, 'description');
+  const severity = extractCapTagText(capXml, 'severity');
+  const onsetStr = extractCapTagText(capXml, 'onset');
+  const expiresStr = extractCapTagText(capXml, 'expires');
+  const onsetMsParsed = onsetStr ? Date.parse(onsetStr) : NaN;
+  const expiresMsParsed = expiresStr ? Date.parse(expiresStr) : NaN;
+
+  const level = inferSmnLevelFromText(headline, severity) || 'amarilla';
+  if (level === 'verde') {
+    return null;
+  }
+
+  const rawAreas = extractCapAllTags(capXml, 'area');
+  const areaBlocks = rawAreas.length > 0 ? rawAreas : [capXml];
+  const areas: ParsedCapArea[] = [];
+
+  for (const areaXml of areaBlocks) {
+    const areaDesc = extractCapTagText(areaXml, 'areaDesc');
+    const rawPolys = extractCapAllTags(areaXml, 'polygon');
+    const polygons: ParsedCapArea['polygons'] = [];
+
+    for (const polyRaw of rawPolys) {
+      const coords = parseCoordinatePairs(polyRaw);
+      if (coords.length < 3) continue;
+      let minLat = 90;
+      let maxLat = -90;
+      let minLon = 180;
+      let maxLon = -180;
+      for (const pt of coords) {
+        if (pt.lat < minLat) minLat = pt.lat;
+        if (pt.lat > maxLat) maxLat = pt.lat;
+        if (pt.lon < minLon) minLon = pt.lon;
+        if (pt.lon > maxLon) maxLon = pt.lon;
+      }
+      polygons.push({ coords, minLat, maxLat, minLon, maxLon });
+    }
+
+    if (areaDesc || polygons.length > 0) {
+      areas.push({ areaDesc, polygons });
+    }
+  }
+
+  return {
+    url,
+    level,
+    headline,
+    description,
+    onsetAt: onsetStr || undefined,
+    expiresAt: expiresStr || undefined,
+    onsetMs: Number.isFinite(onsetMsParsed) ? onsetMsParsed : null,
+    expiresMs: Number.isFinite(expiresMsParsed) ? expiresMsParsed : null,
+    areas
+  };
+}
+
+function doesParsedCapMatchPoint(
+  parsed: ParsedSmnCapAlert,
+  targetLat: number,
+  targetLon: number,
+  matchesDistrictFn: (txt: string) => boolean
+): boolean {
+  // Fast bounding-box rejection (~0.18 deg padding ~ 18km)
+  const padDeg = 0.2;
+  for (const area of parsed.areas) {
+    for (const poly of area.polygons) {
+      if (
+        targetLat >= poly.minLat - padDeg &&
+        targetLat <= poly.maxLat + padDeg &&
+        targetLon >= poly.minLon - padDeg &&
+        targetLon <= poly.maxLon + padDeg
+      ) {
+        if (isPointNearOrInsidePolygon(targetLat, targetLon, poly.coords, 10)) {
+          return true;
+        }
+      }
+    }
+    if (area.areaDesc && matchesDistrictFn(area.areaDesc)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function deduplicateSmnCapUrls(urls: string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const rawUrl of urls) {
+    const clean = rawUrl.trim();
+    if (!clean.endsWith('.xml')) continue;
+    // SMN mirrors identical polygons under Patagonia/Llanura/Cordillera/Norte/Centro/Litoral/Cuyo
+    const mirrorMatch = clean.match(
+      /\/CAP_(\d+)_([^_]+)_(?:Patagonia|Llanura|Cordillera|Norte|Centro|Litoral|Cuyo|Pampa|NOA|NEA)_alertas_alertas_(\d+)\.xml$/i
+    );
+    const dedupeKey = mirrorMatch ? `${mirrorMatch[1]}_${mirrorMatch[2]}_${mirrorMatch[3]}` : clean;
+    if (!seen.has(dedupeKey)) {
+      seen.set(dedupeKey, clean);
+    }
+  }
+  return Array.from(seen.values());
+}
+
+async function fetchXmlBatchWithConcurrency(
+  urls: string[],
+  concurrency: number,
+  timeoutMs: number
+): Promise<{ docs: Array<{ url: string; xml: string }>; failedUrls: string[] }> {
+  const docs: Array<{ url: string; xml: string }> = [];
+  const failedUrls: string[] = [];
+  let cursor = 0;
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, Math.max(1, urls.length)) }, async () => {
+      while (cursor < urls.length) {
+        const url = urls[cursor++];
+        try {
+          const res = await fetch(url, {
+            headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
+            signal: AbortSignal.timeout(timeoutMs)
+          });
+          if (res.ok) {
+            const xml = await res.text();
+            if (xml) docs.push({ url, xml });
+          } else {
+            failedUrls.push(url);
+          }
+        } catch {
+          failedUrls.push(url);
+        }
+      }
+    })
+  );
+
+  return { docs, failedUrls };
+}
+
+async function buildSmnFeedSnapshot(): Promise<SmnFeedSnapshot> {
+  const [capRssRes, acpGeoRes, acpCapRes] = await Promise.allSettled([
+    fetch(SMN_CAP_AR_FEED, {
+      headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
+      signal: AbortSignal.timeout(5500)
+    }).then((r) => (r.ok ? r.text() : null)),
+    fetch(SMN_ACP_GEORSS, {
+      headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
+      signal: AbortSignal.timeout(5500)
+    }).then((r) => (r.ok ? r.text() : null)),
+    fetch(SMN_ACP_CAP_RSS, {
+      headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
+      signal: AbortSignal.timeout(5500)
+    }).then((r) => (r.ok ? r.text() : null))
+  ]);
+
+  const capRssXml = capRssRes.status === 'fulfilled' ? capRssRes.value : null;
+  const acpGeoXml = acpGeoRes.status === 'fulfilled' ? acpGeoRes.value : null;
+  const acpCapXml = acpCapRes.status === 'fulfilled' ? acpCapRes.value : null;
+  const feedReachable = Boolean(capRssXml || acpGeoXml || acpCapXml);
+
+  const acpGeoItems: SmnFeedSnapshot['acpGeoItems'] = [];
+  if (acpGeoXml) {
+    const items = extractAllTags(acpGeoXml, 'item');
+    for (const itemXml of items) {
+      const title = extractTagText(itemXml, 'title');
+      const desc = extractTagText(itemXml, 'description');
+      const dateStr = extractTagText(itemXml, 'dc:date');
+      const polyStr = extractTagText(itemXml, 'georss:polygon');
+      const issuedMsParsed = dateStr ? Date.parse(dateStr) : NaN;
+      acpGeoItems.push({
+        title,
+        desc,
+        issuedMs: Number.isFinite(issuedMsParsed) ? issuedMsParsed : null,
+        coords: polyStr ? parseCoordinatePairs(polyStr) : []
+      });
+    }
+  }
+
+  const rawCapUrls: string[] = [];
+  const rssTextFallbacks: SmnFeedSnapshot['rssTextFallbacks'] = [];
+
+  for (const rssXml of [acpCapXml, capRssXml]) {
+    if (!rssXml) continue;
+    const items = extractAllTags(rssXml, 'item');
+    for (const itemXml of items) {
+      const title = extractTagText(itemXml, 'title');
+      const desc = extractTagText(itemXml, 'description');
+      const link = extractTagText(itemXml, 'link');
+      if (link && link.endsWith('.xml')) {
+        // Normalize http://forms.smn.gob.ar or ssl.smn.gob.ar links
+        rawCapUrls.push(link);
+        if (link.includes('oladecalor') || /ALERTA\s+(AMARILLA|NARANJA|ROJA)/i.test(title)) {
+          const lvl = inferSmnLevelFromText(`${title} ${desc}`) || 'amarilla';
+          if (lvl !== 'verde') {
+            rssTextFallbacks.push({ title, desc, level: lvl });
+          }
+        }
+      }
+    }
+  }
+
+  const uniqueCapUrls = deduplicateSmnCapUrls(rawCapUrls);
+  const httpsCapUrls = uniqueCapUrls.filter((u) => u.startsWith('https://'));
+
+  const firstPass = await fetchXmlBatchWithConcurrency(httpsCapUrls, 20, 3500);
+  let allDocs = firstPass.docs;
+
+  // Retry once on transient failures with gentler concurrency so no polygon is missed
+  if (firstPass.failedUrls.length > 0 && firstPass.failedUrls.length <= 25) {
+    const retryPass = await fetchXmlBatchWithConcurrency(firstPass.failedUrls, 8, 3000);
+    allDocs = allDocs.concat(retryPass.docs);
+  }
+
+  const parsedCaps: ParsedSmnCapAlert[] = [];
+  for (const doc of allDocs) {
+    const parsed = parseSmnCapXmlAlert(doc.xml, doc.url);
+    if (parsed) {
+      parsedCaps.push(parsed);
+    }
+  }
+
+  const now = Date.now();
+  return {
+    fetchedAt: now,
+    expiresAt: now + 4 * 60 * 1000,
+    feedReachable,
+    acpGeoItems,
+    parsedCaps,
+    rssTextFallbacks
+  };
+}
+
+async function getSmnFeedSnapshot(forceRefresh = false): Promise<SmnFeedSnapshot> {
+  const now = Date.now();
+  if (smnFeedSnapshotCache) {
+    const cacheValid = now < smnFeedSnapshotCache.expiresAt;
+    const tooFreshToForce = forceRefresh && now - smnFeedSnapshotCache.fetchedAt < 45_000;
+    if ((cacheValid && !forceRefresh) || tooFreshToForce) {
+      return smnFeedSnapshotCache;
+    }
+  }
+
+  if (smnFeedInFlight) {
+    return smnFeedInFlight;
+  }
+
+  smnFeedInFlight = buildSmnFeedSnapshot()
+    .then((snap) => {
+      if (snap.feedReachable) {
+        smnFeedSnapshotCache = snap;
+      }
+      return snap;
+    })
+    .finally(() => {
+      smnFeedInFlight = null;
+    });
+
+  return smnFeedInFlight;
+}
+
+export function matchSmnOfficialAlertsForPoint(
+  snapshot: Pick<SmnFeedSnapshot, 'feedReachable' | 'acpGeoItems' | 'parsedCaps' | 'rssTextFallbacks'>,
+  targetLat: number,
+  targetLon: number,
+  isPuntaAltaZone: boolean,
+  districtHints: string[],
+  nowMs = Date.now()
+): SmnOfficialStatus {
+  const matchesDistrict = (txt: string) =>
+    isPuntaAltaZone ? matchesCoronelRosalesText(txt) : matchesAnyDistrictHint(txt, districtHints);
+
+  interface CandidateAlert {
+    level: WeatherAlertLevel;
+    headline: string;
+    description: string;
+    onsetAt?: string;
+    expiresAt?: string;
+    onsetMs: number | null;
+    isActiveNow: boolean;
+    sourceFeed: string;
+  }
+
+  const candidates: CandidateAlert[] = [];
+  const todayArgKey = getArgentinaDateKey(nowMs);
+
+  // 1. SMN Official Avisos a Muy Corto Plazo GeoRSS (valid ~3h from emission)
+  for (const item of snapshot.acpGeoItems) {
+    if (item.issuedMs !== null && nowMs - item.issuedMs > 3.2 * 60 * 60 * 1000) {
+      continue;
+    }
+    const polyMatch =
+      item.coords.length >= 3 && isPointNearOrInsidePolygon(targetLat, targetLon, item.coords, 10);
+    const textMatch = matchesDistrict(`${item.title} ${item.desc}`);
+
+    if (polyMatch || textMatch) {
+      const inferred =
+        inferSmnLevelFromText(`${item.title} ${item.desc}`) ||
+        (/GRANIZO|RAFAGAS/i.test(item.desc) ? 'naranja' : 'amarilla');
+      const expiresIso =
+        item.issuedMs !== null ? new Date(item.issuedMs + 3 * 60 * 60 * 1000).toISOString() : undefined;
+      candidates.push({
+        level: inferred,
+        headline: item.title || 'Aviso Meteorológico a Muy Corto Plazo (SMN)',
+        description: item.desc,
+        expiresAt: expiresIso,
+        onsetMs: item.issuedMs,
+        isActiveNow: true,
+        sourceFeed: 'SMN Avisos a Muy Corto Plazo (GeoRSS)'
+      });
+    }
+  }
+
+  // 2. SMN Official CAP 1.2 Alerts (SAT: Tormentas, Viento, Lluvia, Zonda, Nevada, etc.)
+  for (const parsed of snapshot.parsedCaps) {
+    if (parsed.expiresMs !== null && nowMs > parsed.expiresMs) {
+      continue;
+    }
+
+    // Match SMN "Hoy" map behavior: active right now, starting today (ART), or within next 12 hours
+    const isActiveNow = parsed.onsetMs === null || nowMs >= parsed.onsetMs;
+    const startsToday = parsed.onsetMs !== null && getArgentinaDateKey(parsed.onsetMs) === todayArgKey;
+    const startsWithin12h = parsed.onsetMs !== null && parsed.onsetMs - nowMs <= 12 * 60 * 60 * 1000;
+    if (!isActiveNow && !startsToday && !startsWithin12h) {
+      continue;
+    }
+
+    if (doesParsedCapMatchPoint(parsed, targetLat, targetLon, matchesDistrict)) {
+      candidates.push({
+        level: parsed.level,
+        headline: parsed.headline,
+        description: parsed.description,
+        onsetAt: parsed.onsetAt,
+        expiresAt: parsed.expiresAt,
+        onsetMs: parsed.onsetMs,
+        isActiveNow,
+        sourceFeed: 'SMN Sistema de Alerta Temprana (CAP Oficial)'
+      });
+    }
+  }
+
+  // 3. RSS text fallbacks (e.g. Ola de Calor from forms.smn.gob.ar if http XML isn't fetched)
+  for (const fb of snapshot.rssTextFallbacks) {
+    if (matchesDistrict(`${fb.title} ${fb.desc}`)) {
+      candidates.push({
+        level: fb.level,
+        headline: fb.title,
+        description: fb.desc,
+        onsetMs: null,
+        isActiveNow: true,
+        sourceFeed: 'SMN Feed Oficial CAP'
+      });
+    }
+  }
+
+  if (candidates.length === 0) {
+    return {
+      feedReachable: snapshot.feedReachable,
+      matched: false,
+      level: null,
+      sourceFeed: snapshot.feedReachable ? 'SMN Feed Oficial CAP / ACP' : undefined
+    };
+  }
+
+  // Pick highest severity alert (break ties by active-now first, then earliest onset)
+  candidates.sort((a, b) => {
+    const rankDiff = ALERT_RANK[b.level] - ALERT_RANK[a.level];
+    if (rankDiff !== 0) return rankDiff;
+    if (a.isActiveNow !== b.isActiveNow) return a.isActiveNow ? -1 : 1;
+    return (a.onsetMs ?? 0) - (b.onsetMs ?? 0);
+  });
+
+  const best = candidates[0];
+  const windowFrom = best.onsetAt ? formatArtTime(best.onsetAt) : '';
+  const windowTo = best.expiresAt ? formatArtTime(best.expiresAt) : '';
+  const scheduleTag =
+    windowFrom && windowTo
+      ? best.isActiveNow
+        ? `vigente hasta ${windowTo} hs`
+        : `hoy ${windowFrom} a ${windowTo} hs`
+      : windowTo
+        ? `hasta ${windowTo} hs`
+        : '';
+
+  // Note if there is also an earlier lower-level alert active/scheduled before the peak window
+  const earlierLower = candidates.find(
+    (c) => c !== best && ALERT_RANK[c.level] < ALERT_RANK[best.level] && (c.onsetMs ?? 0) < (best.onsetMs ?? Infinity)
+  );
+  let earlierNote = '';
+  if (earlierLower) {
+    const eFrom = earlierLower.onsetAt ? formatArtTime(earlierLower.onsetAt) : '';
+    const eTo = earlierLower.expiresAt ? formatArtTime(earlierLower.expiresAt) : '';
+    const eLabel =
+      earlierLower.level === 'amarilla'
+        ? 'Amarilla'
+        : earlierLower.level === 'naranja'
+          ? 'Naranja'
+          : earlierLower.level;
+    if (eFrom && eTo) {
+      earlierNote = earlierLower.isActiveNow
+        ? ` · Amarilla vigente ahora hasta ${eTo} hs`
+        : ` · previa ${eLabel} ${eFrom}–${eTo} hs`;
+      if (earlierLower.level !== 'amarilla' && earlierLower.isActiveNow) {
+        earlierNote = ` · ${eLabel} vigente ahora hasta ${eTo} hs`;
+      }
+    }
+  }
+
+  const formattedHeadline = scheduleTag
+    ? `${best.headline} (${scheduleTag}${earlierNote})`
+    : best.headline;
+
+  return {
+    feedReachable: snapshot.feedReachable,
+    matched: true,
+    level: best.level,
+    headline: formattedHeadline,
+    description: best.description,
+    onsetAt: best.onsetAt,
+    expiresAt: best.expiresAt,
+    isScheduledLaterToday: !best.isActiveNow,
+    sourceFeed: best.sourceFeed
+  };
+}
+
 /**
  * Fetches official live SMN public feeds (CAP AR.php + Avisos a Muy Corto Plazo GeoRSS/CAP)
  * to directly verify whether SMN has an active Amarilla / Naranja / Roja warning over ANY coordinate in Argentina.
@@ -631,217 +1146,18 @@ async function fetchOfficialSmnAlerts(
   targetLat: number,
   targetLon: number,
   isPuntaAltaZone: boolean,
-  geoHints: ResolvedGeoHints
+  geoHints: ResolvedGeoHints,
+  forceRefresh = false
 ): Promise<SmnOfficialStatus> {
   try {
-    const [capRssRes, acpGeoRes, acpCapRes] = await Promise.allSettled([
-      fetch(SMN_CAP_AR_FEED, {
-        headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
-        signal: AbortSignal.timeout(4500)
-      }).then((r) => (r.ok ? r.text() : null)),
-      fetch(SMN_ACP_GEORSS, {
-        headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
-        signal: AbortSignal.timeout(4500)
-      }).then((r) => (r.ok ? r.text() : null)),
-      fetch(SMN_ACP_CAP_RSS, {
-        headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
-        signal: AbortSignal.timeout(4500)
-      }).then((r) => (r.ok ? r.text() : null))
-    ]);
-
-    const feedReachable =
-      (capRssRes.status === 'fulfilled' && Boolean(capRssRes.value)) ||
-      (acpGeoRes.status === 'fulfilled' && Boolean(acpGeoRes.value)) ||
-      (acpCapRes.status === 'fulfilled' && Boolean(acpCapRes.value));
-
-    let bestMatch: {
-      level: WeatherAlertLevel;
-      headline: string;
-      description: string;
-      expiresAt?: string;
-      sourceFeed: string;
-    } | null = null;
-
-    const considerCandidate = (cand: {
-      level: WeatherAlertLevel;
-      headline: string;
-      description: string;
-      expiresAt?: string;
-      sourceFeed: string;
-    }) => {
-      if (!bestMatch || ALERT_RANK[cand.level] > ALERT_RANK[bestMatch.level]) {
-        bestMatch = cand;
-      }
-    };
-
-    const matchesDistrict = (txt: string) =>
-      isPuntaAltaZone ? matchesCoronelRosalesText(txt) : matchesAnyDistrictHint(txt, geoHints.districtHints);
-
-    // 1. Parse SMN Official Avisos a Muy Corto Plazo GeoRSS (live active storm polygons across ALL Argentina)
-    let matchedAcpGeoDistrict = false;
-    if (acpGeoRes.status === 'fulfilled' && acpGeoRes.value) {
-      const nowMs = Date.now();
-      const items = extractAllTags(acpGeoRes.value, 'item');
-      for (const itemXml of items) {
-        const title = extractTagText(itemXml, 'title');
-        const desc = extractTagText(itemXml, 'description');
-        const dateStr = extractTagText(itemXml, 'dc:date');
-        const polyStr = extractTagText(itemXml, 'georss:polygon');
-
-        // SMN Short-term warnings (ACPs) are valid up to 3 hours from emission
-        if (dateStr) {
-          const issuedMs = Date.parse(dateStr);
-          if (Number.isFinite(issuedMs) && nowMs - issuedMs > 3.2 * 60 * 60 * 1000) {
-            continue;
-          }
-        }
-
-        const coords = polyStr ? parseCoordinatePairs(polyStr) : [];
-        const polyMatch =
-          coords.length >= 3 && isPointNearOrInsidePolygon(targetLat, targetLon, coords, 10);
-        const textMatch = matchesDistrict(`${title} ${desc}`);
-
-        if (polyMatch || textMatch) {
-          matchedAcpGeoDistrict = true;
-          const inferred =
-            inferSmnLevelFromText(`${title} ${desc}`) ||
-            (/GRANIZO|RAFAGAS/i.test(desc) ? 'naranja' : 'amarilla');
-          const expiresIso = dateStr
-            ? new Date(Date.parse(dateStr) + 3 * 60 * 60 * 1000).toISOString()
-            : undefined;
-          considerCandidate({
-            level: inferred,
-            headline: title || 'Aviso Meteorológico a Muy Corto Plazo (SMN)',
-            description: desc,
-            expiresAt: expiresIso,
-            sourceFeed: 'SMN Avisos a Muy Corto Plazo (GeoRSS)'
-          });
-        }
-      }
-    }
-
-    // 2. Collect candidate official CAP XML URLs from both AR.php and rss_acpCAP.xml
-    const capUrlSet = new Set<string>();
-    const collectCapCandidates = (rssXml: string | null, limit: number) => {
-      if (!rssXml) return;
-      const items = extractAllTags(rssXml, 'item');
-      for (const itemXml of items) {
-        if (capUrlSet.size >= limit) break;
-        const title = extractTagText(itemXml, 'title');
-        const desc = extractTagText(itemXml, 'description');
-        const link = extractTagText(itemXml, 'link');
-        if (!link || !link.endsWith('.xml')) continue;
-        const combined = `${title} ${desc}`;
-        if (
-          matchesDistrict(combined) ||
-          matchesAnyProvinceHint(combined, geoHints.provinceHints) ||
-          matchedAcpGeoDistrict ||
-          !desc
-        ) {
-          capUrlSet.add(link);
-        }
-      }
-    };
-
-    if (capRssRes.status === 'fulfilled') collectCapCandidates(capRssRes.value, 8);
-    if (acpCapRes.status === 'fulfilled') collectCapCandidates(acpCapRes.value, 12);
-
-    if (capUrlSet.size > 0) {
-      const capXmlResults = await Promise.allSettled(
-        Array.from(capUrlSet)
-          .slice(0, 6)
-          .map((u) =>
-            fetch(u, {
-              headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2' },
-              signal: AbortSignal.timeout(3500)
-            }).then((r) => (r.ok ? r.text() : null))
-          )
-      );
-
-      const nowMs = Date.now();
-      for (const capRes of capXmlResults) {
-        if (capRes.status !== 'fulfilled' || !capRes.value) continue;
-        const capXml = capRes.value;
-        const expiresStr = extractTagText(capXml, 'cap:expires');
-        if (expiresStr) {
-          const expMs = Date.parse(expiresStr);
-          if (Number.isFinite(expMs) && nowMs > expMs) continue;
-        }
-        const headline = extractTagText(capXml, 'cap:headline') || extractTagText(capXml, 'cap:event');
-        const desc = extractTagText(capXml, 'cap:description');
-        const severity = extractTagText(capXml, 'cap:severity');
-
-        const areas = extractAllTags(capXml, 'cap:area');
-        let matchedThisCap = false;
-
-        if (areas.length > 0) {
-          for (const areaXml of areas) {
-            const areaDesc = extractTagText(areaXml, 'cap:areaDesc');
-            const polys = extractAllTags(areaXml, 'cap:polygon');
-            let polyMatched = false;
-            let hadPoly = false;
-            for (const polyRaw of polys) {
-              const coords = parseCoordinatePairs(polyRaw);
-              if (coords.length >= 3) {
-                hadPoly = true;
-                if (isPointNearOrInsidePolygon(targetLat, targetLon, coords, 10)) {
-                  polyMatched = true;
-                  break;
-                }
-              }
-            }
-            if (polyMatched || (!hadPoly && matchesDistrict(areaDesc)) || matchesDistrict(areaDesc)) {
-              matchedThisCap = true;
-              break;
-            }
-          }
-        } else {
-          const areaDesc = extractTagText(capXml, 'cap:areaDesc');
-          const capPoly = extractTagText(capXml, 'cap:polygon');
-          const coords = capPoly ? parseCoordinatePairs(capPoly) : [];
-          const polyMatch =
-            coords.length >= 3 && isPointNearOrInsidePolygon(targetLat, targetLon, coords, 10);
-          matchedThisCap = polyMatch || matchesDistrict(areaDesc);
-        }
-
-        if (matchedThisCap) {
-          const lvl = inferSmnLevelFromText(headline, severity) || 'amarilla';
-          considerCandidate({
-            level: lvl,
-            headline,
-            description: desc,
-            expiresAt: expiresStr || undefined,
-            sourceFeed: 'SMN Feed Oficial CAP'
-          });
-        }
-      }
-    }
-
-    if (bestMatch) {
-      const m = bestMatch as {
-        level: WeatherAlertLevel;
-        headline: string;
-        description: string;
-        expiresAt?: string;
-        sourceFeed: string;
-      };
-      return {
-        feedReachable,
-        matched: true,
-        level: m.level,
-        headline: m.headline,
-        description: m.description,
-        expiresAt: m.expiresAt,
-        sourceFeed: m.sourceFeed
-      };
-    }
-
-    return {
-      feedReachable,
-      matched: false,
-      level: null,
-      sourceFeed: feedReachable ? 'SMN Feed Oficial CAP / ACP' : undefined
-    };
+    const snapshot = await getSmnFeedSnapshot(forceRefresh);
+    return matchSmnOfficialAlertsForPoint(
+      snapshot,
+      targetLat,
+      targetLon,
+      isPuntaAltaZone,
+      geoHints.districtHints
+    );
   } catch {
     return {
       feedReachable: false,
@@ -865,6 +1181,7 @@ export function evaluateAlertLevel(params: {
   sigmetText?: string;
   smnOfficialLevel?: WeatherAlertLevel | null;
   smnOfficialHeadline?: string;
+  smnOfficialDescription?: string;
   locationLabel?: string;
   regionLabel?: string;
   isTravelingLocation?: boolean;
@@ -889,6 +1206,7 @@ export function evaluateAlertLevel(params: {
     sigmetText,
     smnOfficialLevel,
     smnOfficialHeadline,
+    smnOfficialDescription,
     locationLabel = 'Punta Alta',
     regionLabel = 'Punta Alta, Puerto Belgrano y Pehuen Co',
     isTravelingLocation = false,
@@ -924,10 +1242,13 @@ export function evaluateAlertLevel(params: {
   ) {
     return {
       level: 'roja',
-      title: '🔴 ALERTA ROJA · FENÓMENO METEOROLÓGICO EXTREMO',
+      title:
+        smnOfficialLevel === 'roja' && smnOfficialHeadline
+          ? '🔴 ALERTA ROJA · AVISO OFICIAL SMN'
+          : '🔴 ALERTA ROJA · FENÓMENO METEOROLÓGICO EXTREMO',
       detail:
         smnOfficialLevel === 'roja' && smnOfficialHeadline
-          ? `Aviso oficial del SMN activo para ${locationLabel}: ${smnOfficialHeadline}. Viento ${Math.round(windSpeed)} km/h (ráfagas de ${Math.round(effectivePeakGust)} km/h).`
+          ? `Aviso oficial del SMN para ${locationLabel}: ${smnOfficialHeadline}. ${smnOfficialDescription ? `${smnOfficialDescription} ` : ''}Condición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas de ${Math.round(effectivePeakGust)} km/h).`
           : `Condición severa detectada en ${zoneText} (${Math.round(windSpeed)} km/h de viento, ráfagas de hasta ${Math.round(effectivePeakGust)} km/h${sigmetText ? `, aviso aéreo activo: ${sigmetText}` : ''}). Alto riesgo de caída de cables, árboles y daños.`,
       recommendations: [
         'Permanecé a resguardo en una construcción sólida y lejos de ventanas.',
@@ -951,10 +1272,13 @@ export function evaluateAlertLevel(params: {
   if (smnOfficialLevel === 'naranja' || smnOrangeBySurface) {
     return {
       level: 'naranja',
-      title: '🟠 ALERTA NARANJA · TORMENTAS FUERTES O VIENTOS INTENSOS',
+      title:
+        smnOfficialLevel === 'naranja' && smnOfficialHeadline
+          ? '🟠 ALERTA NARANJA · AVISO OFICIAL SMN'
+          : '🟠 ALERTA NARANJA · TORMENTAS FUERTES O VIENTOS INTENSOS',
       detail:
         smnOfficialLevel === 'naranja' && smnOfficialHeadline
-          ? `Aviso oficial del SMN activo para ${locationLabel}: ${smnOfficialHeadline}. Viento ${Math.round(windSpeed)} km/h (ráfagas de ${Math.round(effectivePeakGust)} km/h).`
+          ? `Aviso oficial del SMN para ${locationLabel}: ${smnOfficialHeadline}. ${smnOfficialDescription ? `${smnOfficialDescription} ` : ''}Medición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas de ${Math.round(effectivePeakGust)} km/h).`
           : `Se registran vientos de ${Math.round(windSpeed)} km/h (ráfagas de ${Math.round(effectivePeakGust)} km/h)${hasMetarStorm ? ` y tormenta fuerte en estación ${stationCode}` : ''}${precipitation > 0 ? ` con ${precipitation} mm` : ''} en ${locationLabel}. Seguí el parte oficial del SMN.`,
       recommendations: [
         'Asegurá chapas, macetas, toldos y objetos sueltos en patios o balcones.',
@@ -1002,7 +1326,7 @@ export function evaluateAlertLevel(params: {
               : '🟡 ALERTA AMARILLA · RÁFAGAS O LLUVIAS INTENSAS',
       detail:
         smnOfficialLevel === 'amarilla' && smnOfficialHeadline
-          ? `${smnOfficialHeadline} (${locationLabel}). Viento actual ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(effectivePeakGust)} km/h). Verificá smn.gob.ar/alertas.`
+          ? `Aviso oficial del SMN para ${locationLabel}: ${smnOfficialHeadline}. ${smnOfficialDescription ? `${smnOfficialDescription} ` : ''}Medición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(effectivePeakGust)} km/h).`
           : activeStormWithImpact || sigmetWithLocalActivity
             ? `Condiciones de tormenta en ${locationLabel} (ráfagas de ${Math.round(effectivePeakGust)} km/h, viento sostenido ${Math.round(windSpeed)} km/h${precipitation > 0 ? `, lluvia ${precipitation} mm` : ''}). Parámetros compatibles con Alerta Amarilla del SMN.`
             : extremeThermal
@@ -1086,7 +1410,7 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
   const metNoUrl = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${targetLat.toFixed(4)}&lon=${targetLon.toFixed(4)}`;
 
   const [smnAlertsRes, metarRes, tafRes, sigmetRes, omBestRes, omIconRes, omGfsRes, metNoRes] = await Promise.allSettled([
-    fetchOfficialSmnAlerts(targetLat, targetLon, isPuntaAltaZone, geoHints),
+    fetchOfficialSmnAlerts(targetLat, targetLon, isPuntaAltaZone, geoHints, Boolean(query.forceRefresh)),
     fetch(metarUrl, { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
     fetch(tafUrl, { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
     fetch(sigmetUrl, { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
@@ -1414,6 +1738,7 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
     sigmetText,
     smnOfficialLevel: smnOfficialStatus.matched ? smnOfficialStatus.level : null,
     smnOfficialHeadline: smnOfficialStatus.headline,
+    smnOfficialDescription: smnOfficialStatus.description,
     locationLabel: geoHints.locationLabel,
     regionLabel: geoHints.regionLabel,
     isTravelingLocation: !isPuntaAltaZone,

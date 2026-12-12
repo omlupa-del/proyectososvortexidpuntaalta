@@ -2,7 +2,8 @@ import {
   fetchDutySchedulesFromFirestore,
   saveDutyScheduleToFirestore,
   deleteDutyScheduleFromFirestore,
-  saveBulkDutySchedulesToFirestore
+  saveBulkDutySchedulesToFirestore,
+  type DutyScheduleDoc
 } from '../firebase/firestoreService';
 
 export interface Pharmacy {
@@ -939,6 +940,107 @@ export function getDutyPharmaciesForDate(
 
   const offset = Math.round((base.getTime() - activeStart.getTime()) / (1000 * 60 * 60 * 24));
   return resolveDutyByShiftStart(base, offset, nowPa);
+}
+
+export type DutyDaySource = 'override' | 'official' | 'rotation';
+
+export interface DutyMonthDayBreakdown {
+  dateKey: string;
+  dayNumber: number;
+  weekdayShort: string;
+  pharmacyIds: string[];
+  basePharmacyIds: string[];
+  baseSource: 'official' | 'rotation';
+  activeSource: DutyDaySource;
+  hasOverride: boolean;
+  isModifiedFromBase: boolean;
+  isSyncedInCloud: boolean;
+  cloudUpdatedAt: string | null;
+  isPendingSync: boolean;
+  isActiveShiftNow: boolean;
+}
+
+/**
+ * Builds a complete day-by-day audit breakdown for any month/year,
+ * comparing active overrides vs. official/base rotation and Firestore sync state.
+ */
+export function getDutyMonthBreakdown(
+  year: number,
+  month: number,
+  cloudDocs: DutyScheduleDoc[] = []
+): DutyMonthDayBreakdown[] {
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const overrides = getCustomDutyOverrides();
+  const meta = loadDutySyncMeta();
+  const activeShiftNow = getDutyPharmaciesForShiftOffset(0);
+
+  const cloudByDate = new Map<string, DutyScheduleDoc>();
+  for (const docItem of cloudDocs) {
+    if (docItem?.dateKey) {
+      cloudByDate.set(docItem.dateKey, docItem);
+    }
+  }
+
+  const rows: DutyMonthDayBreakdown[] = [];
+  for (let day = 1; day <= daysInMonth; day++) {
+    const shiftStart = new Date(year, month - 1, day, 12, 0, 0, 0);
+    const mStr = String(month).padStart(2, '0');
+    const dStr = String(day).padStart(2, '0');
+    const dateKey = `${year}-${mStr}-${dStr}`;
+    const monthDayKey = `2026-${mStr}-${dStr}`;
+
+    let basePharmacyIds: string[];
+    let baseSource: 'official' | 'rotation';
+    if (TURNOS_PUNTA_ALTA[dateKey]) {
+      basePharmacyIds = [...TURNOS_PUNTA_ALTA[dateKey]];
+      baseSource = 'official';
+    } else if (TURNOS_PUNTA_ALTA[monthDayKey]) {
+      basePharmacyIds = [...TURNOS_PUNTA_ALTA[monthDayKey]];
+      baseSource = 'official';
+    } else {
+      const dayEpoch = Math.floor(shiftStart.getTime() / (1000 * 60 * 60 * 24));
+      const pairIndex = Math.abs(dayEpoch) % PUNTA_ALTA_ROTATION_PAIRS.length;
+      basePharmacyIds = [...PUNTA_ALTA_ROTATION_PAIRS[pairIndex]];
+      baseSource = 'rotation';
+    }
+
+    const overrideIds =
+      Array.isArray(overrides[dateKey]) && overrides[dateKey].length > 0
+        ? [...overrides[dateKey]]
+        : null;
+    const hasOverride = Boolean(overrideIds);
+    const pharmacyIds = overrideIds || basePharmacyIds;
+    const activeSource: DutyDaySource = hasOverride ? 'override' : baseSource;
+
+    const normalizedActive = [...pharmacyIds].sort().join(',');
+    const normalizedBase = [...basePharmacyIds].sort().join(',');
+    const isModifiedFromBase = hasOverride && normalizedActive !== normalizedBase;
+
+    const cloudDoc = cloudByDate.get(dateKey);
+    const isPendingSync = Boolean(meta.pendingUpserts[dateKey] || meta.pendingDeletes[dateKey]);
+    const weekdayShort = shiftStart
+      .toLocaleDateString('es-AR', { weekday: 'short' })
+      .replace('.', '')
+      .slice(0, 3);
+
+    rows.push({
+      dateKey,
+      dayNumber: day,
+      weekdayShort: weekdayShort.charAt(0).toUpperCase() + weekdayShort.slice(1),
+      pharmacyIds,
+      basePharmacyIds,
+      baseSource,
+      activeSource,
+      hasOverride,
+      isModifiedFromBase,
+      isSyncedInCloud: Boolean(cloudDoc),
+      cloudUpdatedAt: cloudDoc?.updatedAt || null,
+      isPendingSync,
+      isActiveShiftNow: activeShiftNow.dateKey === dateKey
+    });
+  }
+
+  return rows;
 }
 
 // Emergency Services in Punta Alta
