@@ -216,7 +216,7 @@ const ROOT = path.resolve(__dirname, '..');
   assert.ok(pYellow.description.includes('área será'), 'Numeric XML entities must decode properly');
 
   const nowMorningMs = Date.parse('2026-12-12T08:55:00-03:00');
-  const match = matchSmnOfficialAlertsForPoint(
+  const matchMorning = matchSmnOfficialAlertsForPoint(
     {
       feedReachable: true,
       acpGeoItems: [],
@@ -229,9 +229,88 @@ const ROOT = path.resolve(__dirname, '..');
     ['coronel rosales', 'punta alta'],
     nowMorningMs
   );
-  assert.equal(match.matched, true, 'SMN CAP polygon covering Punta Alta today must match');
-  assert.equal(match.level, 'naranja', 'Highest SMN level for today (Naranja 21:00) must take precedence and ignore +48h Extreme');
-  assert.ok(match.headline?.includes('21:00'), 'Matched SMN headline should display today schedule');
+  assert.equal(matchMorning.matched, true, 'SMN CAP polygon covering Punta Alta today must match');
+  assert.equal(matchMorning.level, 'amarilla', 'Morning match must surface earliest active/upcoming phase (Amarilla 15:00), not jump to late-night Naranja');
+  assert.ok(matchMorning.upcomingNote?.includes('Naranja'), 'Morning match should note upcoming Naranja transition');
+
+  // Exact regression test: Amarilla active RIGHT NOW (17:30) while Naranja starts at 21:00 must report AMARILLA now
+  const nowActiveYellowMs = Date.parse('2026-12-12T17:30:00-03:00');
+  const matchActiveYellow = matchSmnOfficialAlertsForPoint(
+    {
+      feedReachable: true,
+      acpGeoItems: [],
+      parsedCaps: [pYellow, pOrange, pFuture],
+      rssTextFallbacks: []
+    },
+    -38.885,
+    -62.0736,
+    true,
+    ['coronel rosales', 'punta alta'],
+    nowActiveYellowMs
+  );
+  assert.equal(matchActiveYellow.level, 'amarilla', 'Currently active Amarilla window MUST NOT be overridden by future Naranja window');
+  assert.ok(matchActiveYellow.upcomingNote?.includes('21:00'), 'Active Amarilla should mention upcoming Naranja at 21:00');
+
+  // When Naranja IS active right now (22:00), it must report NARANJA
+  const nowActiveOrangeMs = Date.parse('2026-12-12T22:00:00-03:00');
+  const matchActiveOrange = matchSmnOfficialAlertsForPoint(
+    {
+      feedReachable: true,
+      acpGeoItems: [],
+      parsedCaps: [pYellow, pOrange, pFuture],
+      rssTextFallbacks: []
+    },
+    -38.885,
+    -62.0736,
+    true,
+    ['coronel rosales', 'punta alta'],
+    nowActiveOrangeMs
+  );
+  assert.equal(matchActiveOrange.level, 'naranja', 'Active Naranja window at 22:00 must report Naranja');
+
+  // Neighboring district polygon 4 km west (Bahia Blanca border) must NOT bleed onto Punta Alta
+  const neighborDistrictOrangeXml = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <status>Actual</status><msgType>Alert</msgType>
+    <info><event>Tormentas</event><severity>Severe</severity>
+      <onset>2026-12-12T15:00:00-03:00</onset><expires>2026-12-12T23:59:59-03:00</expires>
+      <headline>Tormentas</headline>
+      <area><areaDesc>Bahia Blanca</areaDesc><polygon>-38.60,-62.60 -38.60,-62.12 -38.95,-62.12 -38.95,-62.60</polygon></area>
+    </info>
+  </alert>`;
+  const pNeighbor = parseSmnCapXmlAlert(neighborDistrictOrangeXml, 'neighbor.xml');
+  assert.ok(pNeighbor);
+  const noBleedMatch = matchSmnOfficialAlertsForPoint(
+    {
+      feedReachable: true,
+      acpGeoItems: [],
+      parsedCaps: [pNeighbor],
+      rssTextFallbacks: []
+    },
+    -38.885,
+    -62.0736,
+    true,
+    ['coronel rosales', 'punta alta'],
+    nowActiveYellowMs
+  );
+  assert.equal(noBleedMatch.matched, false, 'Neighboring partido Naranja polygon 4km west must NOT bleed onto Punta Alta');
+
+  // Official SMN Amarilla must NOT be escalated to Naranja by 84 km/h airport gust
+  const smnYellowRespected = evaluateAlertLevel({
+    temperature: 23,
+    apparentTemperature: 23,
+    windSpeed: 48,
+    windGusts: 84,
+    weatherCode: 95,
+    precipitation: 18,
+    metarHazards: ['thunderstorm'],
+    tafHasThunderstormNow: true,
+    tafMaxGustKmh: 84,
+    sigmetSeverity: 'convective',
+    smnOfficialLevel: 'amarilla',
+    smnOfficialHeadline: 'Tormentas (vigente ahora hasta 20:59 hs)'
+  });
+  assert.equal(smnYellowRespected.level, 'amarilla', 'Official SMN Amarilla must remain Amarilla even with 84 km/h gusts');
 
   const outsideMatch = matchSmnOfficialAlertsForPoint(
     {

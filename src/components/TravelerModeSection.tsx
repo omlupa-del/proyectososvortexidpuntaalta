@@ -21,6 +21,8 @@ import {
 import {
   Coordinates,
   DEFAULT_PUNTA_ALTA_COORDS,
+  calculateDistanceKm,
+  calculateHaversineDistanceMeters,
   estimateCoordsFromPuntaAltaAddress,
   isVerifiedEmergencyCoords,
   isCoarseLocation,
@@ -127,13 +129,6 @@ const DEFAULT_CHECKLIST = [
   { id: 'kit', label: 'Botiquín, balizas, chaleco refractario y matafuego', checked: false }
 ];
 
-const QUICK_TEST_CITIES = [
-  { id: 'punta-alta', label: 'Punta Alta (probar acá)', query: 'Punta Alta, Buenos Aires' },
-  { id: 'bahia-blanca', label: 'Bahía Blanca', query: 'Bahía Blanca, Buenos Aires' },
-  { id: 'monte-hermoso', label: 'Monte Hermoso', query: 'Monte Hermoso, Buenos Aires' },
-  { id: 'pehuen-co', label: 'Pehuén-Có', query: 'Pehuén-Có, Buenos Aires' }
-];
-
 function parseTravelerSearchIntent(raw: string): {
   category: TravelerServiceCategory | null;
   remainingLocality: string;
@@ -195,7 +190,6 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   gpsStatus,
   medicalRecord,
   onOpenQrModal,
-  isOperatorOrTestMode = false,
   onTravelerWeatherTargetChange
 }) => {
   // Only accept device coords that are genuinely accurate (reject coarse >1500m ISP/IP guesses automatically)
@@ -257,10 +251,37 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   const hasRecord = hasCompletePersonalFicha(medicalRecord);
   const missingFichaFields = getMissingCoreFichaFields(medicalRecord);
 
-  // Active reference coordinate: user's explicit city/zone selection takes precedence if active, otherwise accurate device GPS
+  // Active reference coordinate: real GPS governs user's real location; manualOrigin is only a consulted destination or offline fallback
   const activeCoords = manualOrigin?.coords || accurateDeviceCoords;
   const activePlace = manualOrigin?.place || resolvedPlace;
   const freshness = !manualOrigin && accurateDeviceCoords ? getCoordsFreshnessInfo(accurateDeviceCoords) : null;
+  const remoteGapKm =
+    manualOrigin && accurateDeviceCoords
+      ? Math.round(
+          calculateDistanceKm(
+            accurateDeviceCoords.lat,
+            accurateDeviceCoords.lng,
+            manualOrigin.coords.lat,
+            manualOrigin.coords.lng
+          )
+        )
+      : 0;
+  const isConsultingRemoteCity = Boolean(manualOrigin && accurateDeviceCoords && remoteGapKm >= 2);
+  const realGpsPlaceLabel =
+    resolvedPlace?.locality ||
+    (accurateDeviceCoords && isWithinPuntaAltaArea(accurateDeviceCoords) ? 'Punta Alta' : 'tu ubicación actual');
+
+  const getRealDistanceMeters = (item: NearbyServiceResult): number => {
+    if (accurateDeviceCoords) {
+      return calculateHaversineDistanceMeters(
+        accurateDeviceCoords.lat,
+        accurateDeviceCoords.lng,
+        item.lat,
+        item.lng
+      );
+    }
+    return item.distMeters;
+  };
 
   // Resolve city/province for coarse hint so desktop/indoor users can optionally use it in 1 click
   useEffect(() => {
@@ -277,10 +298,34 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     };
   }, [isExpanded, coarseHintCoords?.lat, coarseHintCoords?.lng, Boolean(accurateDeviceCoords), Boolean(manualOrigin)]);
 
+  // Keep GPS resolvedPlace updated when accurateDeviceCoords changes (even while exploring another city)
+  useEffect(() => {
+    if (!isExpanded || !accurateDeviceCoords) {
+      if (!accurateDeviceCoords) setResolvedPlace(null);
+      return;
+    }
+    if (isWithinPuntaAltaArea(accurateDeviceCoords)) {
+      setResolvedPlace({
+        displayLabel: 'Punta Alta, Buenos Aires',
+        searchLocality: 'Punta Alta, Buenos Aires, Argentina',
+        locality: 'Punta Alta',
+        state: 'Buenos Aires',
+        road: ''
+      });
+      return;
+    }
+    let active = true;
+    reverseGeocodeDetailedLocation(accurateDeviceCoords).then((info) => {
+      if (active && info) setResolvedPlace(info);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isExpanded, accurateDeviceCoords?.lat, accurateDeviceCoords?.lng]);
+
   // Automatically resolve locality/province AND load all 4 service categories whenever activeCoords updates
   useEffect(() => {
     if (!isExpanded || !activeCoords) {
-      if (!manualOrigin) setResolvedPlace(null);
       setOverviewServices(EMPTY_OVERVIEW);
       setOverviewDone(false);
       return;
@@ -289,7 +334,6 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     let active = true;
     setIsLoadingOverview(true);
     setOverviewDone(false);
-    if (!manualOrigin) setResolvedPlace(null);
 
     fetchTravelerOverview(activeCoords)
       .then((res) => {
@@ -331,9 +375,13 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
       source: manualOrigin ? 'traveler' : 'gps'
     };
 
-    if (!isWithinPuntaAltaArea(activeCoords)) {
+    // Main top weather card always stays locked to real GPS when GPS is available;
+    // only forward manual destination if user has no GPS signal at all.
+    if (accurateDeviceCoords) {
+      onTravelerWeatherTargetChange?.(null);
+    } else if (!isWithinPuntaAltaArea(activeCoords)) {
       onTravelerWeatherTargetChange?.(target);
-    } else if (!isOutsidePuntaAlta) {
+    } else {
       onTravelerWeatherTargetChange?.(null);
     }
 
@@ -420,7 +468,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     }
   };
 
-  const activatePuntaAltaTestOrigin = (targetCategory?: TravelerServiceCategory | null) => {
+  const activatePuntaAltaHomeOrigin = (targetCategory?: TravelerServiceCategory | null) => {
     const puntaAltaPlace: ResolvedPlaceInfo = {
       displayLabel: 'Punta Alta, Buenos Aires',
       searchLocality: 'Punta Alta, Buenos Aires, Argentina',
@@ -437,33 +485,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
       },
       place: puntaAltaPlace
     });
-    setResolvedPlace(puntaAltaPlace);
     setSelectedCategory(targetCategory || selectedCategory || 'fuel');
-  };
-
-  const handleSelectQuickCity = async (city: { id: string; label: string; query: string }) => {
-    playChirp('click');
-    setCitySearchError('');
-    if (city.id === 'punta-alta') {
-      playChirp('success');
-      activatePuntaAltaTestOrigin(selectedCategory || 'hospital');
-      return;
-    }
-    setCustomCityQuery(city.query);
-    setIsLocatingCity(true);
-    try {
-      const hit = await geocodeAnyCityOrPlace(city.query);
-      if (hit) {
-        playChirp('success');
-        setManualOrigin(hit);
-        setResolvedPlace(hit.place);
-        if (!selectedCategory) setSelectedCategory('hospital');
-      } else {
-        setCitySearchError('No pudimos ubicar esa localidad en este momento.');
-      }
-    } finally {
-      setIsLocatingCity(false);
-    }
   };
 
   const savedDomicilioCoords = medicalRecord?.domicilio
@@ -489,7 +511,6 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
       },
       place: domPlace
     });
-    setResolvedPlace(domPlace);
     setSelectedCategory(targetCategory || selectedCategory || 'pharmacy');
   };
 
@@ -523,7 +544,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
           return;
         }
         playChirp('success');
-        activatePuntaAltaTestOrigin(intent.category);
+        activatePuntaAltaHomeOrigin(intent.category);
         return;
       }
     }
@@ -558,7 +579,6 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
         },
         place: localPlace
       });
-      setResolvedPlace(localPlace);
       if (intent.category) {
         setSelectedCategory(intent.category);
       } else if (!selectedCategory) {
@@ -573,7 +593,6 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
       if (hit) {
         playChirp('success');
         setManualOrigin(hit);
-        setResolvedPlace(hit.place);
         if (intent.category) {
           setSelectedCategory(intent.category);
         } else if (!selectedCategory) {
@@ -607,7 +626,6 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
       coords: { ...coarseHintCoords, source: 'manual', timestamp: Date.now(), label: fallbackLabel },
       place: fallbackPlace
     });
-    setResolvedPlace(fallbackPlace);
     if (!selectedCategory) setSelectedCategory('hospital');
   };
 
@@ -668,21 +686,21 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
           : '';
     const waNum = rawNum ? formatWhatsAppNumber(rawNum) : '';
 
+    const sosOrRealCoords = accurateDeviceCoords || activeCoords;
     let text = '';
     if (mode === 'sos') {
-      text = buildSosMessage(medicalRecord, activeCoords, coarseHintCoords);
+      text = buildSosMessage(medicalRecord, sosOrRealCoords, coarseHintCoords);
     } else {
       const travelerName = medicalRecord?.nombre ? ` (${medicalRecord.nombre})` : '';
-      const placeNote =
-        activePlace?.displayLabel ||
-        customCityQuery.trim() ||
-        'en ruta';
+      const placeNote = accurateDeviceCoords
+        ? resolvedPlace?.displayLabel || realGpsPlaceLabel
+        : activePlace?.displayLabel || customCityQuery.trim() || 'en ruta';
       const lines = [
         `🧭 *AVISO DE VIAJE · VORTEX ID${travelerName}*`,
         `✅ Te comparto mi ubicación actual (${placeNote}):`
       ];
-      if (activeCoords) {
-        lines.push(`https://www.google.com/maps?q=${activeCoords.lat},${activeCoords.lng}`);
+      if (sosOrRealCoords) {
+        lines.push(`https://www.google.com/maps?q=${sosOrRealCoords.lat},${sosOrRealCoords.lng}`);
       } else {
         lines.push('📍 GPS exacto sin señal en este momento (aviso enviado desde la app).');
       }
@@ -736,19 +754,19 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
               MODO VIAJERO · ASISTENCIA EN TODO EL PAÍS
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] mt-0.5 leading-snug">
-              {isOperatorOrTestMode
-                ? 'Podés probarlo acá mismo en Punta Alta o en cualquier ciudad del país para ubicar hospitales, salas, farmacias, comisarías y estaciones de servicio reales'
-                : 'Detecta hospitales, salas médicas, farmacias, comisarías y estaciones de servicio reales en cualquier ciudad o ruta del país según tu ubicación'}
+              Funciona con tu GPS real donde estés para mostrarte guardias médicas, farmacias, comisarías y combustible reales a tu alrededor en cualquier ciudad o ruta del país
             </p>
             {(isOutsidePuntaAlta || isExpanded) && (
               <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 mt-1">
-                {locationHeadline
-                  ? `Zona activa: ${locationHeadline}`
-                  : isOutsidePuntaAlta
-                    ? 'En viaje · Radar nacional activo'
-                    : isOperatorOrTestMode
-                      ? 'Listo para probar en Punta Alta o simular otra localidad'
-                      : 'Cobertura nacional en rutas, ciudades y localidades'}
+                {manualOrigin
+                  ? isConsultingRemoteCity
+                    ? `Tu GPS real está en ${realGpsPlaceLabel} · Consultando servicios en ${locationHeadline || manualOrigin.place.displayLabel} (a ~${remoteGapKm} km)`
+                    : `Ubicación ingresada: ${locationHeadline || manualOrigin.place.displayLabel}`
+                  : locationHeadline
+                    ? `GPS real activo en: ${locationHeadline}`
+                    : isOutsidePuntaAlta
+                      ? 'En viaje · GPS real activo en todo el país'
+                      : 'Cobertura nacional en rutas, ciudades y localidades según tu GPS'}
               </p>
             )}
           </div>
@@ -777,7 +795,11 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
             <div className="flex flex-col items-center text-center gap-2">
               <div className="w-full flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center">
                 <span className="text-[11px] font-bold text-sky-700 dark:text-cyan-300 shrink-0">
-                  {manualOrigin ? 'Localidad fijada:' : 'Tu ubicación detectada:'}
+                  {manualOrigin
+                    ? isConsultingRemoteCity
+                      ? 'Destino consultado:'
+                      : 'Ubicación ingresada:'
+                    : 'Tu GPS físico en vivo:'}
                 </span>
                 {manualOrigin ? (
                   <p className="text-xs font-semibold text-sky-800 dark:text-cyan-200 flex flex-wrap items-center justify-center gap-x-1.5">
@@ -826,6 +848,26 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 )}
               </div>
 
+              {isConsultingRemoteCity && manualOrigin && (
+                <div className="w-full p-2.5 rounded-xl bg-sky-50 dark:bg-[#081a42] border border-sky-300 dark:border-cyan-500/40 text-sky-950 dark:text-cyan-100 text-[11px] leading-snug flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
+                  <div>
+                    <strong className="font-black block">
+                      Tu GPS real sigue en {realGpsPlaceLabel} (a ~{remoteGapKm} km de {manualOrigin.place.locality || manualOrigin.place.displayLabel})
+                    </strong>
+                    <span>
+                      Los servicios listados abajo son reales de {manualOrigin.place.locality || 'esa ciudad'}, pero las distancias y rutas en Google Maps se calculan desde tu GPS físico en {realGpsPlaceLabel}.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleClearManualOrigin}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shrink-0 transition active:scale-95"
+                  >
+                    Buscar cerca de mi GPS
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-center gap-1.5 shrink-0">
                 {manualOrigin && (
                   <button
@@ -835,7 +877,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     title="Volver a usar el GPS del teléfono"
                   >
                     <X className="w-3.5 h-3.5" />
-                    <span>Usar GPS</span>
+                    <span>{accurateDeviceCoords ? 'Volver a mi GPS real' : 'Quitar ciudad fijada'}</span>
                   </button>
                 )}
                 {activeCoords && (
@@ -846,7 +888,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/70 hover:bg-emerald-100 dark:hover:bg-emerald-800 border border-emerald-300 dark:border-emerald-500/60 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-1 transition"
                   >
                     <ExternalLink className="w-3 h-3" />
-                    <span>Mi punto</span>
+                    <span>{manualOrigin ? 'Ver punto elegido' : 'Mi GPS en Maps'}</span>
                   </a>
                 )}
                 <button
@@ -918,11 +960,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     setCustomCityQuery(e.target.value);
                     if (citySearchError) setCitySearchError('');
                   }}
-                  placeholder={
-                    isOperatorOrTestMode
-                      ? 'Ciudad o localidad (ej: Punta Alta, Bahía Blanca o Villa Carlos Paz)'
-                      : 'Localidad, ciudad o provincia (ej: Villa Carlos Paz, Córdoba)'
-                  }
+                  placeholder="Consultar otra localidad o ruta (ej: Bahía Blanca o Villa Carlos Paz, Córdoba)"
                   className="min-h-[44px] w-full py-1.5 pl-8 pr-3 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-400 focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 />
               </div>
@@ -932,39 +970,23 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 className="min-h-[44px] px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition active:scale-95 whitespace-nowrap"
               >
                 {isLocatingCity ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                <span>{isLocatingCity ? 'Ubicando…' : 'Fijar lugar'}</span>
+                <span>{isLocatingCity ? 'Ubicando…' : 'Consultar'}</span>
               </button>
             </form>
 
-            {isOperatorOrTestMode && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-[#9db6dd] mr-0.5">
-                  Probar rápido:
-                </span>
-                {savedDomicilioCoords && medicalRecord?.domicilio && (
-                  <button
-                    type="button"
-                    disabled={isLocatingCity}
-                    onClick={() => {
-                      playChirp('success');
-                      activateSavedDomicilioOrigin(selectedCategory || 'pharmacy');
-                    }}
-                    className="min-h-[44px] px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/70 border border-emerald-400/70 text-emerald-900 dark:text-emerald-200 text-xs font-bold transition active:scale-95"
-                  >
-                    Mi domicilio ({medicalRecord.domicilio})
-                  </button>
-                )}
-                {QUICK_TEST_CITIES.map((city) => (
-                  <button
-                    key={city.id}
-                    type="button"
-                    disabled={isLocatingCity}
-                    onClick={() => handleSelectQuickCity(city)}
-                    className="min-h-[44px] px-3 py-1.5 rounded-lg bg-white dark:bg-[#0a183b] hover:bg-sky-100 dark:hover:bg-[#132960] border border-slate-300 dark:border-[#244a9c] text-slate-800 dark:text-cyan-200 text-xs font-semibold transition active:scale-95"
-                  >
-                    {city.label}
-                  </button>
-                ))}
+            {!accurateDeviceCoords && savedDomicilioCoords && medicalRecord?.domicilio && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  disabled={isLocatingCity}
+                  onClick={() => {
+                    playChirp('success');
+                    activateSavedDomicilioOrigin(selectedCategory || 'pharmacy');
+                  }}
+                  className="min-h-[40px] px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/70 border border-emerald-400/70 text-emerald-900 dark:text-emerald-200 text-xs font-bold transition active:scale-95"
+                >
+                  Usar mi domicilio guardado ({medicalRecord.domicilio})
+                </button>
               </div>
             )}
 
@@ -981,12 +1003,13 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
               <span className="text-xs font-bold text-sky-700 dark:text-cyan-300 flex items-center gap-1.5">
                 <Navigation className="w-3.5 h-3.5" />
                 <span>
-                  Servicios cercanos{' '}
-                  {locationHeadline
-                    ? `en ${locationHeadline}`
-                    : activeCoords
-                      ? 'a tu ubicación actual'
-                      : '(activá GPS o fijá tu localidad)'}
+                  {manualOrigin
+                    ? `Servicios reales en ${activePlace?.locality || locationHeadline || 'destino consultado'}${accurateDeviceCoords ? ` (medidos desde tu GPS real)` : ''}`
+                    : locationHeadline
+                      ? `Servicios cercanos a tu GPS real (${locationHeadline})`
+                      : activeCoords
+                        ? 'Servicios cercanos a tu GPS real'
+                        : 'Servicios cercanos (activá tu GPS para ver distancias reales)'}
                 </span>
               </span>
               {isLoadingOverview && activeCoords && (
@@ -1002,6 +1025,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 const isSelected = selectedCategory === cat.id;
                 const items = overviewServices[cat.id] || [];
                 const topHit = items[0];
+                const topDistMeters = topHit ? getRealDistanceMeters(topHit) : 0;
 
                 return (
                   <button
@@ -1019,7 +1043,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                         <span className="text-xs font-black block leading-tight">{cat.label}</span>
                         {!activeCoords ? (
                           <span className="text-[11px] text-slate-600 dark:text-[#9db6dd] block mt-0.5">
-                            Esperando ubicación…
+                            Esperando GPS…
                           </span>
                         ) : isLoadingOverview && !overviewDone ? (
                           <span className="text-[11px] text-slate-600 dark:text-[#9db6dd] block mt-0.5">
@@ -1029,7 +1053,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                           <span className="text-[11px] text-slate-700 dark:text-slate-200 block truncate mt-0.5">
                             <strong className="font-bold">{topHit.name}</strong> ·{' '}
                             <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-bold">
-                              {formatPharmacyDistanceBadge(topHit.distMeters)}
+                              {formatPharmacyDistanceBadge(topDistMeters)}
+                              {!accurateDeviceCoords && manualOrigin ? ' (sin GPS)' : ''}
                             </span>
                           </span>
                         ) : (
@@ -1073,35 +1098,19 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 {!activeCoords ? (
                   <div className="space-y-2">
                     <p className="text-xs text-amber-700 dark:text-amber-300 leading-snug">
-                      {isOperatorOrTestMode ? (
-                        <>
-                          Activá el <strong>GPS</strong>, tocá <strong>Punta Alta (probar acá)</strong> o fijá otra ciudad arriba para listar {activeCategoryMeta.label.toLowerCase()} cercanos.
-                        </>
-                      ) : (
-                        <>
-                          Activá el <strong>GPS</strong> o escribí arriba tu ciudad o localidad y tocá <strong>Fijar lugar</strong> para listar {activeCategoryMeta.label.toLowerCase()} cercanos.
-                        </>
-                      )}
+                      Activá el <strong>GPS</strong> del teléfono (o escribí arriba tu localidad si estás sin señal) para listar {activeCategoryMeta.label.toLowerCase()} cercanos con distancia real.
                     </p>
-                    {(isOperatorOrTestMode || savedDomicilioCoords) && (
+                    {savedDomicilioCoords && (
                       <button
                         type="button"
                         onClick={() => {
                           playChirp('success');
-                          if (savedDomicilioCoords) {
-                            activateSavedDomicilioOrigin(activeCategoryMeta.id);
-                          } else {
-                            activatePuntaAltaTestOrigin(activeCategoryMeta.id);
-                          }
+                          activateSavedDomicilioOrigin(activeCategoryMeta.id);
                         }}
                         className="min-h-[44px] px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition active:scale-95"
                       >
                         <MapPin className="w-3.5 h-3.5" />
-                        <span>
-                          {savedDomicilioCoords
-                            ? `Buscar ${activeCategoryMeta.label.toLowerCase()} desde mi domicilio`
-                            : `Buscar ${activeCategoryMeta.label.toLowerCase()} en Punta Alta`}
-                        </span>
+                        <span>Buscar {activeCategoryMeta.label.toLowerCase()} desde mi domicilio</span>
                       </button>
                     )}
                   </div>
@@ -1113,39 +1122,47 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 ) : nearbyServices.length > 0 ? (
                   <div className="space-y-3">
                     {(() => {
-                      const renderServiceRow = (item: NearbyServiceResult) => (
-                        <div
-                          key={item.id}
-                          className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#081534] border border-slate-200 dark:border-[#1b3675] flex items-center justify-between gap-2.5"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-black text-slate-900 dark:text-white truncate">
-                                {item.name}
-                              </span>
-                              <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
-                                {formatPharmacyDistanceBadge(item.distMeters)}
-                              </span>
+                      const renderServiceRow = (item: NearbyServiceResult) => {
+                        const realMeters = getRealDistanceMeters(item);
+                        const routeOrigin = accurateDeviceCoords || activeCoords;
+                        return (
+                          <div
+                            key={item.id}
+                            className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#081534] border border-slate-200 dark:border-[#1b3675] flex items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                                  {item.name}
+                                </span>
+                                <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                                  {formatPharmacyDistanceBadge(realMeters)}
+                                  {isConsultingRemoteCity
+                                    ? ' de tu GPS real'
+                                    : !accurateDeviceCoords && manualOrigin
+                                      ? ` del centro (${activePlace?.locality || 'fijado'})`
+                                      : ''}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] truncate mt-0.5">
+                                {item.address}
+                                {item.locality && !item.address.toLowerCase().includes(item.locality.toLowerCase())
+                                  ? ` · ${item.locality}`
+                                  : ''}
+                              </p>
                             </div>
-                            <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] truncate mt-0.5">
-                              {item.address}
-                              {item.locality && !item.address.toLowerCase().includes(item.locality.toLowerCase())
-                                ? ` · ${item.locality}`
-                                : ''}
-                            </p>
-                          </div>
 
-                          <a
-                            href={getDirectionsUrl(
-                              {
-                                name: item.name,
-                                address: item.address,
-                                lat: item.lat,
-                                lng: item.lng,
-                                travelMode: selectedCategory === 'fuel' ? 'driving' : undefined
-                              },
-                              activeCoords
-                            )}
+                            <a
+                              href={getDirectionsUrl(
+                                {
+                                  name: item.name,
+                                  address: item.address,
+                                  lat: item.lat,
+                                  lng: item.lng,
+                                  travelMode: selectedCategory === 'fuel' ? 'driving' : undefined
+                                },
+                                routeOrigin
+                              )}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition active:scale-95"
@@ -1154,7 +1171,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                             <span>Ir</span>
                           </a>
                         </div>
-                      );
+                        );
+                      };
 
                       const hasHealthGroups =
                         selectedCategory === 'hospital' &&

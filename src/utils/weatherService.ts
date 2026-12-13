@@ -24,6 +24,7 @@ export interface SmnOfficialStatus {
   onsetAt?: string;
   expiresAt?: string;
   isScheduledLaterToday?: boolean;
+  upcomingNote?: string;
   sourceFeed?: string;
 }
 
@@ -70,7 +71,7 @@ export interface WeatherTargetLocation {
   source?: 'gps' | 'traveler';
 }
 
-const STORAGE_KEY_WEATHER_PREFIX = 'vortex_weather_cache_v8';
+const STORAGE_KEY_WEATHER_PREFIX = 'vortex_weather_cache_v9';
 const STORAGE_KEY_ADMIN_ALERT = 'vortex_admin_weather_alert_v1';
 const SMN_URL = 'https://www.smn.gob.ar/alertas';
 const PUNTA_ALTA_LAT = -38.885;

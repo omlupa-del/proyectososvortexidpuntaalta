@@ -179,6 +179,13 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
 
   const displayPlace = currentReport.locationLabel || 'Punta Alta';
   const isTravelingView = Boolean(currentReport.isTravelingLocation);
+  const hasVerifiedHomeGps = Boolean(
+    deviceCoords &&
+      isVerifiedEmergencyCoords(deviceCoords) &&
+      !isCoarseLocation(deviceCoords) &&
+      isWithinPuntaAltaArea(deviceCoords) &&
+      !isTravelingView
+  );
 
   const isGreen = currentReport.alertLevel === 'verde';
   const isYellow = currentReport.alertLevel === 'amarilla';
@@ -335,6 +342,29 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
               {currentReport.smnOfficialStatus.headline}
             </p>
           )}
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] font-semibold text-slate-600 dark:text-[#9db6dd]">
+            {hasVerifiedHomeGps && (
+              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-bold">
+                <MapPin className="w-3 h-3 shrink-0" />
+                <span>GPS en Punta Alta</span>
+              </span>
+            )}
+            {currentReport.smnOfficialStatus?.feedReachable && (
+              <span>
+                {hasVerifiedHomeGps ? '· ' : ''}
+                {currentReport.smnOfficialStatus.matched
+                  ? currentReport.smnOfficialStatus.isScheduledLaterToday
+                    ? 'Aviso SMN previsto para hoy'
+                    : 'Mapa SMN vigente ahora'
+                  : 'Sin alertas SMN vigentes para tu zona'}
+              </span>
+            )}
+            {currentReport.smnOfficialStatus?.upcomingNote && (
+              <span className="font-bold text-amber-800 dark:text-amber-300">
+                · {currentReport.smnOfficialStatus.upcomingNote}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
