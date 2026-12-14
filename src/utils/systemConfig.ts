@@ -246,18 +246,30 @@ export function formatAdminWhatsAppNumber(rawPhone: string): string {
  */
 export function buildMembershipWhatsAppUrl(
   config: SystemConfig,
-  applicant?: { nombre?: string; dni?: string; telefono?: string }
+  applicant?: {
+    nombre?: string;
+    dni?: string;
+    telefono?: string;
+    walletOrBank?: string;
+    monthlyReminder?: boolean;
+  }
 ): string {
   const waNum = formatAdminWhatsAppNumber(config.adminPhone);
   const feeText = formatCurrency(config.monthlyFee);
   const nameLine = applicant?.nombre?.trim() ? `• Titular: *${applicant.nombre.trim()}*\n` : '';
-  const dniLine = applicant?.dni?.trim() ? `• DNI: ${applicant.dni.trim()}\n` : '';
+  const dniLine = applicant?.dni?.trim() ? `• DNI / Teléfono: ${applicant.dni.trim()}\n` : '';
   const phoneLine = applicant?.telefono?.trim() ? `• Celular: ${applicant.telefono.trim()}\n` : '';
+  const walletLine = applicant?.walletOrBank?.trim()
+    ? `• Medio elegido: *${applicant.walletOrBank.trim()}*\n`
+    : '';
+  const reminderLine = applicant?.monthlyReminder
+    ? `• Modalidad: Solicito *recordatorio mensual* por WhatsApp para renovar todos los meses desde mi banco/billetera.\n`
+    : '';
 
   const text =
     `✅ *COMPROBANTE DE MEMBRESÍA VORTEX ID · PUNTA ALTA*\n` +
     `Hola! Ya realicé la transferencia de *${feeText}/mes* al alias *${config.paymentAlias || 'vortex.id.auxilio'}*.\n\n` +
-    `${nameLine}${dniLine}${phoneLine}` +
+    `${nameLine}${dniLine}${phoneLine}${walletLine}${reminderLine}` +
     `📎 Adjunto el comprobante de pago para recibir mi *Código de Alta* y activar mi Ficha Médica SOS y QR.\n` +
     `¡Muchas gracias!`;
 
