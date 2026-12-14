@@ -97,6 +97,7 @@ interface SystemConfigPayload {
   adminPin: string;
   isMembershipRequired: boolean;
   activationCodeHash?: string;
+  activationCodePlain?: string;
   customDomain?: string;
   pharmacyAdOverride?: Record<string, unknown> | null;
   remisAdOverride?: Record<string, unknown> | null;
@@ -167,6 +168,7 @@ const DEFAULT_SYSTEM_CONFIG: SystemConfigPayload = {
   adminPin: '1234',
   isMembershipRequired: false,
   activationCodeHash: '0e790feb7507f71d95d3743b15b81aacee754df726f79e9c11c937bac92afb8b',
+  activationCodePlain: 'VORTEXPA',
   customDomain: '',
   updatedAt: '2026-01-01T00:00:00.000Z'
 };
@@ -369,7 +371,7 @@ async function startServer() {
   };
 
   const sanitizeConfig = (cfg: SystemConfigPayload) => {
-    const { adminPin, ...safe } = cfg;
+    const { adminPin, activationCodePlain: _plainCode, ...safe } = cfg;
     const effectivePin = String(adminPin || '1234').trim();
     return {
       ...safe,
@@ -377,6 +379,9 @@ async function startServer() {
       hasCustomPin: Boolean(effectivePin && effectivePin !== '1234')
     };
   };
+
+  const hashActivationCodeServer = (code: string): string =>
+    crypto.createHash('sha256').update(code.trim().toUpperCase()).digest('hex');
 
   const getProvidedPin = (req: Request): string => {
     const headerPin = req.header('x-admin-pin');
@@ -413,12 +418,27 @@ async function startServer() {
     if (!valid) {
       return res.status(401).json({ valid: false, error: 'PIN incorrecto.' });
     }
-    return res.json({ valid: true });
+    return res.json({
+      valid: true,
+      activationCodePlain: systemConfig.activationCodePlain || ''
+    });
   });
 
-  // Get System Configuration (monthly membership fee, alias, etc. — never exposes adminPin)
+  // Get System Configuration (monthly membership fee, alias, etc. — never exposes adminPin or plaintext activation code)
   app.get('/api/system/config', (_req: Request, res: Response) => {
     res.json({ success: true, config: sanitizeConfig(systemConfig) });
+  });
+
+  // Get admin-only system secrets (plaintext activation code hint for authenticated operator)
+  app.get('/api/system/admin-config', (req: Request, res: Response) => {
+    if (!isValidAdminPin(req)) {
+      return res.status(401).json({ error: 'PIN de administrador requerido.' });
+    }
+    return res.json({
+      success: true,
+      config: sanitizeConfig(systemConfig),
+      activationCodePlain: systemConfig.activationCodePlain || ''
+    });
   });
 
   // Update System Configuration (Control General del Sistema - requires current admin PIN)
@@ -426,6 +446,7 @@ async function startServer() {
     const incoming = req.body as Partial<SystemConfigPayload> & {
       currentAdminPin?: string;
       newAdminPin?: string;
+      activationCodePlain?: string;
     };
     if (!incoming || typeof incoming !== 'object') {
       return res.status(400).json({ error: 'Configuración inválida' });
@@ -435,17 +456,33 @@ async function startServer() {
       return res.status(401).json({ error: 'Autorización requerida: PIN de administrador inválido o faltante.' });
     }
 
-    const { currentAdminPin: _cur, newAdminPin, adminPin: incomingAdminPin, ...safeIncoming } = incoming;
+    const {
+      currentAdminPin: _cur,
+      newAdminPin,
+      adminPin: incomingAdminPin,
+      activationCodePlain: incomingPlainCode,
+      ...safeIncoming
+    } = incoming;
     const candidatePin = String(newAdminPin || incomingAdminPin || '').trim();
     const nextAdminPin =
       candidatePin && candidatePin.length >= 4
         ? candidatePin.slice(0, 8)
         : systemConfig.adminPin;
 
+    const cleanPlainCode =
+      typeof incomingPlainCode === 'string' && incomingPlainCode.trim()
+        ? incomingPlainCode.trim().toUpperCase().slice(0, 24)
+        : undefined;
+    const computedActivationHash = cleanPlainCode
+      ? hashActivationCodeServer(cleanPlainCode)
+      : safeIncoming.activationCodeHash || systemConfig.activationCodeHash;
+
     systemConfig = {
       ...systemConfig,
       ...safeIncoming,
       adminPin: nextAdminPin,
+      ...(cleanPlainCode ? { activationCodePlain: cleanPlainCode } : {}),
+      activationCodeHash: computedActivationHash,
       monthlyFee:
         incoming.monthlyFee !== undefined && !Number.isNaN(Number(incoming.monthlyFee))
           ? Math.max(0, Number(incoming.monthlyFee))
@@ -454,8 +491,14 @@ async function startServer() {
     };
 
     persistConfig();
-    console.log(`[Vortex ID Admin] System config updated: Cuota mensual $${systemConfig.monthlyFee} ARS (Alias: ${systemConfig.paymentAlias})`);
-    res.json({ success: true, config: sanitizeConfig(systemConfig) });
+    console.log(
+      `[Vortex ID Admin] System config updated: Cuota mensual $${systemConfig.monthlyFee} ARS (Alias: ${systemConfig.paymentAlias})`
+    );
+    res.json({
+      success: true,
+      config: sanitizeConfig(systemConfig),
+      activationCodePlain: systemConfig.activationCodePlain || ''
+    });
   });
 
   // Recover / Reset Administrator PIN after verifying owner email or registered admin phone

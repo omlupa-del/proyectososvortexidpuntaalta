@@ -165,12 +165,20 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   const [pinError, setPinError] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
   const [successMessage, setSuccessMessage] = useState<string>('');
+  const [saveWarning, setSaveWarning] = useState<string>('');
   const [saveError, setSaveError] = useState<string>('');
   const [keychainCount, setKeychainCount] = useState<number>(1);
   const [copiedAlias, setCopiedAlias] = useState<boolean>(false);
   const [copiedWhatsAppReply, setCopiedWhatsAppReply] = useState<boolean>(false);
   const [copiedBonifiedReply, setCopiedBonifiedReply] = useState<boolean>(false);
   const [activationCodeInput, setActivationCodeInput] = useState<string>(() => getCachedAdminActivationCode());
+  const [activationCodeDirty, setActivationCodeDirty] = useState<boolean>(false);
+  const [hasCloudCustomCodeMismatch, setHasCloudCustomCodeMismatch] = useState<boolean>(false);
+  const [savingActivationCode, setSavingActivationCode] = useState<boolean>(false);
+  const [activationCodeFeedback, setActivationCodeFeedback] = useState<{
+    kind: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
   const [isDutyImporterOpen, setIsDutyImporterOpen] = useState<boolean>(false);
   const [useDraftForImporter, setUseDraftForImporter] = useState<boolean>(false);
   const [colegioInbox, setColegioInbox] = useState<ColegioInboxStatus | null>(null);
@@ -409,9 +417,47 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   }, [isOpen, isUnlocked, autoProbe, runTelemetryProbe, verifiedAdminPin, loadColegioInboxStatus]);
 
   useEffect(() => {
+    if (!isOpen || !isUnlocked || !verifiedAdminPin) return;
+    let active = true;
+    fetch('/api/system/admin-config', {
+      headers: { 'x-admin-pin': verifiedAdminPin }
+    })
+      .then(async (res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || !ct.includes('application/json')) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (!active || !data?.success) return;
+        const plain =
+          typeof data.activationCodePlain === 'string' && data.activationCodePlain.trim()
+            ? data.activationCodePlain.trim().toUpperCase()
+            : '';
+        if (plain) {
+          setCachedAdminActivationCode(plain);
+          setActivationCodeInput((prev) => (activationCodeDirty ? prev : plain));
+          setHasCloudCustomCodeMismatch(false);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isUnlocked, verifiedAdminPin, activationCodeDirty]);
+
+  useEffect(() => {
     if (isOpen) {
-      fetchSystemConfig().then((cfg) => {
+      fetchSystemConfig().then(async (cfg) => {
         setConfig(cfg);
+        if (cfg.activationCodeHash) {
+          try {
+            const currentPlain = (getCachedAdminActivationCode() || DEFAULT_ACTIVATION_CODE).trim().toUpperCase();
+            const currentHash = await hashActivationCode(currentPlain);
+            setHasCloudCustomCodeMismatch(currentHash !== cfg.activationCodeHash);
+          } catch {
+            setHasCloudCustomCodeMismatch(false);
+          }
+        }
       });
 
       fetch('/api/records/all')
@@ -496,6 +542,11 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
       if (result.valid) {
         setVerifiedAdminPin(cleaned);
         setPendingAdminPin(cleaned);
+        if (result.activationCodePlain) {
+          setActivationCodeInput(result.activationCodePlain);
+          setActivationCodeDirty(false);
+          setHasCloudCustomCodeMismatch(false);
+        }
         setIsUnlocked(true);
         setPinInput('');
         setShowUnlockPin(false);
@@ -589,10 +640,76 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     }));
   };
 
+  const handleSaveActivationCode = async (overrideCode?: string): Promise<boolean> => {
+    const cleaned = (overrideCode ?? activationCodeInput).trim().toUpperCase().slice(0, 24);
+    if (cleaned.length < 3) {
+      setActivationCodeFeedback({
+        kind: 'error',
+        text: 'El Código de Alta debe tener al menos 3 letras o números.'
+      });
+      return false;
+    }
+
+    setSavingActivationCode(true);
+    setActivationCodeFeedback(null);
+    playChirp('click');
+
+    try {
+      setCachedAdminActivationCode(cleaned);
+      setActivationCodeInput(cleaned);
+      const activationHash = await hashActivationCode(cleaned);
+
+      const result = await saveSystemConfig(
+        {
+          ...config,
+          activationCodeHash: activationHash,
+          activationCodePlain: cleaned
+        },
+        verifiedAdminPin
+      );
+
+      setConfig(result.config);
+      if (onConfigSaved) onConfigSaved(result.config);
+
+      if (result.ok) {
+        setActivationCodeDirty(false);
+        setHasCloudCustomCodeMismatch(false);
+        if (result.syncedToCloud) {
+          playChirp('success');
+          setActivationCodeFeedback({
+            kind: 'success',
+            text: `Código "${cleaned}" guardado y publicado en la nube para todos los dispositivos.`
+          });
+        } else {
+          setActivationCodeFeedback({
+            kind: 'warning',
+            text: `Código "${cleaned}" guardado en este equipo/servidor. Conectá Google Admin abajo para publicarlo también en Netlify.`
+          });
+        }
+        return true;
+      }
+
+      setActivationCodeFeedback({
+        kind: 'error',
+        text: result.error || 'No se pudo guardar el nuevo código de alta.'
+      });
+      return false;
+    } catch {
+      setActivationCodeFeedback({
+        kind: 'error',
+        text: 'Error al guardar el Código de Alta.'
+      });
+      return false;
+    } finally {
+      setSavingActivationCode(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setSaveError('');
+    setSaveWarning('');
     setSuccessMessage('');
     playChirp('click');
 
@@ -606,13 +723,20 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     try {
       const nextPin = cleanedPendingPin || verifiedAdminPin || '1234';
       const cleanedActivation = (activationCodeInput || DEFAULT_ACTIVATION_CODE).trim().toUpperCase();
-      setCachedAdminActivationCode(cleanedActivation);
-      const activationHash = await hashActivationCode(cleanedActivation);
+      const shouldUpdateActivation = activationCodeDirty || !hasCloudCustomCodeMismatch;
+      const activationHash = shouldUpdateActivation
+        ? await hashActivationCode(cleanedActivation)
+        : config.activationCodeHash || (await hashActivationCode(cleanedActivation));
+
+      if (shouldUpdateActivation) {
+        setCachedAdminActivationCode(cleanedActivation);
+      }
 
       const result = await saveSystemConfig(
         {
           ...config,
           activationCodeHash: activationHash,
+          ...(shouldUpdateActivation ? { activationCodePlain: cleanedActivation } : {}),
           newAdminPin: nextPin
         },
         verifiedAdminPin
@@ -623,13 +747,18 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
       if (result.ok) {
         setVerifiedAdminPin(nextPin);
         setPendingAdminPin(nextPin);
+        if (shouldUpdateActivation) {
+          setActivationCodeDirty(false);
+          setHasCloudCustomCodeMismatch(false);
+          setActivationCodeFeedback(null);
+        }
         if (result.syncedToCloud) {
           setSuccessMessage('Configuración guardada y sincronizada en Firestore para todos los dispositivos.');
         } else {
-          setSuccessMessage(
+          setSaveWarning(
             result.error
-              ? `Guardado localmente. ${result.error}`
-              : 'Configuración guardada en este servidor.'
+              ? `Guardado solo localmente. ${result.error}`
+              : 'Guardado localmente. Conectá Google Admin para publicarlo en Netlify y otros celulares.'
           );
         }
         playChirp('success');
@@ -703,21 +832,27 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     setTimeout(() => setCopiedAlias(false), 2000);
   };
 
-  const handleCopyWhatsAppReply = () => {
+  const handleCopyWhatsAppReply = async () => {
     playChirp('click');
     const codeToShare = (activationCodeInput || DEFAULT_ACTIVATION_CODE).trim().toUpperCase();
+    if (activationCodeDirty) {
+      await handleSaveActivationCode(codeToShare);
+    }
     const msg =
       `¡Hola! Recibimos y verificamos tu comprobante de Membresía Vortex ID ✅\n\n` +
       `🔑 Tu *Código de Alta* es: *${codeToShare}*\n\n` +
-      `Ingresalo en la app (en el Paso 3) para desbloquear la carga de tu foto, grupo sanguíneo, alergias y descargar tu QR personal para pantalla bloqueada.`;
+      `Ingresalo en la app (abajo en "¿Ya tenés tu Código de Alta?") para desbloquear la carga de tu foto, grupo sanguíneo, alergias y descargar tu QR personal para pantalla bloqueada.`;
     navigator.clipboard.writeText(msg);
     setCopiedWhatsAppReply(true);
     setTimeout(() => setCopiedWhatsAppReply(false), 2500);
   };
 
-  const handleCopyBonifiedWhatsAppReply = () => {
+  const handleCopyBonifiedWhatsAppReply = async () => {
     playChirp('click');
     const codeToShare = (activationCodeInput || DEFAULT_ACTIVATION_CODE).trim().toUpperCase();
+    if (activationCodeDirty) {
+      await handleSaveActivationCode(codeToShare);
+    }
     const msg =
       `¡Hola! Te regalamos una *Suscripción 100% Bonificada ($0)* en Vortex ID Punta Alta 🎁✅\n\n` +
       `🔑 Tu *Código de Alta sin cargo* es: *${codeToShare}*\n\n` +
@@ -1608,19 +1743,38 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                         </button>
                       </div>
 
+                      {hasCloudCustomCodeMismatch && !activationCodeDirty && (
+                        <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-500/40 rounded-lg px-2.5 py-1.5">
+                          Hay otro código personalizado activo en la nube. Escribí uno nuevo y tocá <strong>Guardar Código</strong> solo si querés reemplazarlo.
+                        </p>
+                      )}
+
                       <div className="flex flex-col sm:flex-row gap-2">
                         <input
                           type="text"
                           maxLength={24}
                           value={activationCodeInput}
-                          onChange={(e) => setActivationCodeInput(e.target.value.toUpperCase())}
+                          onChange={(e) => {
+                            setActivationCodeInput(e.target.value.toUpperCase());
+                            setActivationCodeDirty(true);
+                            setActivationCodeFeedback(null);
+                          }}
                           placeholder="Ej: PA2026"
-                          className="flex-1 py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-sm font-mono font-bold tracking-widest text-amber-700 dark:text-amber-300 uppercase text-center focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                          className="flex-1 min-h-[40px] py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-sm font-mono font-bold tracking-widest text-amber-700 dark:text-amber-300 uppercase text-center focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                         />
                         <button
                           type="button"
+                          disabled={savingActivationCode}
+                          onClick={() => handleSaveActivationCode()}
+                          className="min-h-[40px] py-2 px-3.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shrink-0 disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{savingActivationCode ? 'Guardando…' : 'Guardar Código'}</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={handleCopyWhatsAppReply}
-                          className="py-2 px-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                          className="min-h-[40px] py-2 px-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shrink-0"
                         >
                           {copiedWhatsAppReply ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                           <span>{copiedWhatsAppReply ? 'Respuesta Copiada' : 'Copiar Respuesta WhatsApp'}</span>
@@ -1629,12 +1783,26 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                           type="button"
                           onClick={handleCopyBonifiedWhatsAppReply}
                           title="Copiar mensaje con Código de Alta sin cargo para suscripciones bonificadas"
-                          className="py-2 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                          className="min-h-[40px] py-2 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shrink-0"
                         >
                           {copiedBonifiedReply ? <Check className="w-3.5 h-3.5" /> : <Gift className="w-3.5 h-3.5" />}
                           <span>{copiedBonifiedReply ? 'Alta Bonificada Copiada' : 'Copiar Alta Bonificada'}</span>
                         </button>
                       </div>
+
+                      {activationCodeFeedback && (
+                        <p
+                          className={`text-[11px] font-medium rounded-lg px-2.5 py-1.5 border ${
+                            activationCodeFeedback.kind === 'success'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+                              : activationCodeFeedback.kind === 'warning'
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
+                                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/40 text-rose-800 dark:text-rose-200'
+                          }`}
+                        >
+                          {activationCodeFeedback.text}
+                        </p>
+                      )}
                     </div>
 
                     {/* Google Admin Sync Status */}
@@ -2164,6 +2332,11 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
             <div className="min-w-0 text-xs">
               {saveError ? (
                 <span className="text-rose-700 dark:text-rose-400 font-medium">{saveError}</span>
+              ) : saveWarning ? (
+                <span className="text-amber-800 dark:text-amber-300 font-medium flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{saveWarning}</span>
+                </span>
               ) : successMessage ? (
                 <span className="text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />

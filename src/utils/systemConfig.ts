@@ -308,7 +308,9 @@ async function readJsonResponse(res: Response): Promise<{ isJson: boolean; data:
 /**
  * Verify admin PIN against server endpoint or synced SHA-256 hash without exposing the stored PIN.
  */
-export async function verifyAdminPin(pin: string): Promise<{ valid: boolean; offline?: boolean; error?: string }> {
+export async function verifyAdminPin(
+  pin: string
+): Promise<{ valid: boolean; offline?: boolean; activationCodePlain?: string; error?: string }> {
   const clean = pin.trim();
   if (!clean) {
     return { valid: false, error: 'Ingresá la clave PIN.' };
@@ -321,7 +323,14 @@ export async function verifyAdminPin(pin: string): Promise<{ valid: boolean; off
     });
     const { isJson, data } = await readJsonResponse(res);
     if (res.ok && isJson) {
-      return { valid: Boolean(data?.valid) };
+      const plainCode =
+        typeof data?.activationCodePlain === 'string' && data.activationCodePlain.trim()
+          ? data.activationCodePlain.trim().toUpperCase()
+          : undefined;
+      if (plainCode) {
+        setCachedAdminActivationCode(plainCode);
+      }
+      return { valid: Boolean(data?.valid), activationCodePlain: plainCode };
     }
     if ((res.status === 401 || res.status === 400) && isJson) {
       return { valid: false, error: data?.error || 'PIN incorrecto.' };
@@ -589,19 +598,29 @@ export async function fetchSystemConfig(): Promise<SystemConfig> {
  * Save and persist system configuration to Express server, Firestore (for static Netlify), and local storage.
  */
 export async function saveSystemConfig(
-  newConfig: Partial<SystemConfig> & { newAdminPin?: string },
+  newConfig: Partial<SystemConfig> & { newAdminPin?: string; activationCodePlain?: string },
   currentAdminPin?: string
 ): Promise<{ ok: boolean; config: SystemConfig; syncedToCloud?: boolean; localOnly?: boolean; error?: string }> {
   const current = getStoredSystemConfig();
-  const { newAdminPin, adminPin, ...safeFields } = newConfig;
+  const { newAdminPin, adminPin, activationCodePlain, ...safeFields } = newConfig;
   const effectivePinForHash = (newAdminPin || adminPin || '').trim();
   const nextAdminPinHash = effectivePinForHash
     ? await hashAdminPin(effectivePinForHash)
     : current.adminPinHash;
 
+  const cleanActivationPlain = (activationCodePlain || '').trim().toUpperCase().slice(0, 24);
+  const nextActivationCodeHash = cleanActivationPlain
+    ? await hashActivationCode(cleanActivationPlain)
+    : safeFields.activationCodeHash || current.activationCodeHash || DEFAULT_ACTIVATION_CODE_HASH;
+
+  if (cleanActivationPlain) {
+    setCachedAdminActivationCode(cleanActivationPlain);
+  }
+
   const sanitizedLocal: SystemConfig = stripAdminPin({
     ...current,
     ...safeFields,
+    activationCodeHash: nextActivationCodeHash,
     paymentAlias: (safeFields.paymentAlias !== undefined ? safeFields.paymentAlias : current.paymentAlias).trim(),
     paymentCbu: (safeFields.paymentCbu !== undefined ? safeFields.paymentCbu : current.paymentCbu).trim(),
     paymentHolder: (safeFields.paymentHolder !== undefined ? safeFields.paymentHolder : current.paymentHolder).trim(),
@@ -628,6 +647,7 @@ export async function saveSystemConfig(
       body: JSON.stringify({
         ...sanitizedLocal,
         currentAdminPin,
+        ...(cleanActivationPlain ? { activationCodePlain: cleanActivationPlain } : {}),
         ...(newAdminPin ? { newAdminPin } : adminPin ? { newAdminPin: adminPin } : {})
       })
     });
