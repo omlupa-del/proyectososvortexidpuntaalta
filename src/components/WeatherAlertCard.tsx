@@ -359,6 +359,17 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
                   : 'Sin alertas SMN vigentes para tu zona'}
               </span>
             )}
+            {currentReport.smnOfficialStatus?.todayPeakLevel &&
+              currentReport.smnOfficialStatus.todayPeakLevel !== currentReport.alertLevel && (
+                <span className="font-black text-red-700 dark:text-red-300">
+                  · Mapa SMN Hoy:{' '}
+                  {currentReport.smnOfficialStatus.todayPeakLevel === 'roja'
+                    ? '🔴 Roja'
+                    : currentReport.smnOfficialStatus.todayPeakLevel === 'naranja'
+                      ? '🟠 Naranja'
+                      : '🟡 Amarilla'}
+                </span>
+              )}
             {currentReport.smnOfficialStatus?.upcomingNote && (
               <span className="font-bold text-amber-800 dark:text-amber-300">
                 · {currentReport.smnOfficialStatus.upcomingNote}

@@ -940,11 +940,54 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                       {travelerWeather.conditionText}
                       {travelerWeather.windSpeed !== null ? ` · Viento ${travelerWeather.windSpeed} km/h` : ''}
                     </span>
+                    {travelerWeather.smnOfficialStatus?.todayPeakLevel &&
+                      travelerWeather.smnOfficialStatus.todayPeakLevel !== travelerWeather.alertLevel && (
+                        <span className="text-[11px] font-black text-red-700 dark:text-red-300">
+                          Mapa SMN Hoy:{' '}
+                          {travelerWeather.smnOfficialStatus.todayPeakLevel === 'roja'
+                            ? '🔴 Roja'
+                            : travelerWeather.smnOfficialStatus.todayPeakLevel === 'naranja'
+                              ? '🟠 Naranja'
+                              : '🟡 Amarilla'}
+                        </span>
+                      )}
+                    {travelerWeather.smnOfficialStatus?.upcomingNote && (
+                      <span className="text-[11px] font-bold">
+                        {travelerWeather.smnOfficialStatus.upcomingNote}
+                      </span>
+                    )}
                     {travelerWeather.smnOfficialStatus?.matched && travelerWeather.smnOfficialStatus.headline && (
                       <span className="text-[11px] font-bold underline decoration-dotted">
                         {travelerWeather.smnOfficialStatus.headline}
                       </span>
                     )}
+                    <button
+                      type="button"
+                      disabled={loadingTravelerWeather}
+                      onClick={() => {
+                        if (!activeCoords) return;
+                        playChirp('click');
+                        const labelStr = activePlace
+                          ? [activePlace.locality, activePlace.state].filter(Boolean).join(', ') || activePlace.displayLabel
+                          : undefined;
+                        setLoadingTravelerWeather(true);
+                        getLiveWeatherReport(true, {
+                          lat: activeCoords.lat,
+                          lng: activeCoords.lng,
+                          label: labelStr,
+                          locality: activePlace?.locality,
+                          province: activePlace?.state,
+                          source: manualOrigin ? 'traveler' : 'gps'
+                        })
+                          .then((res) => setTravelerWeather(res))
+                          .finally(() => setLoadingTravelerWeather(false));
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/75 dark:bg-black/30 border border-current/25 text-[11px] font-bold hover:opacity-85 disabled:opacity-50 transition"
+                      title="Recargar alerta oficial del SMN en vivo"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${loadingTravelerWeather ? 'animate-spin' : ''}`} />
+                      <span>Actualizar SMN</span>
+                    </button>
                   </>
                 ) : null}
               </div>

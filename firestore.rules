@@ -162,6 +162,16 @@ service cloud.firestore {
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
+    function isValidAdminPrivateSettings(data) {
+      return data.keys().hasAll(['activationCodePlain', 'updatedAt'])
+        && data.keys().hasOnly(['activationCodePlain', 'updatedAt'])
+        && data.activationCodePlain is string
+        && data.activationCodePlain.size() >= 3
+        && data.activationCodePlain.size() <= 24
+        && data.activationCodePlain.matches('^[A-Z0-9_\\- ]+$')
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
     function isValidSubscriber(data, subscriberId) {
       return data.keys().hasAll(['id', 'fullName', 'phone', 'paymentStatus', 'monthlyFee', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -257,15 +267,15 @@ service cloud.firestore {
       allow delete: if isValidDateKey(dateKey) && isSignedIn() && isAdmin();
     }
 
-    // Public System Settings (Membership toggle, Alias, WhatsApp, Activation Code Hash)
+    // Public System Settings ('public') & Strictly Admin-Only Private Settings ('adminPrivate')
     match /systemSettings/{settingId} {
-      allow get: if settingId == 'public';
+      allow get: if (settingId == 'public') || (settingId == 'adminPrivate' && isAdmin());
       allow list: if isAdmin();
-      allow create, update: if settingId == 'public'
-        && isSignedIn()
-        && isAdmin()
-        && isValidSystemSettings(incoming());
-      allow delete: if settingId == 'public' && isSignedIn() && isAdmin();
+      allow create, update: if isSignedIn() && isAdmin() && (
+        (settingId == 'public' && isValidSystemSettings(incoming())) ||
+        (settingId == 'adminPrivate' && isValidAdminPrivateSettings(incoming()))
+      );
+      allow delete: if (settingId == 'public' || settingId == 'adminPrivate') && isSignedIn() && isAdmin();
     }
 
     // Subscribers Database (Admin-only PII, payment status, debt & contact tracking)

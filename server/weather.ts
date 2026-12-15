@@ -15,6 +15,7 @@ export interface SmnOfficialStatus {
   feedReachable: boolean;
   matched: boolean;
   level: WeatherAlertLevel | null;
+  todayPeakLevel?: WeatherAlertLevel | null;
   headline?: string;
   description?: string;
   onsetAt?: string;
@@ -140,6 +141,12 @@ const ALERT_RANK: Record<WeatherAlertLevel, number> = {
   roja: 3
 };
 
+interface ParsedCapCircle {
+  lat: number;
+  lon: number;
+  radiusKm: number;
+}
+
 interface ParsedCapArea {
   areaDesc: string;
   polygons: Array<{
@@ -149,11 +156,15 @@ interface ParsedCapArea {
     minLon: number;
     maxLon: number;
   }>;
+  circles?: ParsedCapCircle[];
 }
 
 export interface ParsedSmnCapAlert {
   url: string;
   identifier?: string;
+  msgType?: string;
+  language?: string;
+  references?: string[];
   sentMs?: number | null;
   level: WeatherAlertLevel;
   headline: string;
@@ -185,6 +196,7 @@ interface SmnFeedSnapshot {
 
 const reportCache = new Map<string, { expiresAt: number; data: LiveWeatherReport }>();
 const reverseGeoCache = new Map<string, { expiresAt: number; data: ResolvedGeoHints }>();
+const capXmlDocCache = new Map<string, { expiresAt: number; xml: string }>();
 let smnFeedSnapshotCache: SmnFeedSnapshot | null = null;
 let smnFeedInFlight: Promise<SmnFeedSnapshot> | null = null;
 
@@ -583,16 +595,115 @@ function matchesCoronelRosalesText(text: string): boolean {
   );
 }
 
-function matchesAnyDistrictHint(text: string, districtHints: string[]): boolean {
-  if (!text) return false;
+const ARGENTINA_PROVINCES_NORMALIZED = [
+  'buenos aires',
+  'ciudad autonoma de buenos aires',
+  'caba',
+  'capital federal',
+  'catamarca',
+  'chaco',
+  'chubut',
+  'cordoba',
+  'corrientes',
+  'entre rios',
+  'formosa',
+  'jujuy',
+  'la pampa',
+  'la rioja',
+  'mendoza',
+  'misiones',
+  'neuquen',
+  'rio negro',
+  'salta',
+  'san juan',
+  'san luis',
+  'santa cruz',
+  'santa fe',
+  'santiago del estero',
+  'tierra del fuego',
+  'tucuman'
+];
+
+const AMBIGUOUS_DISTRICT_HINTS = new Set([
+  'capital',
+  'centro',
+  'norte',
+  'sur',
+  'este',
+  'oeste',
+  'san martin',
+  'belgrano',
+  'general paz',
+  'rivadavia',
+  'sarmiento',
+  'independencia',
+  'san lorenzo',
+  'santa rosa',
+  'san carlos',
+  'san jose',
+  'san pedro',
+  'general roca',
+  'colonia',
+  'costa'
+]);
+
+function stripAdminPrefixes(raw: string): string {
+  return String(raw || '')
+    .replace(
+      /^(?:Municipio|Municipalidad|Ciudad|Comuna|Departamento|Partido|Provincia)(?:\s+de|\s+del)?\s+/i,
+      ''
+    )
+    .trim();
+}
+
+function areaTextConflictsWithProvince(text: string, provinceHints: string[]): boolean {
+  if (!text || provinceHints.length === 0) return false;
   const hay = normalizeText(text);
   if (!hay) return false;
+
+  const targetProvs = provinceHints.map(normalizeText).filter((p) => p.length >= 4);
+  if (targetProvs.length === 0) return false;
+
+  // If the target province is explicitly mentioned, no conflict
+  for (const tp of targetProvs) {
+    if (new RegExp(`\\b${tp.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(hay)) {
+      return false;
+    }
+  }
+
+  // Otherwise check if another distinct Argentine province is named explicitly
+  for (const prov of ARGENTINA_PROVINCES_NORMALIZED) {
+    if (targetProvs.some((tp) => tp === prov || tp.includes(prov) || prov.includes(tp))) continue;
+    if (new RegExp(`\\b${prov.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(hay)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function matchesAnyDistrictHint(
+  text: string,
+  districtHints: string[],
+  provinceHints: string[] = []
+): boolean {
+  if (!text) return false;
+  if (areaTextConflictsWithProvince(text, provinceHints)) return false;
+
+  const hay = normalizeText(text);
+  if (!hay) return false;
+
   for (const rawHint of districtHints) {
     const hint = normalizeText(rawHint);
     if (hint.length < 4) continue;
-    if (new RegExp(`\\b${hint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(hay)) {
-      return true;
+    if (!new RegExp(`\\b${hint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(hay)) {
+      continue;
     }
+    if (AMBIGUOUS_DISTRICT_HINTS.has(hint) && provinceHints.length > 0) {
+      if (!matchesAnyProvinceHint(text, provinceHints)) {
+        continue;
+      }
+    }
+    return true;
   }
   return false;
 }
@@ -635,13 +746,15 @@ async function resolveTargetGeoHints(
   const pushHint = (arr: string[], val?: string) => {
     const clean = String(val || '').trim();
     if (clean.length >= 3 && !arr.includes(clean)) arr.push(clean);
+    const stripped = stripAdminPrefixes(clean);
+    if (stripped.length >= 3 && !arr.includes(stripped)) arr.push(stripped);
   };
 
   pushHint(districtHints, query.locality);
   pushHint(provinceHints, query.province);
 
-  let city = String(query.locality || '').trim();
-  let state = String(query.province || '').trim();
+  let city = stripAdminPrefixes(String(query.locality || '').trim());
+  let state = stripAdminPrefixes(String(query.province || '').trim());
 
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${targetLat}&lon=${targetLon}&zoom=10&addressdetails=1&accept-language=es`;
@@ -656,20 +769,31 @@ async function resolveTargetGeoHints(
           town?: string;
           village?: string;
           municipality?: string;
+          city_district?: string;
           county?: string;
           state_district?: string;
           state?: string;
         };
       };
       const addr = data?.address || {};
-      const resolvedCity = (addr.city || addr.town || addr.village || addr.municipality || '').trim();
-      const resolvedCounty = (addr.county || addr.state_district || '').replace(/^Departamento\s+|^Partido\s+de\s+/i, '').trim();
-      const resolvedState = (addr.state || '').replace(/^Provincia\s+de\s+/i, '').trim();
+      const resolvedCityRaw = (
+        addr.city ||
+        addr.town ||
+        addr.village ||
+        addr.municipality ||
+        addr.city_district ||
+        ''
+      ).trim();
+      const resolvedCity = stripAdminPrefixes(resolvedCityRaw);
+      const resolvedCounty = stripAdminPrefixes((addr.county || addr.state_district || '').trim());
+      const resolvedState = stripAdminPrefixes((addr.state || '').trim());
 
       if (!city && resolvedCity) city = resolvedCity;
       if (!state && resolvedState) state = resolvedState;
 
+      pushHint(districtHints, resolvedCityRaw);
       pushHint(districtHints, resolvedCity);
+      pushHint(districtHints, addr.city_district);
       pushHint(districtHints, resolvedCounty);
       pushHint(provinceHints, resolvedState);
     }
@@ -711,40 +835,49 @@ function getArgentinaDateKey(ms: number): string {
   }
 }
 
-export function parseSmnCapXmlAlert(capXml: string, url = ''): ParsedSmnCapAlert | null {
-  if (!capXml || !capXml.includes('<alert')) return null;
-
-  const status = extractCapTagText(capXml, 'status').toLowerCase();
-  const msgType = extractCapTagText(capXml, 'msgType').toLowerCase();
-  if (status === 'test' || status === 'exercise' || msgType === 'cancel') {
-    return null;
+function parseCapCircle(rawCircle: string): ParsedCapCircle | null {
+  const parts = rawCircle.trim().split(/\s+/);
+  if (parts.length < 2) return null;
+  const latLon = parts[0].split(',').map((n) => Number(n));
+  const radiusKm = Number(parts[1]);
+  if (
+    latLon.length === 2 &&
+    Number.isFinite(latLon[0]) &&
+    Number.isFinite(latLon[1]) &&
+    Number.isFinite(radiusKm) &&
+    Math.abs(latLon[0]) <= 90 &&
+    Math.abs(latLon[1]) <= 180 &&
+    radiusKm >= 0
+  ) {
+    return { lat: latLon[0], lon: latLon[1], radiusKm };
   }
+  return null;
+}
 
-  const identifier = extractCapTagText(capXml, 'identifier') || undefined;
-  const sentStr = extractCapTagText(capXml, 'sent');
-  const sentMsParsed = sentStr ? Date.parse(sentStr) : NaN;
-  const event = extractCapTagText(capXml, 'event');
-  const headline = extractCapTagText(capXml, 'headline') || event || 'Alerta SMN';
-  const description = extractCapTagText(capXml, 'description');
-  const severity = extractCapTagText(capXml, 'severity');
-  const onsetStr = extractCapTagText(capXml, 'onset');
-  const expiresStr = extractCapTagText(capXml, 'expires');
-  const onsetMsParsed = onsetStr ? Date.parse(onsetStr) : NaN;
-  const expiresMsParsed = expiresStr ? Date.parse(expiresStr) : NaN;
-
-  const level = inferSmnLevelFromText(headline, severity) || 'amarilla';
-  if (level === 'verde') {
-    return null;
+function extractCapParameterHint(infoXml: string): string {
+  const rawParams = extractCapAllTags(infoXml, 'parameter');
+  const hints: string[] = [];
+  for (const pXml of rawParams) {
+    const name = extractCapTagText(pXml, 'valueName').toLowerCase();
+    const val = extractCapTagText(pXml, 'value');
+    if (val && /nivel|level|color|alerta|severity|alert/i.test(name)) {
+      hints.push(val);
+    }
   }
+  return hints.join(' ');
+}
 
-  const rawAreas = extractCapAllTags(capXml, 'area');
-  const areaBlocks = rawAreas.length > 0 ? rawAreas : [capXml];
+function parseCapAreasFromBlock(blockXml: string): ParsedCapArea[] {
+  const rawAreas = extractCapAllTags(blockXml, 'area');
+  const areaBlocks = rawAreas.length > 0 ? rawAreas : [blockXml];
   const areas: ParsedCapArea[] = [];
 
   for (const areaXml of areaBlocks) {
     const areaDesc = extractCapTagText(areaXml, 'areaDesc');
     const rawPolys = extractCapAllTags(areaXml, 'polygon');
+    const rawCircles = extractCapAllTags(areaXml, 'circle');
     const polygons: ParsedCapArea['polygons'] = [];
+    const circles: ParsedCapCircle[] = [];
 
     for (const polyRaw of rawPolys) {
       const coords = parseCoordinatePairs(polyRaw);
@@ -762,38 +895,205 @@ export function parseSmnCapXmlAlert(capXml: string, url = ''): ParsedSmnCapAlert
       polygons.push({ coords, minLat, maxLat, minLon, maxLon });
     }
 
-    if (areaDesc || polygons.length > 0) {
-      areas.push({ areaDesc, polygons });
+    for (const circleRaw of rawCircles) {
+      const c = parseCapCircle(circleRaw);
+      if (c) circles.push(c);
+    }
+
+    if (areaDesc || polygons.length > 0 || circles.length > 0) {
+      areas.push({ areaDesc, polygons, circles: circles.length > 0 ? circles : undefined });
     }
   }
 
-  return {
-    url,
-    identifier,
-    sentMs: Number.isFinite(sentMsParsed) ? sentMsParsed : null,
-    level,
-    headline,
-    description,
-    onsetAt: onsetStr || undefined,
-    expiresAt: expiresStr || undefined,
-    onsetMs: Number.isFinite(onsetMsParsed) ? onsetMsParsed : null,
-    expiresMs: Number.isFinite(expiresMsParsed) ? expiresMsParsed : null,
-    areas
-  };
+  return areas;
 }
 
-function collectSupersededCapIdentifiers(docs: Array<{ url: string; xml: string }>): Set<string> {
-  const superseded = new Set<string>();
+/**
+ * Parses ALL active <info> blocks from an official SMN CAP 1.2 XML file.
+ * SMN files may include multiple <info> blocks (different languages or escalating severity zones/windows).
+ */
+export function parseSmnCapXmlAlerts(capXml: string, url = ''): ParsedSmnCapAlert[] {
+  if (!capXml || !capXml.includes('<alert')) return [];
+
+  const status = extractCapTagText(capXml, 'status').toLowerCase();
+  const msgType = extractCapTagText(capXml, 'msgType').toLowerCase();
+  if (status === 'test' || status === 'exercise' || msgType === 'cancel') {
+    return [];
+  }
+
+  const identifier = extractCapTagText(capXml, 'identifier') || undefined;
+  const sentStr = extractCapTagText(capXml, 'sent');
+  const sentMsParsed = sentStr ? Date.parse(sentStr) : NaN;
+  const sentMs = Number.isFinite(sentMsParsed) ? sentMsParsed : null;
+  const refsRaw = extractCapTagText(capXml, 'references');
+  const references = refsRaw
+    ? refsRaw
+        .trim()
+        .split(/\s+/)
+        .map((t) => {
+          const clean = t.trim();
+          if (!clean) return '';
+          return clean.includes(',') ? (clean.split(',')[1] || '').trim() : clean;
+        })
+        .filter((t) => t.length >= 6 && t !== identifier)
+    : [];
+
+  const rawInfos = extractCapAllTags(capXml, 'info');
+  const infoBlocks = rawInfos.length > 0 ? rawInfos : [capXml];
+  const parsedList: ParsedSmnCapAlert[] = [];
+
+  for (const infoXml of infoBlocks) {
+    const language = extractCapTagText(infoXml, 'language').toLowerCase() || undefined;
+    const event = extractCapTagText(infoXml, 'event');
+    const headline = extractCapTagText(infoXml, 'headline') || event || 'Alerta SMN';
+    const description = extractCapTagText(infoXml, 'description');
+    const severity = extractCapTagText(infoXml, 'severity');
+    const paramHint = extractCapParameterHint(infoXml);
+    const onsetStr = extractCapTagText(infoXml, 'onset');
+    const expiresStr = extractCapTagText(infoXml, 'expires');
+    const onsetMsParsed = onsetStr ? Date.parse(onsetStr) : NaN;
+    const expiresMsParsed = expiresStr ? Date.parse(expiresStr) : NaN;
+
+    const explicitDescLevel = (() => {
+      const m = `${event} ${description}`.match(/\bALERTA\s+(ROJ[OA]|NARANJA|AMARILL[OA]|VERDE)\b/i);
+      return m ? m[1] : '';
+    })();
+
+    const level =
+      inferSmnLevelFromText(`${headline} ${paramHint} ${explicitDescLevel}`, severity) || 'amarilla';
+    if (level === 'verde') {
+      continue;
+    }
+
+    const areas = parseCapAreasFromBlock(infoXml);
+    if (areas.length === 0) continue;
+
+    parsedList.push({
+      url,
+      identifier,
+      msgType,
+      language,
+      references: references.length > 0 ? references : undefined,
+      sentMs,
+      level,
+      headline,
+      description,
+      onsetAt: onsetStr || undefined,
+      expiresAt: expiresStr || undefined,
+      onsetMs: Number.isFinite(onsetMsParsed) ? onsetMsParsed : null,
+      expiresMs: Number.isFinite(expiresMsParsed) ? expiresMsParsed : null,
+      areas
+    });
+  }
+
+  // Prefer Spanish (<language>es*) when bilingual English/Spanish <info> duplicates the same window & areas
+  if (parsedList.length > 1) {
+    const deduped = new Map<string, ParsedSmnCapAlert>();
+    for (const item of parsedList) {
+      const firstPolyPt = item.areas[0]?.polygons[0]?.coords[0];
+      const polySig = firstPolyPt ? `${firstPolyPt.lat.toFixed(2)},${firstPolyPt.lon.toFixed(2)}` : '';
+      const key = `${item.level}::${item.onsetMs ?? ''}::${item.expiresMs ?? ''}::${item.areas.length}::${polySig}`;
+      const existing = deduped.get(key);
+      if (!existing) {
+        deduped.set(key, item);
+      } else if (!existing.language?.startsWith('es') && item.language?.startsWith('es')) {
+        deduped.set(key, item);
+      }
+    }
+    return Array.from(deduped.values());
+  }
+
+  return parsedList;
+}
+
+export function parseSmnCapXmlAlert(capXml: string, url = ''): ParsedSmnCapAlert | null {
+  const all = parseSmnCapXmlAlerts(capXml, url);
+  if (all.length === 0) return null;
+  if (all.length === 1) return all[0];
+  return [...all].sort((a, b) => ALERT_RANK[b.level] - ALERT_RANK[a.level])[0];
+}
+
+export function collectSupersededCapIdentifiers(
+  docs: Array<{ url: string; xml: string }>,
+  nowMs = Date.now()
+): Set<string> {
+  const docMetaById = new Map<
+    string,
+    { sentMs: number | null; earliestOnsetMs: number | null; latestExpiresMs: number | null }
+  >();
+
   for (const doc of docs) {
     if (!doc.xml || !doc.xml.includes('<alert')) continue;
     const ownId = extractCapTagText(doc.xml, 'identifier');
+    if (!ownId) continue;
+
+    const sentStr = extractCapTagText(doc.xml, 'sent');
+    const sentMsParsed = sentStr ? Date.parse(sentStr) : NaN;
+    const rawInfos = extractCapAllTags(doc.xml, 'info');
+    const blocks = rawInfos.length > 0 ? rawInfos : [doc.xml];
+
+    let earliestOnsetMs: number | null = null;
+    let latestExpiresMs: number | null = null;
+    for (const b of blocks) {
+      const o = Date.parse(extractCapTagText(b, 'onset'));
+      if (Number.isFinite(o) && (earliestOnsetMs === null || o < earliestOnsetMs)) earliestOnsetMs = o;
+      const e = Date.parse(extractCapTagText(b, 'expires'));
+      if (Number.isFinite(e) && (latestExpiresMs === null || e > latestExpiresMs)) latestExpiresMs = e;
+    }
+
+    docMetaById.set(ownId, {
+      sentMs: Number.isFinite(sentMsParsed) ? sentMsParsed : null,
+      earliestOnsetMs,
+      latestExpiresMs
+    });
+  }
+
+  const superseded = new Set<string>();
+  for (const doc of docs) {
+    if (!doc.xml || !doc.xml.includes('<alert')) continue;
+    const status = extractCapTagText(doc.xml, 'status').toLowerCase();
+    if (status === 'test' || status === 'exercise') continue;
+
+    const ownId = extractCapTagText(doc.xml, 'identifier');
+    const msgType = extractCapTagText(doc.xml, 'msgType').toLowerCase();
     const refs = extractCapTagText(doc.xml, 'references');
     if (!refs) continue;
-    for (const token of refs.split(/[\s,]+/)) {
+
+    const ownMeta = ownId ? docMetaById.get(ownId) : undefined;
+    // Never let an already-expired CAP supersede anything
+    if (ownMeta?.latestExpiresMs !== null && ownMeta?.latestExpiresMs !== undefined && nowMs > ownMeta.latestExpiresMs) {
+      continue;
+    }
+
+    const isCancel = msgType === 'cancel';
+    // An Update whose window starts in the future MUST NOT delete a currently active alert!
+    const isActiveOrImmediate =
+      ownMeta?.earliestOnsetMs === null ||
+      ownMeta?.earliestOnsetMs === undefined ||
+      ownMeta.earliestOnsetMs <= nowMs;
+
+    if (!isCancel && !isActiveOrImmediate) {
+      continue;
+    }
+
+    for (const token of refs.trim().split(/\s+/)) {
       const clean = token.trim();
-      if (clean.length >= 6 && clean !== ownId) {
-        superseded.add(clean);
+      if (clean.length < 6) continue;
+      // CAP <references> tokens can be either pure identifiers or "sender,identifier,sent"
+      const candidateId = clean.includes(',') ? (clean.split(',')[1] || '').trim() : clean;
+      if (candidateId.length < 6 || candidateId === ownId) continue;
+      const targetMeta = docMetaById.get(candidateId);
+      if (
+        !isCancel &&
+        ownMeta?.sentMs !== null &&
+        ownMeta?.sentMs !== undefined &&
+        targetMeta?.sentMs !== null &&
+        targetMeta?.sentMs !== undefined &&
+        ownMeta.sentMs < targetMeta.sentMs
+      ) {
+        continue;
       }
+      superseded.add(candidateId);
     }
   }
   return superseded;
@@ -803,12 +1103,19 @@ function doesParsedCapMatchPoint(
   parsed: ParsedSmnCapAlert,
   targetLat: number,
   targetLon: number,
-  matchesDistrictFn: (txt: string) => boolean
+  matchesDistrictFn: (txt: string) => boolean,
+  edgeToleranceKm = 0.5
 ): boolean {
-  // Strict municipal/partido polygon matching (~1.5km bbox pad, <= 0.5km edge tolerance)
-  // Prevents neighboring partido alerts (e.g. Bahía Blanca / Dorrego) from bleeding onto Punta Alta
-  const padDeg = 0.015;
+  // Strict municipal/partido polygon matching (~1.5-3km bbox pad)
+  // Punta Alta keeps 0.5km tight edge so neighboring Bahía Blanca never bleeds onto Punta Alta;
+  // River/border cities nationwide use 2.5km edge tolerance for coarse river-boundary polygons.
+  const padDeg = Math.max(0.015, edgeToleranceKm / 100 + 0.005);
+  let hasGeometry = false;
+
   for (const area of parsed.areas) {
+    if (area.polygons.length > 0 || (area.circles && area.circles.length > 0)) {
+      hasGeometry = true;
+    }
     for (const poly of area.polygons) {
       if (
         targetLat >= poly.minLat - padDeg &&
@@ -816,71 +1123,115 @@ function doesParsedCapMatchPoint(
         targetLon >= poly.minLon - padDeg &&
         targetLon <= poly.maxLon + padDeg
       ) {
-        if (isPointNearOrInsidePolygon(targetLat, targetLon, poly.coords, 0.5)) {
+        if (isPointNearOrInsidePolygon(targetLat, targetLon, poly.coords, edgeToleranceKm)) {
           return true;
         }
       }
     }
-    if (area.areaDesc && matchesDistrictFn(area.areaDesc)) {
+    if (area.circles) {
+      for (const circle of area.circles) {
+        if (haversineDistanceKm(targetLat, targetLon, circle.lat, circle.lon) <= circle.radiusKm + edgeToleranceKm) {
+          return true;
+        }
+      }
+    }
+    // Only use areaDesc text matching if the area lacks polygons, or as corroborating fallback when district explicitly matches
+    if (area.areaDesc && (!hasGeometry || area.polygons.length === 0) && matchesDistrictFn(area.areaDesc)) {
+      return true;
+    }
+    if (area.areaDesc && area.polygons.length > 0 && matchesDistrictFn(area.areaDesc)) {
       return true;
     }
   }
   return false;
 }
 
-function deduplicateSmnCapUrls(urls: string[]): string[] {
-  const seen = new Map<string, string>();
+function normalizeSmnCapUrl(rawUrl: string): string {
+  const clean = rawUrl.trim();
+  if (!clean) return '';
+  if (/^http:\/\/ssl\.smn\.gob\.ar\//i.test(clean)) {
+    return clean.replace(/^http:\/\//i, 'https://');
+  }
+  if (/^http:\/\/www\.smn\.gob\.ar\//i.test(clean)) {
+    return clean.replace(/^http:\/\//i, 'https://');
+  }
+  return clean;
+}
+
+export function deduplicateSmnCapUrls(urls: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
   for (const rawUrl of urls) {
-    const clean = rawUrl.trim();
-    if (!clean.endsWith('.xml')) continue;
-    // SMN mirrors identical polygons under Patagonia/Llanura/Cordillera/Norte/Centro/Litoral/Cuyo
-    const mirrorMatch = clean.match(
-      /\/CAP_(\d+)_([^_]+)_(?:Patagonia|Llanura|Cordillera|Norte|Centro|Litoral|Cuyo|Pampa|NOA|NEA)_alertas_alertas_(\d+)\.xml$/i
-    );
-    const dedupeKey = mirrorMatch ? `${mirrorMatch[1]}_${mirrorMatch[2]}_${mirrorMatch[3]}` : clean;
-    if (!seen.has(dedupeKey)) {
-      seen.set(dedupeKey, clean);
+    const normalized = normalizeSmnCapUrl(rawUrl);
+    if (!normalized || !/\.xml(?:$|\?)/i.test(normalized)) continue;
+    if (!/^https?:\/\//i.test(normalized)) continue;
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
     }
   }
-  return Array.from(seen.values());
+  return out;
 }
 
 async function fetchXmlBatchWithConcurrency(
   urls: string[],
   concurrency: number,
-  timeoutMs: number
+  timeoutMs: number,
+  bypassDocCache = false
 ): Promise<{ docs: Array<{ url: string; xml: string }>; failedUrls: string[] }> {
   const docs: Array<{ url: string; xml: string }> = [];
+  const urlsToFetch: string[] = [];
+  const now = Date.now();
+
+  for (const url of urls) {
+    if (!bypassDocCache) {
+      const cached = capXmlDocCache.get(url);
+      if (cached && now < cached.expiresAt) {
+        docs.push({ url, xml: cached.xml });
+        continue;
+      }
+    }
+    urlsToFetch.push(url);
+  }
+
   const failedUrls: string[] = [];
   let cursor = 0;
 
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, Math.max(1, urls.length)) }, async () => {
-      while (cursor < urls.length) {
-        const url = urls[cursor++];
-        try {
-          const res = await fetch(url, {
-            cache: 'no-store',
-            headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2', 'Cache-Control': 'no-cache' },
-            signal: AbortSignal.timeout(timeoutMs)
-          });
-          if (res.ok) {
-            const xml = await res.text();
-            if (xml) docs.push({ url, xml });
-          } else {
+  if (urlsToFetch.length > 0) {
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, urlsToFetch.length) }, async () => {
+        while (cursor < urlsToFetch.length) {
+          const url = urlsToFetch[cursor++];
+          try {
+            const res = await fetch(url, {
+              cache: 'no-store',
+              headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2', 'Cache-Control': 'no-cache' },
+              signal: AbortSignal.timeout(timeoutMs)
+            });
+            if (res.ok) {
+              const xml = await res.text();
+              if (xml && xml.includes('<alert')) {
+                if (capXmlDocCache.size > 400) capXmlDocCache.clear();
+                capXmlDocCache.set(url, { expiresAt: Date.now() + 90 * 1000, xml });
+                docs.push({ url, xml });
+              } else {
+                failedUrls.push(url);
+              }
+            } else {
+              failedUrls.push(url);
+            }
+          } catch {
             failedUrls.push(url);
           }
-        } catch {
-          failedUrls.push(url);
         }
-      }
-    })
-  );
+      })
+    );
+  }
 
   return { docs, failedUrls };
 }
 
-async function buildSmnFeedSnapshot(): Promise<SmnFeedSnapshot> {
+async function buildSmnFeedSnapshot(bypassDocCache = false): Promise<SmnFeedSnapshot> {
   const fetchOpts = {
     cache: 'no-store' as const,
     headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2', 'Cache-Control': 'no-cache' },
@@ -916,7 +1267,7 @@ async function buildSmnFeedSnapshot(): Promise<SmnFeedSnapshot> {
   }
 
   const rawCapUrls: string[] = [];
-  const rssTextFallbacks: SmnFeedSnapshot['rssTextFallbacks'] = [];
+  const rssItemByNormalizedUrl = new Map<string, { title: string; desc: string; level: WeatherAlertLevel }>();
 
   for (const rssXml of [acpCapXml, capRssXml]) {
     if (!rssXml) continue;
@@ -924,48 +1275,68 @@ async function buildSmnFeedSnapshot(): Promise<SmnFeedSnapshot> {
     for (const itemXml of items) {
       const title = extractTagText(itemXml, 'title');
       const desc = extractTagText(itemXml, 'description');
-      const link = extractTagText(itemXml, 'link');
-      if (link && link.endsWith('.xml')) {
-        // Normalize http://forms.smn.gob.ar or ssl.smn.gob.ar links
+      const link = normalizeSmnCapUrl(extractTagText(itemXml, 'link'));
+      if (link && /\.xml(?:$|\?)/i.test(link)) {
         rawCapUrls.push(link);
-        if (link.includes('oladecalor') || /ALERTA\s+(AMARILLA|NARANJA|ROJA)/i.test(title)) {
-          const lvl = inferSmnLevelFromText(`${title} ${desc}`) || 'amarilla';
-          if (lvl !== 'verde') {
-            rssTextFallbacks.push({ title, desc, level: lvl });
-          }
+        const lvl = inferSmnLevelFromText(`${title} ${desc}`);
+        if (lvl && lvl !== 'verde') {
+          rssItemByNormalizedUrl.set(link, { title, desc, level: lvl });
         }
       }
     }
   }
 
   const uniqueCapUrls = deduplicateSmnCapUrls(rawCapUrls);
-  const httpsCapUrls = uniqueCapUrls.filter((u) => u.startsWith('https://'));
 
-  const firstPass = await fetchXmlBatchWithConcurrency(httpsCapUrls, 20, 3500);
+  // Pass 1: controlled concurrency (8) with 5s timeout to prevent ssl.smn.gob.ar drops during severe nationwide events
+  const firstPass = await fetchXmlBatchWithConcurrency(uniqueCapUrls, 8, 5000, bypassDocCache);
   let allDocs = firstPass.docs;
+  let remainingFailed = firstPass.failedUrls;
 
-  // Retry once on transient failures with gentler concurrency so no polygon is missed
-  if (firstPass.failedUrls.length > 0 && firstPass.failedUrls.length <= 25) {
-    const retryPass = await fetchXmlBatchWithConcurrency(firstPass.failedUrls, 8, 3000);
-    allDocs = allDocs.concat(retryPass.docs);
+  // Retry ALL failed URLs (no arbitrary <= 25 ceiling) up to 2 gentle passes
+  if (remainingFailed.length > 0) {
+    const retry1 = await fetchXmlBatchWithConcurrency(remainingFailed, 4, 6000, true);
+    allDocs = allDocs.concat(retry1.docs);
+    remainingFailed = retry1.failedUrls;
+  }
+  if (remainingFailed.length > 0) {
+    const retry2 = await fetchXmlBatchWithConcurrency(remainingFailed, 2, 6500, true);
+    allDocs = allDocs.concat(retry2.docs);
+    remainingFailed = retry2.failedUrls;
   }
 
-  const supersededIds = collectSupersededCapIdentifiers(allDocs);
+  // Only keep RSS text fallbacks for CAP items whose XML genuinely could not be fetched
+  const rssTextFallbacks: SmnFeedSnapshot['rssTextFallbacks'] = [];
+  for (const failedUrl of remainingFailed) {
+    const fb = rssItemByNormalizedUrl.get(failedUrl);
+    if (fb) rssTextFallbacks.push(fb);
+  }
+
+  const now = Date.now();
+  const supersededIds = collectSupersededCapIdentifiers(allDocs, now);
   const parsedCaps: ParsedSmnCapAlert[] = [];
+  const seenParsedKeys = new Set<string>();
+
   for (const doc of allDocs) {
-    const parsed = parseSmnCapXmlAlert(doc.xml, doc.url);
-    if (parsed) {
+    const alerts = parseSmnCapXmlAlerts(doc.xml, doc.url);
+    for (const parsed of alerts) {
       if (parsed.identifier && supersededIds.has(parsed.identifier)) {
         continue;
       }
+      const firstPt = parsed.areas[0]?.polygons[0]?.coords[0];
+      const ptSig = firstPt ? `${firstPt.lat.toFixed(2)},${firstPt.lon.toFixed(2)}` : '';
+      const dedupeKey = `${parsed.identifier || ''}::${parsed.level}::${parsed.onsetMs ?? ''}::${parsed.expiresMs ?? ''}::${parsed.areas.length}::${ptSig}`;
+      if (parsed.identifier && seenParsedKeys.has(dedupeKey)) {
+        continue;
+      }
+      if (parsed.identifier) seenParsedKeys.add(dedupeKey);
       parsedCaps.push(parsed);
     }
   }
 
-  const now = Date.now();
   return {
     fetchedAt: now,
-    expiresAt: now + 2 * 60 * 1000,
+    expiresAt: now + 60 * 1000,
     feedReachable,
     acpGeoItems,
     parsedCaps,
@@ -977,7 +1348,7 @@ async function getSmnFeedSnapshot(forceRefresh = false): Promise<SmnFeedSnapshot
   const now = Date.now();
   if (smnFeedSnapshotCache) {
     const cacheValid = now < smnFeedSnapshotCache.expiresAt;
-    const tooFreshToForce = forceRefresh && now - smnFeedSnapshotCache.fetchedAt < 10_000;
+    const tooFreshToForce = forceRefresh && now - smnFeedSnapshotCache.fetchedAt < 8_000;
     if ((cacheValid && !forceRefresh) || tooFreshToForce) {
       return smnFeedSnapshotCache;
     }
@@ -987,7 +1358,7 @@ async function getSmnFeedSnapshot(forceRefresh = false): Promise<SmnFeedSnapshot
     return smnFeedInFlight;
   }
 
-  smnFeedInFlight = buildSmnFeedSnapshot()
+  smnFeedInFlight = buildSmnFeedSnapshot(forceRefresh)
     .then((snap) => {
       if (snap.feedReachable) {
         smnFeedSnapshotCache = snap;
@@ -1007,10 +1378,12 @@ export function matchSmnOfficialAlertsForPoint(
   targetLon: number,
   isPuntaAltaZone: boolean,
   districtHints: string[],
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  provinceHints: string[] = []
 ): SmnOfficialStatus {
   const matchesDistrict = (txt: string) =>
-    isPuntaAltaZone ? matchesCoronelRosalesText(txt) : matchesAnyDistrictHint(txt, districtHints);
+    isPuntaAltaZone ? matchesCoronelRosalesText(txt) : matchesAnyDistrictHint(txt, districtHints, provinceHints);
+  const edgeToleranceKm = isPuntaAltaZone ? 0.5 : 2.5;
 
   interface CandidateAlert {
     level: WeatherAlertLevel;
@@ -1020,6 +1393,7 @@ export function matchSmnOfficialAlertsForPoint(
     expiresAt?: string;
     onsetMs: number | null;
     isActiveNow: boolean;
+    startsTodayArg: boolean;
     sourceFeed: string;
   }
 
@@ -1048,12 +1422,13 @@ export function matchSmnOfficialAlertsForPoint(
         expiresAt: expiresIso,
         onsetMs: item.issuedMs,
         isActiveNow: true,
+        startsTodayArg: true,
         sourceFeed: 'SMN Avisos a Muy Corto Plazo (GeoRSS)'
       });
     }
   }
 
-  // 2. SMN Official CAP 1.2 Alerts (SAT: Tormentas, Viento, Lluvia, Zonda, Nevada, etc.)
+  // 2. SMN Official CAP 1.2 Alerts (SAT: Tormentas, Viento, Lluvia, Zonda, Nevada, Ola de Calor, etc.)
   for (const parsed of snapshot.parsedCaps) {
     if (parsed.expiresMs !== null && nowMs > parsed.expiresMs) {
       continue;
@@ -1061,13 +1436,13 @@ export function matchSmnOfficialAlertsForPoint(
 
     // Match active right now OR scheduled later today (ART) / within next 12 hours
     const isActiveNow = parsed.onsetMs === null || nowMs >= parsed.onsetMs;
-    const startsToday = parsed.onsetMs !== null && getArgentinaDateKey(parsed.onsetMs) === todayArgKey;
+    const startsTodayArg = parsed.onsetMs !== null && getArgentinaDateKey(parsed.onsetMs) === todayArgKey;
     const startsWithin12h = parsed.onsetMs !== null && parsed.onsetMs - nowMs <= 12 * 60 * 60 * 1000;
-    if (!isActiveNow && !startsToday && !startsWithin12h) {
+    if (!isActiveNow && !startsTodayArg && !startsWithin12h) {
       continue;
     }
 
-    if (doesParsedCapMatchPoint(parsed, targetLat, targetLon, matchesDistrict)) {
+    if (doesParsedCapMatchPoint(parsed, targetLat, targetLon, matchesDistrict, edgeToleranceKm)) {
       candidates.push({
         level: parsed.level,
         headline: parsed.headline,
@@ -1076,12 +1451,13 @@ export function matchSmnOfficialAlertsForPoint(
         expiresAt: parsed.expiresAt,
         onsetMs: parsed.onsetMs,
         isActiveNow,
+        startsTodayArg: isActiveNow || startsTodayArg,
         sourceFeed: 'SMN Sistema de Alerta Temprana (CAP Oficial)'
       });
     }
   }
 
-  // 3. RSS text fallbacks (e.g. Ola de Calor from forms.smn.gob.ar if http XML isn't fetched)
+  // 3. RSS text fallbacks (only for CAP items whose XML could not be downloaded)
   for (const fb of snapshot.rssTextFallbacks) {
     if (matchesDistrict(`${fb.title} ${fb.desc}`)) {
       candidates.push({
@@ -1090,6 +1466,7 @@ export function matchSmnOfficialAlertsForPoint(
         description: fb.desc,
         onsetMs: null,
         isActiveNow: true,
+        startsTodayArg: true,
         sourceFeed: 'SMN Feed Oficial CAP'
       });
     }
@@ -1100,12 +1477,23 @@ export function matchSmnOfficialAlertsForPoint(
       feedReachable: snapshot.feedReachable,
       matched: false,
       level: null,
+      todayPeakLevel: null,
       sourceFeed: snapshot.feedReachable ? 'SMN Feed Oficial CAP / ACP' : undefined
     };
   }
 
+  // Compute SMN Map "Hoy" daily peak (highest severity among active-now or today ART windows)
+  let todayPeakLevel: WeatherAlertLevel = candidates[0].level;
+  for (const c of candidates) {
+    if (c.isActiveNow || c.startsTodayArg) {
+      if (ALERT_RANK[c.level] > ALERT_RANK[todayPeakLevel]) {
+        todayPeakLevel = c.level;
+      }
+    }
+  }
+
   // Priority matches SMN live "Ahora" status:
-  // 1) Alerts active RIGHT NOW ALWAYS come first (never override active Amarilla with future Naranja)
+  // 1) Alerts active RIGHT NOW ALWAYS come first (never override active Amarilla/Naranja with future window)
   // 2) Among active-now alerts, highest severity wins
   // 3) If no alert is active right now, pick the soonest upcoming alert for today
   candidates.sort((a, b) => {
@@ -1121,6 +1509,10 @@ export function matchSmnOfficialAlertsForPoint(
   });
 
   const best = candidates[0];
+  if (ALERT_RANK[best.level] > ALERT_RANK[todayPeakLevel]) {
+    todayPeakLevel = best.level;
+  }
+
   const windowFrom = best.onsetAt ? formatArtTime(best.onsetAt) : '';
   const windowTo = best.expiresAt ? formatArtTime(best.expiresAt) : '';
   const scheduleTag =
@@ -1132,10 +1524,18 @@ export function matchSmnOfficialAlertsForPoint(
         ? `hasta ${windowTo} hs`
         : '';
 
-  // Surface any different later window (e.g., Amarilla active now -> Naranja later tonight)
-  const laterTransition = candidates.find(
-    (c) => c !== best && !c.isActiveNow && (c.onsetMs ?? 0) >= (best.onsetMs ?? 0) && c.level !== best.level
-  );
+  // Pick the HIGHEST-SEVERITY upcoming distinct window (e.g., if later has Amarilla AND Roja, show Roja!)
+  const upcomingTransitions = candidates
+    .filter(
+      (c) => c !== best && !c.isActiveNow && (c.onsetMs ?? 0) >= (best.onsetMs ?? 0) && c.level !== best.level
+    )
+    .sort((a, b) => {
+      const rankDiff = ALERT_RANK[b.level] - ALERT_RANK[a.level];
+      if (rankDiff !== 0) return rankDiff;
+      return (a.onsetMs ?? 0) - (b.onsetMs ?? 0);
+    });
+  const laterTransition = upcomingTransitions[0];
+
   let upcomingNote = '';
   if (laterTransition) {
     const lFrom = laterTransition.onsetAt ? formatArtTime(laterTransition.onsetAt) : '';
@@ -1152,10 +1552,12 @@ export function matchSmnOfficialAlertsForPoint(
       upcomingNote = `Próxima SMN: ${lLabel} ${lFrom}–${lTo} hs`;
     } else if (lFrom) {
       upcomingNote = `Próxima SMN: ${lLabel} desde ${lFrom} hs`;
+    } else {
+      upcomingNote = `Próxima SMN hoy: ${lLabel}`;
     }
   }
 
-  const headlineSuffix = [scheduleTag, upcomingNote ? `luego ${upcomingNote.replace(/^Próxima SMN:\s*/i, '')}` : '']
+  const headlineSuffix = [scheduleTag, upcomingNote ? `luego ${upcomingNote.replace(/^Próxima SMN(?:\s+hoy)?:\s*/i, '')}` : '']
     .filter(Boolean)
     .join(' · ');
 
@@ -1167,6 +1569,7 @@ export function matchSmnOfficialAlertsForPoint(
     feedReachable: snapshot.feedReachable,
     matched: true,
     level: best.level,
+    todayPeakLevel,
     headline: formattedHeadline,
     description: best.description,
     onsetAt: best.onsetAt,
@@ -1195,7 +1598,9 @@ async function fetchOfficialSmnAlerts(
       targetLat,
       targetLon,
       isPuntaAltaZone,
-      geoHints.districtHints
+      geoHints.districtHints,
+      Date.now(),
+      geoHints.provinceHints
     );
   } catch {
     return {
@@ -1838,7 +2243,7 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
     reportCache.clear();
   }
   reportCache.set(cacheKey, {
-    expiresAt: Date.now() + 90 * 1000,
+    expiresAt: Date.now() + 45 * 1000,
     data: report
   });
 

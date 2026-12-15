@@ -1,7 +1,9 @@
 import {
   FeaturedAdOverride,
   fetchPublicSystemSettingsFromFirestore,
-  savePublicSystemSettingsToFirestore
+  savePublicSystemSettingsToFirestore,
+  fetchAdminPrivateSettingsFromFirestore,
+  saveAdminPrivateSettingsToFirestore
 } from '../firebase/firestoreService';
 
 export type { FeaturedAdOverride };
@@ -56,6 +58,35 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
 const SYSTEM_CONFIG_STORAGE_KEY = 'vortexid_system_config';
 const MEMBERSHIP_UNLOCKED_KEY = 'vortexid_membership_unlocked_v1';
 const ADMIN_LAST_ACTIVATION_CODE_KEY = 'vortexid_admin_activation_code_cache';
+const ADMIN_PENDING_CLOUD_SYNC_KEY = 'vortexid_system_config_pending_cloud';
+
+function markSystemConfigPendingCloud(pending: boolean): void {
+  try {
+    if (pending) {
+      localStorage.setItem(ADMIN_PENDING_CLOUD_SYNC_KEY, '1');
+    } else {
+      localStorage.removeItem(ADMIN_PENDING_CLOUD_SYNC_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function hasPendingCloudSystemConfig(): boolean {
+  try {
+    return localStorage.getItem(ADMIN_PENDING_CLOUD_SYNC_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizePlainActivationCode(code: string): string {
+  return String(code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_ -]/g, '')
+    .slice(0, 24);
+}
 
 /**
  * Returns the effective public origin for sharing links and generating QR codes.
@@ -222,12 +253,51 @@ export function getCachedAdminActivationCode(): string {
 
 export function setCachedAdminActivationCode(code: string): void {
   try {
-    if (code.trim()) {
-      localStorage.setItem(ADMIN_LAST_ACTIVATION_CODE_KEY, code.trim().toUpperCase());
+    const clean = sanitizePlainActivationCode(code);
+    if (clean) {
+      localStorage.setItem(ADMIN_LAST_ACTIVATION_CODE_KEY, clean);
     }
   } catch {
     // ignore
   }
+}
+
+/**
+ * Syncs the admin-only plaintext activation code from Firestore (`systemSettings/adminPrivate`),
+ * or backfills it when the current device already holds the plaintext matching the cloud hash.
+ */
+export async function syncAdminActivationCodeFromCloud(
+  expectedCloudHash?: string
+): Promise<string | null> {
+  const remote = await fetchAdminPrivateSettingsFromFirestore();
+  if (remote?.activationCodePlain) {
+    const clean = sanitizePlainActivationCode(remote.activationCodePlain);
+    if (clean.length >= 3) {
+      setCachedAdminActivationCode(clean);
+      return clean;
+    }
+  }
+
+  // Migration backfill: if an admin changed the code from this device before adminPrivate existed,
+  // publish it to adminPrivate now so mobile/other devices immediately receive it.
+  const localPlain = sanitizePlainActivationCode(getCachedAdminActivationCode());
+  const targetHash = expectedCloudHash || getStoredSystemConfig().activationCodeHash;
+  if (localPlain.length >= 3 && targetHash) {
+    try {
+      const localHash = await hashActivationCode(localPlain);
+      if (localHash === targetHash) {
+        const res = await saveAdminPrivateSettingsToFirestore({
+          activationCodePlain: localPlain,
+          updatedAt: new Date().toISOString()
+        });
+        if (res.ok) return localPlain;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -519,7 +589,8 @@ export async function syncLocalSystemConfigToCloudIfNewer(): Promise<{
   const cloudCfg = await fetchPublicSystemSettingsFromFirestore();
   const localTime = Date.parse(localCfg.updatedAt || '') || 0;
   const cloudTime = Date.parse(cloudCfg?.updatedAt || '') || 0;
-  if (localTime <= cloudTime) return { synced: false };
+  const shouldPush = hasPendingCloudSystemConfig() || localTime > cloudTime;
+  if (!shouldPush) return { synced: false };
 
   const cloudSync = await savePublicSystemSettingsToFirestore({
     monthlyFee: localCfg.monthlyFee,
@@ -539,12 +610,30 @@ export async function syncLocalSystemConfigToCloudIfNewer(): Promise<{
     remisAdOverride: localCfg.remisAdOverride,
     updatedAt: localCfg.updatedAt
   });
+
+  if (cloudSync.ok) {
+    markSystemConfigPendingCloud(false);
+    const cachedPlain = sanitizePlainActivationCode(getCachedAdminActivationCode());
+    if (cachedPlain.length >= 3 && localCfg.activationCodeHash) {
+      try {
+        const cachedHash = await hashActivationCode(cachedPlain);
+        if (cachedHash === localCfg.activationCodeHash) {
+          await saveAdminPrivateSettingsToFirestore({
+            activationCodePlain: cachedPlain,
+            updatedAt: localCfg.updatedAt
+          });
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
   return { synced: cloudSync.ok, config: localCfg, error: cloudSync.error };
 }
 
 /**
  * Fetch latest system configuration from Firestore (global cloud) and Express server API,
- * never overwriting a newer local unsynced edit with older remote data.
+ * never overwriting an unsynced local edit while ensuring all devices adopt newer cloud updates immediately.
  */
 export async function fetchSystemConfig(): Promise<SystemConfig> {
   let cloudCfg: SystemConfig | null = null;
@@ -552,7 +641,7 @@ export async function fetchSystemConfig(): Promise<SystemConfig> {
 
   const [cloudRes, serverRes] = await Promise.allSettled([
     fetchPublicSystemSettingsFromFirestore(),
-    fetch('/api/system/config').then(async (r) => {
+    fetch('/api/system/config', { cache: 'no-store' }).then(async (r) => {
       if (!r.ok) return null;
       const { isJson, data } = await readJsonResponse(r);
       return isJson ? data : null;
@@ -576,18 +665,27 @@ export async function fetchSystemConfig(): Promise<SystemConfig> {
   }
 
   if (chosen) {
-    if (hasStoredSystemConfig()) {
-      const localCfg = getStoredSystemConfig();
-      const localTime = Date.parse(localCfg.updatedAt || '') || 0;
+    const hadLocal = hasStoredSystemConfig();
+    const prevLocal = hadLocal ? getStoredSystemConfig() : null;
+    if (prevLocal && hasPendingCloudSystemConfig()) {
+      const localTime = Date.parse(prevLocal.updatedAt || '') || 0;
       const chosenTime = Date.parse(chosen.updatedAt || '') || 0;
-      // Preserve newer local edits instead of reverting to stale cloud/server data
       if (localTime > chosenTime) {
-        return localCfg;
+        return prevLocal;
       }
     }
     try {
       localStorage.setItem(SYSTEM_CONFIG_STORAGE_KEY, JSON.stringify(chosen));
     } catch {}
+    if (
+      typeof window !== 'undefined' &&
+      (!prevLocal ||
+        prevLocal.updatedAt !== chosen.updatedAt ||
+        prevLocal.activationCodeHash !== chosen.activationCodeHash ||
+        prevLocal.isMembershipRequired !== chosen.isMembershipRequired)
+    ) {
+      window.dispatchEvent(new CustomEvent('vortex_config_updated', { detail: chosen }));
+    }
     return chosen;
   }
 
@@ -608,12 +706,12 @@ export async function saveSystemConfig(
     ? await hashAdminPin(effectivePinForHash)
     : current.adminPinHash;
 
-  const cleanActivationPlain = (activationCodePlain || '').trim().toUpperCase().slice(0, 24);
-  const nextActivationCodeHash = cleanActivationPlain
+  const cleanActivationPlain = sanitizePlainActivationCode(activationCodePlain || '');
+  const nextActivationCodeHash = cleanActivationPlain.length >= 3
     ? await hashActivationCode(cleanActivationPlain)
     : safeFields.activationCodeHash || current.activationCodeHash || DEFAULT_ACTIVATION_CODE_HASH;
 
-  if (cleanActivationPlain) {
+  if (cleanActivationPlain.length >= 3) {
     setCachedAdminActivationCode(cleanActivationPlain);
   }
 
@@ -682,6 +780,19 @@ export async function saveSystemConfig(
     remisAdOverride: finalConfig.remisAdOverride,
     updatedAt: finalConfig.updatedAt
   });
+
+  // Also save admin-only plaintext code to Firestore (`systemSettings/adminPrivate`) so other admin devices stay in sync
+  if (cloudSync.ok) {
+    markSystemConfigPendingCloud(false);
+    if (cleanActivationPlain.length >= 3) {
+      await saveAdminPrivateSettingsToFirestore({
+        activationCodePlain: cleanActivationPlain,
+        updatedAt: finalConfig.updatedAt
+      });
+    }
+  } else {
+    markSystemConfigPendingCloud(true);
+  }
 
   // If server failed ONLY because of PIN mismatch when cloudSync succeeded, keep finalConfig anyway;
   // only reject when BOTH server rejected AND cloudSync failed.

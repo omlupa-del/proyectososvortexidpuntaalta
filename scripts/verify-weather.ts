@@ -15,6 +15,9 @@ import {
   getWindCardinal,
   isPointNearOrInsidePolygon,
   parseSmnCapXmlAlert,
+  parseSmnCapXmlAlerts,
+  collectSupersededCapIdentifiers,
+  deduplicateSmnCapUrls,
   matchSmnOfficialAlertsForPoint
 } from '../server/weather.ts';
 
@@ -326,6 +329,157 @@ const ROOT = path.resolve(__dirname, '..');
     nowMorningMs
   );
   assert.equal(outsideMatch.matched, false, 'Coordinates outside Punta Alta CAP polygon must not match');
+
+  // 2c. Multi-<info> CAP XML (block 1 = Severe/Naranja for Corrientes, block 2 = Extreme/Roja for Posadas Misiones)
+  const multiInfoCapXml = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>SMN-MULTI-2026-001</identifier>
+    <status>Actual</status><msgType>Alert</msgType>
+    <sent>2026-12-14T12:00:00-03:00</sent>
+    <info>
+      <language>es-AR</language>
+      <event>Tormentas</event><severity>Severe</severity>
+      <onset>2026-12-14T12:00:00-03:00</onset><expires>2026-12-14T18:00:00-03:00</expires>
+      <headline>Alerta Naranja por tormentas</headline>
+      <area><areaDesc>Corrientes: Ituzaingo</areaDesc><polygon>-27.55,-56.85 -27.55,-56.50 -27.75,-56.50 -27.75,-56.85</polygon></area>
+    </info>
+    <info>
+      <language>es-AR</language>
+      <event>Tormentas</event><severity>Extreme</severity>
+      <onset>2026-12-14T12:00:00-03:00</onset><expires>2026-12-14T18:00:00-03:00</expires>
+      <headline>Alerta Roja por tormentas severas</headline>
+      <area><areaDesc>Misiones: Capital - Posadas</areaDesc><polygon>-27.25,-56.05 -27.25,-55.75 -27.50,-55.75 -27.50,-56.05</polygon></area>
+    </info>
+  </alert>`;
+  const multiParsed = parseSmnCapXmlAlerts(multiInfoCapXml, 'multi.xml');
+  assert.equal(multiParsed.length, 2, 'Both <info> severity blocks in a CAP XML must be parsed independently');
+  const posadasMatch = matchSmnOfficialAlertsForPoint(
+    {
+      feedReachable: true,
+      acpGeoItems: [],
+      parsedCaps: multiParsed,
+      rssTextFallbacks: []
+    },
+    -27.3671,
+    -55.8961,
+    false,
+    ['Posadas', 'Capital'],
+    Date.parse('2026-12-14T14:00:00-03:00'),
+    ['Misiones']
+  );
+  assert.equal(posadasMatch.matched, true, 'Posadas must match second <info> block');
+  assert.equal(posadasMatch.level, 'roja', 'Posadas inside block 2 MUST be Roja, not downgraded to block 1 Naranja');
+
+  // 2d. Active Roja MUST NOT be superseded by a future-onset Naranja CAP referencing it
+  const activeRojaDoc = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>SMN-ACTIVE-ROJA-1</identifier>
+    <status>Actual</status><msgType>Alert</msgType>
+    <sent>2026-12-14T12:00:00-03:00</sent>
+    <info><event>Tormentas</event><severity>Extreme</severity>
+      <onset>2026-12-14T12:00:00-03:00</onset><expires>2026-12-14T18:00:00-03:00</expires>
+      <headline>Alerta Roja</headline>
+      <area><areaDesc>Misiones: Posadas</areaDesc><polygon>-27.25,-56.05 -27.25,-55.75 -27.50,-55.75 -27.50,-56.05</polygon></area>
+    </info>
+  </alert>`;
+  const futureOrangeUpdateDoc = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>SMN-FUTURE-NARANJA-2</identifier>
+    <status>Actual</status><msgType>Update</msgType>
+    <sent>2026-12-14T14:00:00-03:00</sent>
+    <references>smn@smn.gob.ar,SMN-ACTIVE-ROJA-1,2026-12-14T12:00:00-03:00</references>
+    <info><event>Tormentas</event><severity>Severe</severity>
+      <onset>2026-12-14T18:00:00-03:00</onset><expires>2026-12-14T23:59:59-03:00</expires>
+      <headline>Alerta Naranja</headline>
+      <area><areaDesc>Misiones: Posadas</areaDesc><polygon>-27.25,-56.05 -27.25,-55.75 -27.50,-55.75 -27.50,-56.05</polygon></area>
+    </info>
+  </alert>`;
+  const supersededAt15 = collectSupersededCapIdentifiers(
+    [
+      { url: 'a.xml', xml: activeRojaDoc },
+      { url: 'b.xml', xml: futureOrangeUpdateDoc }
+    ],
+    Date.parse('2026-12-14T15:00:00-03:00')
+  );
+  assert.equal(
+    supersededAt15.has('SMN-ACTIVE-ROJA-1'),
+    false,
+    'Future Update starting at 18:00 MUST NOT supersede currently active Roja alert at 15:00'
+  );
+
+  // 2e. Today peak level tracking + province guard on ambiguous "Capital" district hint + URL normalization
+  const cordobaCapitalXml = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>SMN-CBA-CAP-1</identifier>
+    <status>Actual</status><msgType>Alert</msgType>
+    <info><event>Viento</event><severity>Severe</severity>
+      <onset>2026-12-14T12:00:00-03:00</onset><expires>2026-12-14T18:00:00-03:00</expires>
+      <headline>Alerta Naranja</headline>
+      <area><areaDesc>Córdoba: Capital</areaDesc></area>
+    </info>
+  </alert>`;
+  const pCordobaOnly = parseSmnCapXmlAlerts(cordobaCapitalXml, 'cba.xml');
+  const falseCapitalMatch = matchSmnOfficialAlertsForPoint(
+    { feedReachable: true, acpGeoItems: [], parsedCaps: pCordobaOnly, rssTextFallbacks: [] },
+    -27.3671,
+    -55.8961,
+    false,
+    ['Posadas', 'Capital'],
+    Date.parse('2026-12-14T14:00:00-03:00'),
+    ['Misiones']
+  );
+  assert.equal(falseCapitalMatch.matched, false, 'Córdoba: Capital text MUST NOT falsely match Posadas, Misiones');
+
+  const laterRedDoc = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>SMN-LATER-ROJA-1</identifier>
+    <status>Actual</status><msgType>Alert</msgType>
+    <sent>2026-12-14T12:00:00-03:00</sent>
+    <info><event>Tormentas</event><severity>Extreme</severity>
+      <onset>2026-12-14T18:00:00-03:00</onset><expires>2026-12-14T23:59:59-03:00</expires>
+      <headline>Alerta Roja</headline>
+      <area><areaDesc>Misiones: Posadas</areaDesc><polygon>-27.25,-56.05 -27.25,-55.75 -27.50,-55.75 -27.50,-56.05</polygon></area>
+    </info>
+  </alert>`;
+  const nowOrangeDoc = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>SMN-NOW-NARANJA-2</identifier>
+    <status>Actual</status><msgType>Alert</msgType>
+    <sent>2026-12-14T12:00:00-03:00</sent>
+    <info><event>Tormentas</event><severity>Severe</severity>
+      <onset>2026-12-14T12:00:00-03:00</onset><expires>2026-12-14T18:00:00-03:00</expires>
+      <headline>Alerta Naranja</headline>
+      <area><areaDesc>Misiones: Posadas</areaDesc><polygon>-27.25,-56.05 -27.25,-55.75 -27.50,-55.75 -27.50,-56.05</polygon></area>
+    </info>
+  </alert>`;
+
+  const nowOrangeLaterRed = matchSmnOfficialAlertsForPoint(
+    {
+      feedReachable: true,
+      acpGeoItems: [],
+      parsedCaps: [
+        ...parseSmnCapXmlAlerts(laterRedDoc, 'later-red.xml'),
+        ...parseSmnCapXmlAlerts(nowOrangeDoc, 'now-orange.xml')
+      ],
+      rssTextFallbacks: []
+    },
+    -27.3671,
+    -55.8961,
+    false,
+    ['Posadas', 'Capital'],
+    Date.parse('2026-12-14T15:00:00-03:00'),
+    ['Misiones']
+  );
+  assert.equal(nowOrangeLaterRed.level, 'naranja', 'Active-now Naranja stays current level');
+  assert.equal(nowOrangeLaterRed.todayPeakLevel, 'roja', 'todayPeakLevel must reflect Roja scheduled later today (SMN Map Hoy)');
+  assert.ok(nowOrangeLaterRed.upcomingNote?.includes('Roja'), 'upcomingNote must surface Roja transition');
+
+  const normalizedUrls = deduplicateSmnCapUrls([
+    'http://ssl.smn.gob.ar/CAP/file1.xml',
+    'https://ssl.smn.gob.ar/CAP/file1.xml',
+    'http://forms.smn.gob.ar/oladecalor.xml'
+  ]);
+  assert.equal(normalizedUrls.length, 2, 'http://ssl.smn.gob.ar must normalize to https:// and forms.smn.gob.ar HTTP XML must be kept');
 }
 
 // 3. METAR wxString & physical calibration assertions

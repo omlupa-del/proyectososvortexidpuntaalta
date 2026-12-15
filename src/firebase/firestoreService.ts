@@ -514,6 +514,71 @@ export async function savePublicSystemSettingsToFirestore(
   }
 }
 
+export interface AdminPrivateSettings {
+  activationCodePlain: string;
+  updatedAt: string;
+}
+
+/**
+ * Fetches admin-only private settings (plaintext activation code) from Firestore.
+ * Only succeeds when authenticated as Google Admin (omlupa@gmail.com).
+ */
+export async function fetchAdminPrivateSettingsFromFirestore(): Promise<AdminPrivateSettings | null> {
+  if (!auth.currentUser) return null;
+  try {
+    const ref = doc(db, 'systemSettings', 'adminPrivate');
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const data = snap.data() as Partial<AdminPrivateSettings>;
+      if (typeof data?.activationCodePlain === 'string' && data.activationCodePlain.trim()) {
+        return {
+          activationCodePlain: data.activationCodePlain.trim().toUpperCase(),
+          updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : ''
+        };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Saves admin-only plaintext activation code to Firestore for cross-device admin visibility.
+ */
+export async function saveAdminPrivateSettingsToFirestore(
+  settings: AdminPrivateSettings
+): Promise<{ ok: boolean; error?: string }> {
+  const path = 'systemSettings/adminPrivate';
+  if (!auth.currentUser) {
+    return { ok: false, error: 'Sin sesión Google Admin.' };
+  }
+  const cleanCode = String(settings.activationCodePlain || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_ -]/g, '')
+    .slice(0, 24);
+  if (cleanCode.length < 3) {
+    return { ok: false, error: 'El Código de Alta debe tener al menos 3 caracteres válidos.' };
+  }
+  try {
+    const ref = doc(db, 'systemSettings', 'adminPrivate');
+    await setDoc(ref, {
+      activationCodePlain: cleanCode,
+      updatedAt: String(settings.updatedAt || new Date().toISOString()).slice(0, 64)
+    });
+    return { ok: true };
+  } catch (error) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    try {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    } catch {
+      // ignore rethrow
+    }
+    return { ok: false, error: rawMsg };
+  }
+}
+
 export type SubscriberPaymentStatus = 'al_dia' | 'adeuda' | 'prueba' | 'baja';
 export type SubscriberPlanType = 'individual' | 'familiar' | 'comercio';
 export type SubscriberPaymentMethod = 'mercadopago' | 'transferencia' | 'efectivo' | 'bonificado';

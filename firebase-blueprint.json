@@ -127,6 +127,16 @@
       },
       "required": ["monthlyFee", "paymentAlias", "isMembershipRequired", "updatedAt"]
     },
+    "AdminPrivateSettings": {
+      "title": "AdminPrivateSettings",
+      "description": "Strictly admin-only private settings including plaintext citizen activation code for cross-device admin visibility",
+      "type": "object",
+      "properties": {
+        "activationCodePlain": { "type": "string", "maxLength": 24, "pattern": "^[A-Z0-9_\\- ]+$" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["activationCodePlain", "updatedAt"]
+    },
     "Subscriber": {
       "title": "Subscriber",
       "description": "Subscriber roster, contact details, keychain link, and payment/debt tracking",
@@ -175,7 +185,7 @@
     },
     "/systemSettings/{settingId}": {
       "schema": "SystemSettings",
-      "description": "Public system configuration for membership gate and payment details"
+      "description": "Public system configuration ('public') and strictly admin-only private configuration ('adminPrivate')"
     },
     "/subscribers/{subscriberId}": {
       "schema": "Subscriber",

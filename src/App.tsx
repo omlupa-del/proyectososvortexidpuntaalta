@@ -621,6 +621,19 @@ export default function App() {
       setSystemConfig(cfg);
     });
 
+    let lastConfigRefreshAt = Date.now();
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastConfigRefreshAt < 15000) return;
+      lastConfigRefreshAt = now;
+      fetchSystemConfig().then((cfg) => {
+        setSystemConfig(cfg);
+      });
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
     syncDutyScheduleFromServer().then(() => {
       setDutyClockTick((t) => t + 1);
     });
@@ -638,6 +651,8 @@ export default function App() {
     return () => {
       unsubscribe();
       stopMedicationLoop();
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener(MEDICATION_DUE_EVENT, handleMedicationDue);
       window.removeEventListener('vortex_config_updated', handleConfigUpdated);
       window.removeEventListener('vortex_membership_unlocked', handleMembershipUpdated);

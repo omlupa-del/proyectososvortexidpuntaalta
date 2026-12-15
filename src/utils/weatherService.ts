@@ -19,6 +19,7 @@ export interface SmnOfficialStatus {
   feedReachable: boolean;
   matched: boolean;
   level: 'verde' | 'amarilla' | 'naranja' | 'roja' | null;
+  todayPeakLevel?: 'verde' | 'amarilla' | 'naranja' | 'roja' | null;
   headline?: string;
   description?: string;
   onsetAt?: string;
@@ -421,7 +422,7 @@ export async function getLiveWeatherReport(
       if (cached) {
         const parsed = JSON.parse(cached) as LiveWeatherReport & { _timestamp?: number };
         const ageMs = Date.now() - (parsed._timestamp || 0);
-        if (parsed.isLive && parsed.temperature !== null && ageMs < 3 * 60 * 1000) {
+        if (parsed.isLive && parsed.temperature !== null && ageMs < 90 * 1000) {
           liveReport = parsed;
         }
       }

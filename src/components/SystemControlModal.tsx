@@ -51,6 +51,8 @@ import {
   hashActivationCode,
   getCachedAdminActivationCode,
   setCachedAdminActivationCode,
+  syncAdminActivationCodeFromCloud,
+  sanitizePlainActivationCode,
   clearMembershipUnlockLocally,
   DEFAULT_ACTIVATION_CODE,
   fetchMercadoPagoStatus,
@@ -446,33 +448,62 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   }, [isOpen, isUnlocked, verifiedAdminPin, activationCodeDirty]);
 
   useEffect(() => {
-    if (isOpen) {
-      fetchSystemConfig().then(async (cfg) => {
-        setConfig(cfg);
-        if (cfg.activationCodeHash) {
-          try {
-            const currentPlain = (getCachedAdminActivationCode() || DEFAULT_ACTIVATION_CODE).trim().toUpperCase();
-            const currentHash = await hashActivationCode(currentPlain);
-            setHasCloudCustomCodeMismatch(currentHash !== cfg.activationCodeHash);
-          } catch {
+    if (!isOpen) return;
+    let active = true;
+
+    fetchSystemConfig().then(async (cfg) => {
+      if (!active) return;
+      setConfig(cfg);
+      if (onConfigSaved) onConfigSaved(cfg);
+
+      // Check local cached plaintext against cloud hash
+      let matchedPlain = false;
+      if (cfg.activationCodeHash) {
+        try {
+          const currentPlain = sanitizePlainActivationCode(getCachedAdminActivationCode() || DEFAULT_ACTIVATION_CODE);
+          const currentHash = await hashActivationCode(currentPlain);
+          matchedPlain = currentHash === cfg.activationCodeHash;
+          if (active) setHasCloudCustomCodeMismatch(!matchedPlain);
+        } catch {
+          if (active) setHasCloudCustomCodeMismatch(false);
+        }
+      }
+
+      // If connected as Google Admin, pull (or migrate) the authoritative plaintext code from Firestore
+      if (isAdmin) {
+        const cloudPlain = await syncAdminActivationCodeFromCloud(cfg.activationCodeHash);
+        if (active && cloudPlain && !activationCodeDirty) {
+          setActivationCodeInput(cloudPlain);
+          if (cfg.activationCodeHash) {
+            try {
+              const cloudHash = await hashActivationCode(cloudPlain);
+              setHasCloudCustomCodeMismatch(cloudHash !== cfg.activationCodeHash);
+            } catch {
+              setHasCloudCustomCodeMismatch(false);
+            }
+          } else {
             setHasCloudCustomCodeMismatch(false);
           }
         }
-      });
+      }
+    });
 
-      fetch('/api/records/all')
-        .then((res) => {
-          const ct = (res.headers.get('content-type') || '').toLowerCase();
-          return res.ok && ct.includes('application/json') ? res.json() : null;
-        })
-        .then((data) => {
-          if (data && typeof data.count === 'number') {
-            setKeychainCount(data.count || 1);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [isOpen]);
+    fetch('/api/records/all')
+      .then((res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        return res.ok && ct.includes('application/json') ? res.json() : null;
+      })
+      .then((data) => {
+        if (active && data && typeof data.count === 'number') {
+          setKeychainCount(data.count || 1);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isAdmin]);
 
   const errorLogCount = useMemo(
     () => logs.filter((l) => l.level === 'error').length,
@@ -641,11 +672,11 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   };
 
   const handleSaveActivationCode = async (overrideCode?: string): Promise<boolean> => {
-    const cleaned = (overrideCode ?? activationCodeInput).trim().toUpperCase().slice(0, 24);
+    const cleaned = sanitizePlainActivationCode(overrideCode ?? activationCodeInput);
     if (cleaned.length < 3) {
       setActivationCodeFeedback({
         kind: 'error',
-        text: 'El Código de Alta debe tener al menos 3 letras o números.'
+        text: 'El Código de Alta debe tener al menos 3 letras o números válidos.'
       });
       return false;
     }
@@ -722,8 +753,8 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
 
     try {
       const nextPin = cleanedPendingPin || verifiedAdminPin || '1234';
-      const cleanedActivation = (activationCodeInput || DEFAULT_ACTIVATION_CODE).trim().toUpperCase();
-      const shouldUpdateActivation = activationCodeDirty || !hasCloudCustomCodeMismatch;
+      const cleanedActivation = sanitizePlainActivationCode(activationCodeInput || DEFAULT_ACTIVATION_CODE);
+      const shouldUpdateActivation = activationCodeDirty && cleanedActivation.length >= 3;
       const activationHash = shouldUpdateActivation
         ? await hashActivationCode(cleanedActivation)
         : config.activationCodeHash || (await hashActivationCode(cleanedActivation));
@@ -1744,8 +1775,27 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                       </div>
 
                       {hasCloudCustomCodeMismatch && !activationCodeDirty && (
-                        <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-500/40 rounded-lg px-2.5 py-1.5">
-                          Hay otro código personalizado activo en la nube. Escribí uno nuevo y tocá <strong>Guardar Código</strong> solo si querés reemplazarlo.
+                        <div className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-500/40 rounded-lg px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            {isAdmin
+                              ? 'En la nube hay otro Código de Alta activo (guardado antes desde otro dispositivo). Escribí el código y tocá Guardar Código para sincronizarlo aquí también.'
+                              : 'En este celular ves el código guardado antes en este navegador, pero en la nube ya hay otro código más reciente. Conectá Google Admin para sincronizarlo o escribí uno nuevo.'}
+                          </span>
+                          {!isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => signInWithGoogle()}
+                              className="px-2.5 py-1 rounded bg-white text-slate-950 font-bold text-[11px] border border-amber-400 hover:bg-slate-100 transition shrink-0"
+                            >
+                              Conectar Google Admin
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {isAdmin && !hasCloudCustomCodeMismatch && (
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                          ✔ Código sincronizado en la nube para tu PC y celular.
                         </p>
                       )}
 
@@ -1755,7 +1805,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                           maxLength={24}
                           value={activationCodeInput}
                           onChange={(e) => {
-                            setActivationCodeInput(e.target.value.toUpperCase());
+                            setActivationCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_ -]/g, ''));
                             setActivationCodeDirty(true);
                             setActivationCodeFeedback(null);
                           }}
