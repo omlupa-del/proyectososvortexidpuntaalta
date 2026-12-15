@@ -35,15 +35,15 @@ const OFFICIAL_NETLIFY_URL = 'https://proyectososvortexid.netlify.app/';
 interface InstallAppModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onOpenWelcomePreview?: () => void;
   initialTab?: 'qr' | 'android' | 'iphone' | 'pc';
+  isOperatorAdmin?: boolean;
 }
 
 export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   isOpen,
   onClose,
-  onOpenWelcomePreview,
-  initialTab = 'qr'
+  initialTab = 'qr',
+  isOperatorAdmin = false
 }) => {
   const [activeTab, setActiveTab] = useState<'qr' | 'android' | 'iphone' | 'pc'>(initialTab);
   const [qrMode, setQrMode] = useState<'oficial' | 'app' | 'keychain'>('oficial');
@@ -111,11 +111,14 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      if (!isOperatorAdmin) {
+        setQrMode('oficial');
+      }
       setInstallHint('');
       setDownloadNotice('');
       setDownloadedPreviewUrl('');
     }
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, isOperatorAdmin]);
 
   useEffect(() => {
     setDownloadNotice('');
@@ -628,32 +631,36 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
             Incluye de regalo tu <strong>llavero físico con el QR de tu ficha clínica</strong>, guardado seguro en la nube, instalación asistida y asistencia ante emergencias en Punta Alta.
           </p>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className={`text-[11px] font-black px-2.5 py-1 rounded-full border ${
-              systemConfig.isMembershipRequired
-                ? 'bg-rose-50 dark:bg-rose-950/90 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-400/70'
-                : 'bg-emerald-50 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-400/70'
-            }`}>
-              {systemConfig.isMembershipRequired
-                ? '🔒 Bloqueo Activo (Exige Pago + WhatsApp + Código)'
-                : '🟢 Modo Prueba Abierta (Libre para testear carga)'}
-            </span>
-          </div>
+          {isOperatorAdmin && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={`text-[11px] font-black px-2.5 py-1 rounded-full border ${
+                  systemConfig.isMembershipRequired
+                    ? 'bg-rose-50 dark:bg-rose-950/90 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-400/70'
+                    : 'bg-emerald-50 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-400/70'
+                }`}>
+                  {systemConfig.isMembershipRequired
+                    ? '🔒 Bloqueo Activo (Exige Pago + WhatsApp + Código)'
+                    : '🟢 Modo Prueba Abierta (Libre para testear carga)'}
+                </span>
+              </div>
 
-          <div className="pt-1 flex items-center justify-between gap-2 text-xs">
-            <div className="w-full flex items-center gap-1.5 bg-slate-100 dark:bg-black/50 px-3 py-1.5 rounded-xl border border-amber-300 dark:border-amber-500/40 font-mono">
-              <span className="text-slate-600 dark:text-gray-400">Alias MP:</span>
-              <span className="font-bold text-slate-900 dark:text-white select-all">{systemConfig.paymentAlias || 'vortex.id.auxilio'}</span>
-              <button
-                type="button"
-                onClick={handleCopyAlias}
-                className="ml-auto text-amber-700 dark:text-amber-300 hover:text-slate-950 dark:hover:text-white p-0.5"
-                title="Copiar alias"
-              >
-                {copiedAlias ? <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
+              <div className="pt-1 flex items-center justify-between gap-2 text-xs">
+                <div className="w-full flex items-center gap-1.5 bg-slate-100 dark:bg-black/50 px-3 py-1.5 rounded-xl border border-amber-300 dark:border-amber-500/40 font-mono">
+                  <span className="text-slate-600 dark:text-gray-400">Alias MP:</span>
+                  <span className="font-bold text-slate-900 dark:text-white select-all">{systemConfig.paymentAlias || 'vortex.id.auxilio'}</span>
+                  <button
+                    type="button"
+                    onClick={handleCopyAlias}
+                    className="ml-auto text-amber-700 dark:text-amber-300 hover:text-slate-950 dark:hover:text-white p-0.5"
+                    title="Copiar alias"
+                  >
+                    {copiedAlias ? <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Operating System & QR Tabs */}
@@ -709,72 +716,76 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
         {/* Step-by-Step Instructions or QR Showcase */}
         {activeTab === 'qr' ? (
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#050b1f] border border-sky-300 dark:border-cyan-500/80 space-y-3.5 animate-fade-in text-center">
-            {/* Mode selector: QR Oficial Futurista vs Bienvenida vs Llavero */}
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594]">
-              <button
-                type="button"
-                onClick={() => setQrMode('oficial')}
-                className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
-                  qrMode === 'oficial'
-                    ? 'bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-black shadow'
-                    : 'text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white'
-                }`}
-              >
-                🛡️ QR Oficial App
-              </button>
-              <button
-                type="button"
-                onClick={() => setQrMode('app')}
-                className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
-                  qrMode === 'app'
-                    ? 'bg-emerald-400 text-black font-black shadow'
-                    : 'text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white'
-                }`}
-              >
-                💳 Alta + Pago
-              </button>
-              <button
-                type="button"
-                onClick={() => setQrMode('keychain')}
-                className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
-                  qrMode === 'keychain'
-                    ? 'bg-amber-400 text-black font-black shadow'
-                    : 'text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white'
-                }`}
-              >
-                🪪 Llavero #ID
-              </button>
-            </div>
-
-            {qrMode === 'keychain' && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-center gap-2 p-2 bg-white dark:bg-[#071330] rounded-xl border border-amber-300 dark:border-amber-500/40 text-xs">
-                  <span className="text-slate-600 dark:text-gray-400">Número de Llavero:</span>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={customKeychainNum}
-                    onChange={(e) => setCustomKeychainNum(e.target.value)}
-                    placeholder="0001"
-                    className="w-20 py-1 px-2 rounded-lg bg-black border border-amber-400 dark:border-amber-400 text-amber-700 dark:text-amber-300 font-mono font-bold text-center uppercase"
-                  />
-                  <span className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
-                    (ej: 0001, 0042)
-                  </span>
+            {/* Creator/Admin Mode selector: QR Oficial Futurista vs Alta+Pago vs Llavero */}
+            {isOperatorAdmin && (
+              <>
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594]">
+                  <button
+                    type="button"
+                    onClick={() => setQrMode('oficial')}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                      qrMode === 'oficial'
+                        ? 'bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-black shadow'
+                        : 'text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white'
+                    }`}
+                  >
+                    🛡️ QR Oficial App
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQrMode('app')}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                      qrMode === 'app'
+                        ? 'bg-emerald-400 text-black font-black shadow'
+                        : 'text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white'
+                    }`}
+                  >
+                    💳 Alta + Pago
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQrMode('keychain')}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                      qrMode === 'keychain'
+                        ? 'bg-amber-400 text-black font-black shadow'
+                        : 'text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white'
+                    }`}
+                  >
+                    🪪 Llavero #ID
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    playChirp('click');
-                    setIsBatchSheetOpen(true);
-                  }}
-                  className="w-full py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-cyan-500/60 text-sky-900 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95"
-                >
-                  <Printer className="w-4 h-4 text-sky-700 dark:text-cyan-300" />
-                  <span>Armar Plancha A4 por lote (ej: 0001 al 0020)</span>
-                </button>
-              </div>
+                {qrMode === 'keychain' && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-center gap-2 p-2 bg-white dark:bg-[#071330] rounded-xl border border-amber-300 dark:border-amber-500/40 text-xs">
+                      <span className="text-slate-600 dark:text-gray-400">Número de Llavero:</span>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={customKeychainNum}
+                        onChange={(e) => setCustomKeychainNum(e.target.value)}
+                        placeholder="0001"
+                        className="w-20 py-1 px-2 rounded-lg bg-black border border-amber-400 dark:border-amber-400 text-amber-700 dark:text-amber-300 font-mono font-bold text-center uppercase"
+                      />
+                      <span className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
+                        (ej: 0001, 0042)
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playChirp('click');
+                        setIsBatchSheetOpen(true);
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-cyan-500/60 text-sky-900 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95"
+                    >
+                      <Printer className="w-4 h-4 text-sky-700 dark:text-cyan-300" />
+                      <span>Armar Plancha A4 por lote (ej: 0001 al 0020)</span>
+                    </button>
+                  </div>
+                )}
+              </>
             )}
 
             {/* QR Image Display */}
@@ -819,7 +830,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
             </OfficialQrFrame>
 
             {/* Actions for QR */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <div className={`grid grid-cols-1 ${isOperatorAdmin ? 'sm:grid-cols-2' : ''} gap-2 pt-1`}>
               <button
                 type="button"
                 disabled={downloadingQr}
@@ -830,15 +841,17 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
                 <span>{downloadingQr ? 'Preparando PNG…' : 'Descargar QR (PNG HD)'}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleDownloadPrintablePoster(false)}
-                disabled={generatingPoster}
-                className="py-2.5 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-sky-300 dark:border-cyan-400/70 text-sky-800 dark:text-cyan-100 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition disabled:opacity-60"
-              >
-                <QrCode className="w-4 h-4 text-sky-700 dark:text-cyan-300" />
-                <span>{generatingPoster ? 'Armando cartel…' : 'Cartel para Imprimir'}</span>
-              </button>
+              {isOperatorAdmin && (
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPrintablePoster(false)}
+                  disabled={generatingPoster}
+                  className="py-2.5 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-sky-300 dark:border-cyan-400/70 text-sky-800 dark:text-cyan-100 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition disabled:opacity-60"
+                >
+                  <QrCode className="w-4 h-4 text-sky-700 dark:text-cyan-300" />
+                  <span>{generatingPoster ? 'Armando cartel…' : 'Cartel para Imprimir'}</span>
+                </button>
+              )}
             </div>
 
             <button
@@ -900,21 +913,6 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
               <Send className="w-4 h-4 text-gray-950" />
               <span>Mandar enlace por WhatsApp</span>
             </button>
-
-            {/* Test Welcome Experience Button */}
-            {onOpenWelcomePreview && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenWelcomePreview();
-                }}
-                className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500/20 via-cyan-500/20 to-blue-500/20 hover:from-amber-500/30 hover:to-blue-500/30 border border-sky-300 dark:border-cyan-400/50 text-xs font-bold text-sky-800 dark:text-cyan-200 flex items-center justify-center gap-2 transition shadow-inner"
-              >
-                <Sparkles className="w-4 h-4 text-amber-700 dark:text-yellow-300 animate-spin" />
-                <span>🎉 Probar Bienvenida con Confites y Voz (cómo lo verá la persona)</span>
-              </button>
-            )}
           </div>
         ) : activeTab === 'android' ? (
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f]/80 space-y-3">
@@ -1047,7 +1045,9 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
                 <Share2 className="w-4 h-4" />
               </span>
               <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">
-                Compartir este servicio a familiares o clientes
+                {isOperatorAdmin
+                  ? 'Compartir este servicio a familiares o clientes'
+                  : 'Compartir esta app con familiares o amigos'}
               </h4>
             </div>
             <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-50 dark:bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-500/40">

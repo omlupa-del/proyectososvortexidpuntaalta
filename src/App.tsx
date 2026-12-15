@@ -1615,10 +1615,8 @@ export default function App() {
               onScrollToFirstAid={() => {
                 document.getElementById('primeros-auxilios')?.scrollIntoView({ behavior: 'smooth' });
               }}
-              onOpenWelcome={() => {
-                setIsTriggeredByScan(false);
-                setWelcomeContext('default');
-                setIsWelcomeModalOpen(true);
+              onScrollToTraveler={() => {
+                document.getElementById('modo-viajero')?.scrollIntoView({ behavior: 'smooth' });
               }}
               keychainId={medicalRecord?.keychainId}
               hasMedicalData={hasData}
@@ -2164,11 +2162,7 @@ export default function App() {
           } catch {}
         }}
         initialTab={installModalTab}
-        onOpenWelcomePreview={() => {
-          setIsTriggeredByScan(false);
-          setWelcomeContext('default');
-          setIsWelcomeModalOpen(true);
-        }}
+        isOperatorAdmin={showOperatorHud}
       />
 
       {/* Celebratory Welcome & Spoken Onboarding Modal for New Scans, App Install & Data Save */}
@@ -2216,6 +2210,15 @@ export default function App() {
           try {
             sessionStorage.setItem('vortex_operator_mode_v1', '1');
           } catch {}
+        }}
+        onPreviewWelcomeCelebration={() => {
+          setIsTriggeredByScan(false);
+          setWelcomeContext('default');
+          setIsWelcomeModalOpen(true);
+        }}
+        onOpenCreatorQrTools={() => {
+          setInstallModalTab('qr');
+          setIsInstallModalOpen(true);
         }}
       />
 

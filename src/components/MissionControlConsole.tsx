@@ -7,7 +7,7 @@ import {
   PhoneCall,
   Bell,
   Stethoscope,
-  Volume2,
+  Compass,
   ChevronRight
 } from 'lucide-react';
 
@@ -20,7 +20,7 @@ interface MissionControlConsoleProps {
   onScrollToEmergencies?: () => void;
   onOpenPushModal?: () => void;
   onScrollToFirstAid?: () => void;
-  onOpenWelcome?: () => void;
+  onScrollToTraveler?: () => void;
   keychainId?: string;
   hasMedicalData: boolean;
   hasCompleteFicha?: boolean;
@@ -35,7 +35,7 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
   onScrollToEmergencies,
   onOpenPushModal,
   onScrollToFirstAid,
-  onOpenWelcome,
+  onScrollToTraveler,
   keychainId,
   hasMedicalData,
   hasCompleteFicha
@@ -231,22 +231,22 @@ export const MissionControlConsole: React.FC<MissionControlConsoleProps> = ({
           </button>
         )}
 
-        {onOpenWelcome && (
+        {onScrollToTraveler && (
           <button
             type="button"
-            onClick={onOpenWelcome}
-            className="min-h-[104px] p-3.5 sm:p-4 bg-white hover:bg-blue-50 active:bg-blue-100 dark:bg-[#060f23] dark:hover:bg-[#0c1b3b] dark:active:bg-[#10244d] text-center transition-colors duration-150 flex flex-col items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500"
-            title="Ver bienvenida guiada y locución hablada"
+            onClick={onScrollToTraveler}
+            className="min-h-[104px] p-3.5 sm:p-4 bg-white hover:bg-sky-50 active:bg-sky-100 dark:bg-[#060f23] dark:hover:bg-[#0c1b3b] dark:active:bg-[#10244d] text-center transition-colors duration-150 flex flex-col items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500"
+            title="Abrir Modo Viajero: guardias, farmacias y emergencias en todo el país"
           >
-            <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-500/15 border border-blue-500/40 dark:border-blue-400/40 flex items-center justify-center shrink-0">
-              <Volume2 className="w-5 h-5 text-blue-700 dark:text-blue-300" aria-hidden="true" />
+            <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-cyan-500/15 border border-sky-500/40 dark:border-cyan-400/40 flex items-center justify-center shrink-0">
+              <Compass className="w-5 h-5 text-sky-700 dark:text-cyan-300" aria-hidden="true" />
             </div>
             <div className="min-w-0 w-full">
               <span className="block text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white leading-snug">
-                Bienvenida & Voz
+                Modo Viajero
               </span>
-              <span className="block text-xs text-slate-600 dark:text-[#8faee0] mt-0.5 leading-snug">
-                Presentación hablada
+              <span className="block text-xs text-sky-700 dark:text-cyan-300/95 mt-0.5 leading-snug">
+                Rutas y todo el país
               </span>
             </div>
           </button>

@@ -36,7 +36,9 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
-  Gift
+  Gift,
+  Sparkles,
+  QrCode
 } from 'lucide-react';
 import { ColegioDutyImporterModal, ColegioEmailDraftInput } from './ColegioDutyImporterModal';
 import { MissionDutySchedulePanel } from './MissionDutySchedulePanel';
@@ -82,6 +84,8 @@ interface SystemControlModalProps {
   onClose: () => void;
   onConfigSaved?: (config: SystemConfig) => void;
   onUnlocked?: () => void;
+  onPreviewWelcomeCelebration?: () => void;
+  onOpenCreatorQrTools?: () => void;
 }
 
 type MissionModuleTab = 'telemetria' | 'suscriptores' | 'membresia' | 'operaciones' | 'push';
@@ -155,7 +159,9 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   isOpen,
   onClose,
   onConfigSaved,
-  onUnlocked
+  onUnlocked,
+  onPreviewWelcomeCelebration,
+  onOpenCreatorQrTools
 }) => {
   const { user, isAdmin, signInWithGoogle } = useAuth();
   const [config, setConfig] = useState<SystemConfig>(getStoredSystemConfig());
@@ -2374,6 +2380,48 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                       </p>
                     )}
                   </div>
+                  </section>
+
+                  {/* Herramientas exclusivas del Creador: Probar Bienvenida y Producción QR/Llaveros */}
+                  <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-cyan-400/50 space-y-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        Herramientas del Creador (Pruebas y Producción QR)
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                        Controles internos ocultos para suscriptores: prueba de bienvenida con confites/voz y generación de QR de alta, carteles A4 o planchas de llaveros.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {onPreviewWelcomeCelebration && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playChirp('click');
+                            onClose();
+                            onPreviewWelcomeCelebration();
+                          }}
+                          className="min-h-[44px] px-3 py-2.5 rounded-lg bg-gradient-to-r from-amber-500/15 via-cyan-500/15 to-blue-500/15 hover:from-amber-500/25 hover:to-blue-500/25 border border-sky-300 dark:border-cyan-400/50 text-xs font-bold text-sky-900 dark:text-cyan-200 flex items-center justify-center gap-2 transition"
+                        >
+                          <Sparkles className="w-4 h-4 text-amber-600 dark:text-yellow-300 shrink-0" />
+                          <span>Probar Bienvenida con Confites y Voz</span>
+                        </button>
+                      )}
+                      {onOpenCreatorQrTools && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playChirp('click');
+                            onClose();
+                            onOpenCreatorQrTools();
+                          }}
+                          className="min-h-[44px] px-3 py-2.5 rounded-lg bg-sky-50 dark:bg-[#0E1A35] hover:bg-sky-100 dark:hover:bg-[#16274D] border border-cyan-500/50 text-xs font-bold text-sky-900 dark:text-cyan-200 flex items-center justify-center gap-2 transition"
+                        >
+                          <QrCode className="w-4 h-4 text-sky-700 dark:text-cyan-300 shrink-0" />
+                          <span>Abrir Generador QR Alta, Cartel y Plancha A4</span>
+                        </button>
+                      )}
+                    </div>
                   </section>
 
                   {/* Uso interno para creadores: Marca y 5 Canales Prácticos de Difusión */}
