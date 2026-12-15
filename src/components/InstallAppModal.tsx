@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   Copy,
   DollarSign,
-  Palette,
   QrCode,
   Monitor,
   Printer
@@ -37,7 +36,7 @@ interface InstallAppModalProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenWelcomePreview?: () => void;
-  initialTab?: 'qr' | 'android' | 'iphone' | 'pc' | 'marca';
+  initialTab?: 'qr' | 'android' | 'iphone' | 'pc';
 }
 
 export const InstallAppModal: React.FC<InstallAppModalProps> = ({
@@ -46,7 +45,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   onOpenWelcomePreview,
   initialTab = 'qr'
 }) => {
-  const [activeTab, setActiveTab] = useState<'qr' | 'android' | 'iphone' | 'pc' | 'marca'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'qr' | 'android' | 'iphone' | 'pc'>(initialTab);
   const [qrMode, setQrMode] = useState<'oficial' | 'app' | 'keychain'>('oficial');
   const [customKeychainNum, setCustomKeychainNum] = useState<string>('0001');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
@@ -657,8 +656,8 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
           </div>
         </div>
 
-        {/* Operating System, QR & Brand Tabs */}
-        <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-50 dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f]">
+        {/* Operating System & QR Tabs */}
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-50 dark:bg-[#050b1f] border border-slate-300 dark:border-[#1e3f8f]">
           <button
             type="button"
             onClick={() => setActiveTab('qr')}
@@ -704,18 +703,6 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
           >
             <Monitor className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-300 shrink-0" />
             <span className="truncate">PC</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('marca')}
-            className={`py-2 px-1 rounded-xl font-bold text-[11px] flex items-center justify-center gap-1 transition ${
-              activeTab === 'marca'
-                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md'
-                : 'text-slate-700 dark:text-gray-300 hover:text-slate-950 dark:hover:text-white'
-            }`}
-          >
-            <Palette className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-300 shrink-0" />
-            <span className="truncate">Marca</span>
           </button>
         </div>
 
@@ -1050,104 +1037,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
               </li>
             </ol>
           </div>
-        ) : (
-          /* TAB 3: MARCA, LOGO Y CONSEJOS DE PROMOCIÓN */
-          <div className="p-4 rounded-2xl bg-gradient-to-b from-white dark:from-[#0a1838] to-slate-50 dark:to-[#050b1f] border border-purple-300 dark:border-purple-500/60 space-y-4 animate-fade-in">
-            {/* Logo Emblem & Official QR Showcase */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white dark:bg-[#07122c] p-3.5 rounded-2xl border border-purple-300 dark:border-purple-400/40">
-              <div className="flex flex-col items-center text-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-sky-300 dark:border-cyan-500/40">
-                <div className="w-28 h-28 rounded-2xl overflow-hidden border-2 border-sky-400 dark:border-cyan-400 shadow-xl bg-gradient-to-b from-white dark:from-[#0b2247] to-slate-50 dark:to-[#040c1f]">
-                  <img
-                    src="/assets/aistudio/image__2__7d12aee0.png"
-                    alt="Emblema Oficial Vortex ID"
-                    className="w-full h-full object-contain translate-y-[7%] scale-[1.5]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <h4 className="text-xs font-black text-slate-900 dark:text-white">Escudo Oficial Vortex ID</h4>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playChirp('click');
-                      safeDownloadPng('/assets/aistudio/image__2__7d12aee0.png', 'vortex_id_escudo_oficial.png');
-                    }}
-                    className="inline-flex py-1.5 px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] items-center gap-1.5 shadow active:scale-95 transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Descargar Logo PNG</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-col items-center text-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-[#050b1f] border border-sky-300 dark:border-cyan-500/40">
-                <img
-                  src={OFFICIAL_FUTURISTIC_QR_URL}
-                  alt="QR Oficial Vortex ID Futurista"
-                  className="w-28 h-28 rounded-2xl object-contain bg-white p-1 border-2 border-sky-400 dark:border-cyan-400 shadow-xl"
-                  referrerPolicy="no-referrer"
-                />
-                <div className="space-y-1">
-                  <h4 className="text-xs font-black text-slate-900 dark:text-white">QR Oficial con Logo Central</h4>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playChirp('click');
-                      safeDownloadPng(OFFICIAL_FUTURISTIC_QR_URL, 'vortex_id_qr_futurista_punta_alta.png');
-                    }}
-                    className="inline-flex py-1.5 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-black text-[11px] items-center gap-1.5 shadow active:scale-95 transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Descargar QR PNG</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Guía Rápida de Promoción Local en Punta Alta */}
-            <div className="space-y-2 text-xs">
-              <span className="font-black text-sky-700 dark:text-cyan-300 uppercase tracking-wider block">
-                🚀 5 Canales Prácticos para Difusión en Punta Alta:
-              </span>
-              <ul className="space-y-2 text-slate-900 dark:text-[#eaf3ff]">
-                <li className="p-2.5 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e3f8f] flex items-start gap-2">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">1.</span>
-                  <div>
-                    <strong className="text-slate-900 dark:text-white block">Farmacias de Turno (El Gancho Inicial):</strong>
-                    Dejá stickers QR en mostradores de farmacias: <em>"Mirá qué farmacia está de guardia hoy gratis en tu celular"</em>. La gente la guarda al instante.
-                  </div>
-                </li>
-                <li className="p-2.5 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e3f8f] flex items-start gap-2">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">2.</span>
-                  <div>
-                    <strong className="text-slate-900 dark:text-white block">Remises y Taxis de Punta Alta:</strong>
-                    Colocar un pequeño código adhesivo en el respaldo: <em>"En caso de urgencia en viaje: guardias médicas y SAME 107 a 1 toque"</em>.
-                  </div>
-                </li>
-                <li className="p-2.5 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e3f8f] flex items-start gap-2">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">3.</span>
-                  <div>
-                    <strong className="text-slate-900 dark:text-white block">Centros de Jubilados, PAMI y Familias:</strong>
-                    Ofrecer el llavero físico numerado (#ID) para adultos mayores: sus hijos se sienten tranquilos de que ante caídas o descompensaciones el 107 tiene sus datos.
-                  </div>
-                </li>
-                <li className="p-2.5 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e3f8f] flex items-start gap-2">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">4.</span>
-                  <div>
-                    <strong className="text-slate-900 dark:text-white block">Mochilas Escolares y Ciclistas:</strong>
-                    Ideal para deportistas que entrenan en Ruta 229 o Arroyo Pareja, y niños en escuelas: el llavero en la mochila salva vidas en accidentes.
-                  </div>
-                </li>
-                <li className="p-2.5 rounded-xl bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e3f8f] flex items-start gap-2">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">5.</span>
-                  <div>
-                    <strong className="text-slate-900 dark:text-white block">Grupos de WhatsApp Barriales:</strong>
-                    Compartir el link directo del portal en grupos de Ciudad Atlántida, Nueva Bahía Blanca y centro como servicio vecinal gratuito.
-                  </div>
-                </li>
-              </ul>
-            </div>
-          </div>
-        )}
+        ) : null}
 
         {/* Share Section for friends and customers */}
         <div className="p-4 rounded-2xl bg-gradient-to-r from-white dark:from-[#0a1838] to-slate-50 dark:to-[#07122c] border border-emerald-300 dark:border-emerald-500/60 space-y-3">

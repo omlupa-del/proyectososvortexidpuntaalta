@@ -75,6 +75,7 @@ import {
 } from '../utils/systemTelemetry';
 import { SubscribersManagerPanel } from './SubscribersManagerPanel';
 import { loadSubscribers, isSubscriberOverdue } from '../utils/subscribersService';
+import { safeDownloadPng } from '../utils/safePngDownload';
 
 interface SystemControlModalProps {
   isOpen: boolean;
@@ -1223,7 +1224,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                   { id: 'suscriptores' as MissionModuleTab, label: 'Base de Suscriptores', icon: Users },
                   { id: 'membresia' as MissionModuleTab, label: 'Membresía y Alias', icon: CreditCard },
                   { id: 'operaciones' as MissionModuleTab, label: 'Turnos y Sponsors', icon: SlidersHorizontal },
-                  { id: 'push' as MissionModuleTab, label: 'Difusión Push', icon: Radio }
+                  { id: 'push' as MissionModuleTab, label: 'Difusión y Marca', icon: Radio }
                 ].map((item) => {
                   const Icon = item.icon;
                   const active = activeModule === item.id;
@@ -2246,9 +2247,10 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                 </div>
               )}
 
-              {/* MODULE 4: DIFUSIÓN PUSH COMUNITARIA */}
+              {/* MODULE 4: DIFUSIÓN PUSH COMUNITARIA + KIT DE MARCA PARA CREADORES */}
               {activeModule === 'push' && (
-                <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] space-y-4">
+                <div className="space-y-4">
+                  <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] space-y-4">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div>
                       <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -2372,7 +2374,112 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                       </p>
                     )}
                   </div>
-                </section>
+                  </section>
+
+                  {/* Uso interno para creadores: Marca y 5 Canales Prácticos de Difusión */}
+                  <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-purple-300 dark:border-purple-500/40 space-y-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        Marca, Kit Gráfico y Canales Prácticos (Uso interno del creador)
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                        Material comercial y canales de difusión locales. Esta sección solo es visible para administradores dentro de Control de Misión.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 dark:bg-[#080D18] p-3.5 rounded-xl border border-purple-300/60 dark:border-purple-400/30">
+                      <div className="flex flex-col items-center text-center gap-2 p-2.5 rounded-xl bg-white dark:bg-[#05080F] border border-sky-300/70 dark:border-cyan-500/30">
+                        <div className="w-24 h-24 rounded-2xl overflow-hidden border-2 border-sky-400 dark:border-cyan-400 shadow bg-gradient-to-b from-white dark:from-[#0b2247] to-slate-50 dark:to-[#040c1f]">
+                          <img
+                            src="/assets/aistudio/image__2__7d12aee0.png"
+                            alt="Emblema Oficial Vortex ID"
+                            className="w-full h-full object-contain translate-y-[7%] scale-[1.5]"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <h4 className="text-xs font-bold text-slate-900 dark:text-white">Escudo Oficial Vortex ID</h4>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playChirp('click');
+                              safeDownloadPng('/assets/aistudio/image__2__7d12aee0.png', 'vortex_id_escudo_oficial.png');
+                            }}
+                            className="inline-flex py-1.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] items-center gap-1.5 shadow active:scale-95 transition"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Descargar Logo PNG</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-center text-center gap-2 p-2.5 rounded-xl bg-white dark:bg-[#05080F] border border-sky-300/70 dark:border-cyan-500/30">
+                        <img
+                          src="/assets/qr_vortex_id_futurista.png?v=43"
+                          alt="QR Oficial Vortex ID Futurista"
+                          className="w-24 h-24 rounded-2xl object-contain bg-white p-1 border-2 border-sky-400 dark:border-cyan-400 shadow"
+                          referrerPolicy="no-referrer"
+                        />
+                        <div className="space-y-1">
+                          <h4 className="text-xs font-bold text-slate-900 dark:text-white">QR Oficial con Logo Central</h4>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playChirp('click');
+                              safeDownloadPng('/assets/qr_vortex_id_futurista.png?v=43', 'vortex_id_qr_futurista_punta_alta.png');
+                            }}
+                            className="inline-flex py-1.5 px-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-black text-[11px] items-center gap-1.5 shadow active:scale-95 transition"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Descargar QR PNG</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 text-xs">
+                      <span className="font-bold text-sky-700 dark:text-cyan-300 uppercase tracking-wider block">
+                        5 Canales Prácticos para Difusión en Punta Alta:
+                      </span>
+                      <ul className="space-y-2 text-slate-900 dark:text-[#eaf3ff]">
+                        <li className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] flex items-start gap-2">
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">1.</span>
+                          <div>
+                            <strong className="text-slate-900 dark:text-white block">Farmacias de Turno (El Gancho Inicial):</strong>
+                            Dejá stickers QR en mostradores de farmacias: <em>"Mirá qué farmacia está de guardia hoy gratis en tu celular"</em>. La gente la guarda al instante.
+                          </div>
+                        </li>
+                        <li className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] flex items-start gap-2">
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">2.</span>
+                          <div>
+                            <strong className="text-slate-900 dark:text-white block">Remises y Taxis de Punta Alta:</strong>
+                            Colocar un pequeño código adhesivo en el respaldo: <em>"En caso de urgencia en viaje: guardias médicas y SAME 107 a 1 toque"</em>.
+                          </div>
+                        </li>
+                        <li className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] flex items-start gap-2">
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">3.</span>
+                          <div>
+                            <strong className="text-slate-900 dark:text-white block">Centros de Jubilados, PAMI y Familias:</strong>
+                            Ofrecer el llavero físico numerado (#ID) para adultos mayores: sus hijos se sienten tranquilos de que ante caídas o descompensaciones el 107 tiene sus datos.
+                          </div>
+                        </li>
+                        <li className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] flex items-start gap-2">
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">4.</span>
+                          <div>
+                            <strong className="text-slate-900 dark:text-white block">Mochilas Escolares y Ciclistas:</strong>
+                            Ideal para deportistas que entrenan en Ruta 229 o Arroyo Pareja, y niños en escuelas: el llavero en la mochila salva vidas en accidentes.
+                          </div>
+                        </li>
+                        <li className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] flex items-start gap-2">
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">5.</span>
+                          <div>
+                            <strong className="text-slate-900 dark:text-white block">Grupos de WhatsApp Barriales:</strong>
+                            Compartir el link directo del portal en grupos de Ciudad Atlántida, Nueva Bahía Blanca y centro como servicio vecinal gratuito.
+                          </div>
+                        </li>
+                      </ul>
+                    </div>
+                  </section>
+                </div>
               )}
             </div>
           </div>

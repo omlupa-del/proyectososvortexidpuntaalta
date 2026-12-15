@@ -664,13 +664,16 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     if (activeCoords && !manualOrigin) {
       return `https://www.google.com/maps/search/${encodeURIComponent(mapsQuery)}/@${activeCoords.lat.toFixed(6)},${activeCoords.lng.toFixed(6)},15z`;
     }
-    if (activeCoords) {
-      return getNearbyMapSearchUrl(mapsQuery, activeCoords, null);
-    }
     const typedCity = customCityQuery.trim();
-    const context = activePlace?.searchLocality || (typedCity ? `${typedCity}, Argentina` : null);
-    if (context) {
-      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${mapsQuery} cerca de ${context}`)}`;
+    const localityContext =
+      activePlace?.searchLocality ||
+      (activePlace?.locality ? [activePlace.locality, activePlace.state, 'Argentina'].filter(Boolean).join(', ') : '') ||
+      (typedCity ? `${typedCity}, Argentina` : null);
+    if (activeCoords) {
+      return getNearbyMapSearchUrl(mapsQuery, activeCoords, localityContext || null);
+    }
+    if (localityContext) {
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${mapsQuery} cerca de ${localityContext}`)}`;
     }
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`;
   };
@@ -1094,7 +1097,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                           </span>
                         ) : topHit ? (
                           <span className="text-[11px] text-slate-700 dark:text-slate-200 block truncate mt-0.5">
-                            <strong className="font-bold">{topHit.name}</strong> ·{' '}
+                            <strong className="font-bold">{topHit.name}</strong>
+                            {topHit.distMeters > 5000 && topHit.locality ? ` (${topHit.locality})` : ''} ·{' '}
                             <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-bold">
                               {formatPharmacyDistanceBadge(topDistMeters)}
                               {!accurateDeviceCoords && manualOrigin ? ' (sin GPS)' : ''}
@@ -1164,6 +1168,27 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                   </div>
                 ) : nearbyServices.length > 0 ? (
                   <div className="space-y-3">
+                    {activeCoords &&
+                      !isWithinPuntaAltaArea(activeCoords) &&
+                      !nearbyServices.some(
+                        (s) => calculateHaversineDistanceMeters(activeCoords.lat, activeCoords.lng, s.lat, s.lng) <= 5000
+                      ) && (
+                        <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-500/40 text-amber-950 dark:text-amber-100 text-[11px] leading-snug flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <span>
+                            En el mapa abierto (OpenStreetMap) no hay {activeCategoryMeta.label.toLowerCase()} cargadas dentro de{' '}
+                            <strong>{activePlace?.locality || 'esta localidad'}</strong>. Abajo figuran las más cercanas en localidades vecinas; para ver todas las locales en vivo:
+                          </span>
+                          <a
+                            href={buildAnchoredMapsLink(activeCategoryMeta.mapsQuery)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition active:scale-95"
+                          >
+                            <span>Buscar en {activePlace?.locality || 'Google Maps'}</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      )}
                     {(() => {
                       const renderServiceRow = (item: NearbyServiceResult) => {
                         const realMeters = getRealDistanceMeters(item);

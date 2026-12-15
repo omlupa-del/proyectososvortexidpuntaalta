@@ -1841,15 +1841,25 @@ export async function fetchNearbyTravelerServices(
 
   // 2. Direct Nominatim bounded viewbox query (works nationwide with CORS Access-Control-Allow-Origin: *)
   try {
-    for (const [dLat, dLng, maxDist] of [
-      [0.09, 0.11, 22000],
-      [0.28, 0.34, 48000]
-    ]) {
+    const passes: Array<[string, number, number, number]> =
+      category === 'pharmacy'
+        ? [
+            ['[pharmacy]', 0.045, 0.055, 6000],
+            ['[chemist]', 0.045, 0.055, 6000],
+            ['farmacia', 0.045, 0.055, 6000],
+            ['[pharmacy]', 0.22, 0.26, 35000]
+          ]
+        : [
+            [`[${category}]`, 0.045, 0.055, 6000],
+            [`[${category}]`, 0.22, 0.26, 35000]
+          ];
+
+    for (const [term, dLat, dLng, maxDist] of passes) {
       const west = (origin.lng - dLng).toFixed(5);
       const north = (origin.lat + dLat).toFixed(5);
       const east = (origin.lng + dLng).toFixed(5);
       const south = (origin.lat - dLat).toFixed(5);
-      const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=25&bounded=1&viewbox=${west},${north},${east},${south}&q=${encodeURIComponent(`[${category}]`)}`;
+      const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=25&bounded=1&viewbox=${west},${north},${east},${south}&q=${encodeURIComponent(term)}`;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
       const resp = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });

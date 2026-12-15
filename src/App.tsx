@@ -117,7 +117,7 @@ export default function App() {
   const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
   const [isKeychainModalOpen, setIsKeychainModalOpen] = useState<boolean>(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(false);
-  const [installModalTab, setInstallModalTab] = useState<'qr' | 'android' | 'iphone' | 'pc' | 'marca'>('qr');
+  const [installModalTab, setInstallModalTab] = useState<'qr' | 'android' | 'iphone' | 'pc'>('qr');
   const [showScrollTop, setShowScrollTop] = useState<boolean>(false);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 

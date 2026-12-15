@@ -120,7 +120,9 @@ export async function searchTravelerPlace(q: string): Promise<{
         const lng = parseFloat(hit.lon);
         if (Number.isFinite(lat) && Number.isFinite(lng)) {
           const addr = hit.address || {};
-          const locality = addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || q;
+          const rawLocality =
+            addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || q;
+          const locality = String(rawLocality).replace(/^(Municipio|Departamento|Partido)\s+de\s+/i, '').trim() || q;
           const state = addr.state || '';
           const road = addr.road || '';
           const displayLabel = [locality, state].filter(Boolean).join(', ') || q;
@@ -161,19 +163,26 @@ async function queryOverpassCategory(
   radiusMeters = 25000
 ): Promise<TravelerServiceItem[]> {
   const fallbackName = getFallbackName(category);
-  const amenityRegex =
+  const tagLines =
     category === 'hospital'
-      ? '^(hospital|clinic|doctors)$'
+      ? [
+          `nwr(around:${radiusMeters},${lat},${lng})["amenity"~"^(hospital|clinic|doctors)$"];`,
+          `nwr(around:${radiusMeters},${lat},${lng})["healthcare"~"^(hospital|clinic|centre)$"];`
+        ]
       : category === 'pharmacy'
-        ? '^pharmacy$'
+        ? [
+            `nwr(around:${radiusMeters},${lat},${lng})["amenity"="pharmacy"];`,
+            `nwr(around:${radiusMeters},${lat},${lng})["healthcare"="pharmacy"];`,
+            `nwr(around:${radiusMeters},${lat},${lng})["shop"="chemist"];`
+          ]
         : category === 'police'
-          ? '^police$'
-          : '^fuel$';
+          ? [`nwr(around:${radiusMeters},${lat},${lng})["amenity"="police"];`]
+          : [`nwr(around:${radiusMeters},${lat},${lng})["amenity"="fuel"];`];
 
   const query = `
 [out:json][timeout:7];
 (
-  nwr(around:${radiusMeters},${lat},${lng})["amenity"~"${amenityRegex}"];
+  ${tagLines.join('\n  ')}
 );
 out center tags 30;
 `.trim();
@@ -227,7 +236,7 @@ export async function queryTravelerNearby(
   lat: number,
   lng: number
 ): Promise<TravelerServiceItem[]> {
-  const cacheKey = `nearby:v4:${category}:${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cacheKey = `nearby:v5:${category}:${lat.toFixed(3)},${lng.toFixed(3)}`;
   const cached = getCache<{ success: boolean; items: TravelerServiceItem[] }>(cacheKey);
   if (cached && Array.isArray(cached.items) && cached.items.length > 0) return cached.items;
 
@@ -293,10 +302,15 @@ export async function queryTravelerNearby(
   };
 
   try {
-    // Use one clean local box (~9 km) first to minimize Nominatim burst count
-    let results = await queryBox(`[${category}]`, 0.08, 0.1, 20000);
+    // 1. Tight town-first box (~6 km) so local mapped POIs are never displaced by larger neighboring cities
+    let results = await queryBox(`[${category}]`, 0.045, 0.055, 6000);
+    if (category === 'pharmacy' && results.length === 0) {
+      const localChemist = await queryBox('[chemist]', 0.045, 0.055, 6000);
+      const localNamed = localChemist.length === 0 ? await queryBox('farmacia', 0.045, 0.055, 6000) : [];
+      results = mergeUnique([results, localChemist, localNamed]);
+    }
     if (results.length < 3) {
-      const medium = await queryBox(`[${category}]`, 0.25, 0.3, 45000);
+      const medium = await queryBox(`[${category}]`, 0.22, 0.26, 35000);
       results = mergeUnique([results, medium]);
     }
     if (category === 'hospital' && results.length < 2) {
@@ -309,11 +323,11 @@ export async function queryTravelerNearby(
       results = mergeUnique([results]);
     }
 
-    if (results.length === 0) {
-      const overpassHits = await queryOverpassCategory(category, lat, lng, 30000);
+    if (results.length === 0 || (category === 'pharmacy' && results.every((r) => r.distMeters > 6000))) {
+      const overpassHits = await queryOverpassCategory(category, lat, lng, results.length === 0 ? 30000 : 6000);
       if (overpassHits.length > 0) {
-        results = mergeUnique([overpassHits]);
-      } else {
+        results = mergeUnique([results, overpassHits]);
+      } else if (results.length === 0) {
         const altTerms =
           category === 'hospital'
             ? ['centro de salud', 'guardia hospital']
@@ -347,7 +361,7 @@ export async function fetchTravelerOverviewServer(lat: number, lng: number): Pro
   place: TravelerPlacePayload | null;
   services: Record<TravelerCategory, TravelerServiceItem[]>;
 }> {
-  const cacheKey = `overview:v4:${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cacheKey = `overview:v5:${lat.toFixed(3)},${lng.toFixed(3)}`;
   const cached = getCache<{
     success: boolean;
     place: TravelerPlacePayload | null;
