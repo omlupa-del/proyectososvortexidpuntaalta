@@ -73,6 +73,7 @@ interface MedicalIdSectionProps {
   onPreviewDemoSos?: () => void;
   mpFeedback?: MercadoPagoReturnFeedback | null;
   onCollapse?: () => void;
+  allowDemoFill?: boolean;
 }
 
 export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
@@ -87,7 +88,8 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   onMembershipUnlocked,
   onPreviewDemoSos,
   mpFeedback,
-  onCollapse
+  onCollapse,
+  allowDemoFill = false
 }) => {
   const effectiveConfig = systemConfig || getStoredSystemConfig();
   const [localUnlocked, setLocalUnlocked] = useState<boolean>(() => isMembershipUnlockedLocally());
@@ -946,14 +948,16 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                       <span>Ver Demo SOS</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={handleLoadDemo}
-                    className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/90 hover:bg-blue-100 dark:hover:bg-blue-900 border border-sky-400 dark:border-[#37c8ff]/70 text-xs font-bold text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white flex items-center gap-1.5 transition active:scale-95 shadow"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                    <span>Cargar datos de prueba (Demo)</span>
-                  </button>
+                  {allowDemoFill && (
+                    <button
+                      type="button"
+                      onClick={handleLoadDemo}
+                      className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/90 hover:bg-blue-100 dark:hover:bg-blue-900 border border-sky-400 dark:border-[#37c8ff]/70 text-xs font-bold text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white flex items-center gap-1.5 transition active:scale-95 shadow"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                      <span>Cargar datos de prueba (Demo)</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1507,14 +1511,16 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                 <span>GUARDAR DATOS Y BLOQUEAR FORMULARIO</span>
               </button>
 
-              <button
-                type="button"
-                onClick={handleLoadDemo}
-                className="py-3 px-4 rounded-xl bg-blue-50 dark:bg-blue-950/70 hover:bg-blue-100 dark:hover:bg-blue-900 border border-sky-400 dark:border-[#37c8ff]/60 text-sky-800 dark:text-cyan-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition active:scale-95"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" />
-                <span>Cargar datos Demo</span>
-              </button>
+              {allowDemoFill && (
+                <button
+                  type="button"
+                  onClick={handleLoadDemo}
+                  className="py-3 px-4 rounded-xl bg-blue-50 dark:bg-blue-950/70 hover:bg-blue-100 dark:hover:bg-blue-900 border border-sky-400 dark:border-[#37c8ff]/60 text-sky-800 dark:text-cyan-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition active:scale-95"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" />
+                  <span>Cargar datos Demo</span>
+                </button>
+              )}
 
               {Boolean(formData.nombre || formData.dni || formData.foto) && (
                 <button

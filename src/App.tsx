@@ -1682,6 +1682,7 @@ export default function App() {
                 onPreviewDemoSos={() => setIsDemoPreviewOpen(true)}
                 mpFeedback={mpReturnFeedback}
                 onCollapse={() => setIsRegistrationOpen(false)}
+                allowDemoFill={showOperatorHud}
               />
             ) : (
               <MedicalCredentialVaultCard
