@@ -8,7 +8,12 @@ import {
   deleteSubscriberFromFirestore,
   fetchRegisteredCitizenRecordsForAdminFromFirestore
 } from '../firebase/firestoreService';
-import { SystemConfig, formatAdminWhatsAppNumber, formatCurrency } from './systemConfig';
+import {
+  SystemConfig,
+  formatAdminWhatsAppNumber,
+  formatCurrency,
+  getAdminAuthHeaders
+} from './systemConfig';
 import { logSystemEvent } from './systemTelemetry';
 
 export type {
@@ -115,7 +120,7 @@ export async function loadSubscribers(adminPin: string): Promise<{
   const [cloudRes, serverRes] = await Promise.allSettled([
     fetchSubscribersFromFirestore(),
     fetch('/api/subscribers', {
-      headers: adminPin ? { 'x-admin-pin': adminPin } : {}
+      headers: getAdminAuthHeaders(adminPin)
     }).then(async (r) => {
       if (!r.ok) return null;
       const ct = r.headers.get('content-type') || '';
@@ -192,7 +197,7 @@ export async function saveSubscriberRecord(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(adminPin ? { 'x-admin-pin': adminPin } : {})
+        ...getAdminAuthHeaders(adminPin)
       },
       body: JSON.stringify(normalized)
     }).then(async (r) => {
@@ -238,7 +243,7 @@ export async function deleteSubscriberRecord(
     deleteSubscriberFromFirestore(subscriberId),
     fetch(`/api/subscribers/${encodeURIComponent(subscriberId)}`, {
       method: 'DELETE',
-      headers: adminPin ? { 'x-admin-pin': adminPin } : {}
+      headers: getAdminAuthHeaders(adminPin)
     }).then((r) => {
       const ct = (r.headers.get('content-type') || '').toLowerCase();
       return r.ok && ct.includes('application/json');
@@ -283,7 +288,7 @@ export async function importSubscribersFromLinkedKeychains(
   const [cloudCitizenRecords, serverData] = await Promise.all([
     fetchRegisteredCitizenRecordsForAdminFromFirestore(),
     fetch('/api/records/all?includeRecords=true', {
-      headers: adminPin ? { 'x-admin-pin': adminPin } : {}
+      headers: getAdminAuthHeaders(adminPin)
     })
       .then((r) => {
         const ct = (r.headers.get('content-type') || '').toLowerCase();

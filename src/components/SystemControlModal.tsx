@@ -58,7 +58,9 @@ import {
   clearMembershipUnlockLocally,
   DEFAULT_ACTIVATION_CODE,
   fetchMercadoPagoStatus,
-  MercadoPagoStatusResponse
+  MercadoPagoStatusResponse,
+  getAdminAuthHeaders,
+  clearAdminSessionToken
 } from '../utils/systemConfig';
 import { triggerPushNotification, PushAlertType } from '../utils/pushNotifications';
 import { playChirp } from '../utils/callHandler';
@@ -260,7 +262,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   const runTelemetryProbe = useCallback(async (force = false) => {
     setProbing(true);
     try {
-      const snap = await probeAllServices(force);
+      const snap = await probeAllServices(force, verifiedAdminPin);
       setTelemetry(snap);
       if (snap.backendKeychains !== null) {
         setKeychainCount(snap.backendKeychains);
@@ -268,7 +270,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     } finally {
       setProbing(false);
     }
-  }, []);
+  }, [verifiedAdminPin]);
 
   // Live mission clock & auto telemetry probe while unlocked
   useEffect(() => {
@@ -285,7 +287,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     if (!pin) return;
     try {
       const res = await fetch('/api/pharmacies/colegio-inbox', {
-        headers: { 'x-admin-pin': pin }
+        headers: getAdminAuthHeaders(pin)
       });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (!res.ok || !ct.includes('application/json')) return;
@@ -316,7 +318,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-pin': verifiedAdminPin
+          ...getAdminAuthHeaders(verifiedAdminPin)
         },
         body: JSON.stringify({ forceReparse })
       });
@@ -364,7 +366,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-pin': verifiedAdminPin
+          ...getAdminAuthHeaders(verifiedAdminPin)
         },
         body: JSON.stringify({ status })
       });
@@ -429,7 +431,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     if (!isOpen || !isUnlocked || !verifiedAdminPin) return;
     let active = true;
     fetch('/api/system/admin-config', {
-      headers: { 'x-admin-pin': verifiedAdminPin }
+      headers: getAdminAuthHeaders(verifiedAdminPin)
     })
       .then(async (res) => {
         const ct = (res.headers.get('content-type') || '').toLowerCase();
@@ -562,6 +564,8 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     setUseDraftForImporter(false);
     setColegioInbox(null);
     setIsUnlocked(false);
+    setVerifiedAdminPin('');
+    clearAdminSessionToken();
     onClose();
   };
 

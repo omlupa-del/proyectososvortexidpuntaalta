@@ -31,6 +31,7 @@ import {
   resolveTravelerPlace,
   searchTravelerPlace
 } from './server/traveler.ts';
+import { ServerCryptoVault } from './server/cryptoVault.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -94,7 +95,9 @@ interface SystemConfigPayload {
   paymentCbu: string;
   paymentHolder: string;
   adminPhone: string;
-  adminPin: string;
+  adminPin?: string;
+  adminPinSecretHash?: string;
+  adminPinSha256?: string;
   isMembershipRequired: boolean;
   activationCodeHash?: string;
   activationCodePlain?: string;
@@ -177,6 +180,7 @@ const DEFAULT_SYSTEM_CONFIG: SystemConfigPayload = {
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
+  const vault = new ServerCryptoVault(__dirname);
   app.set('trust proxy', 1);
 
   // Baseline HTTP security headers
@@ -184,6 +188,14 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    next();
+  });
+
+  // Never cache private/API responses by default
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('Pragma', 'no-cache');
     next();
   });
 
@@ -203,53 +215,81 @@ async function startServer() {
   const DB_FILE = path.join(__dirname, '.records_db.json');
   const CONFIG_FILE = path.join(__dirname, '.system_config.json');
 
+  const hashAdminPinServer = (pin: string): string =>
+    crypto.createHash('sha256').update(pin.trim()).digest('hex');
+
   let db: DatabaseStructure = {
     primaryRecord: null,
     keychains: {}
   };
 
-  let systemConfig: SystemConfigPayload = { ...DEFAULT_SYSTEM_CONFIG };
+  let systemConfig: SystemConfigPayload = {
+    ...DEFAULT_SYSTEM_CONFIG,
+    adminPin: undefined,
+    adminPinSecretHash: vault.hashPinScrypt(DEFAULT_SYSTEM_CONFIG.adminPin || '1234'),
+    adminPinSha256: hashAdminPinServer(DEFAULT_SYSTEM_CONFIG.adminPin || '1234')
+  };
 
-  // Load Records DB
+  const persistDb = () => {
+    vault.writeEncryptedJsonFile(DB_FILE, db);
+  };
+
+  const persistConfig = () => {
+    const { adminPin: _omitPlainPin, ...safeToPersist } = systemConfig;
+    vault.writeEncryptedJsonFile(CONFIG_FILE, safeToPersist);
+  };
+
+  // Load & auto-encrypt Records DB at rest (AES-256-GCM)
   try {
-    if (fs.existsSync(DB_FILE)) {
-      const content = fs.readFileSync(DB_FILE, 'utf-8');
-      db = JSON.parse(content);
+    const loadedDb = vault.readEncryptedJsonFile<DatabaseStructure>(DB_FILE, {
+      primaryRecord: null,
+      keychains: {}
+    });
+    if (loadedDb.data && typeof loadedDb.data === 'object') {
+      db = {
+        primaryRecord: loadedDb.data.primaryRecord || null,
+        keychains: loadedDb.data.keychains && typeof loadedDb.data.keychains === 'object' ? loadedDb.data.keychains : {}
+      };
+    }
+    if (loadedDb.migratedFromPlaintext) {
+      persistDb();
     }
   } catch (err) {
     console.error('Error loading DB file:', err);
   }
 
-  // Load System Config
+  // Load & auto-encrypt System Config at rest (migrating plaintext adminPin to salted scrypt hash)
   try {
-    if (fs.existsSync(CONFIG_FILE)) {
-      const content = fs.readFileSync(CONFIG_FILE, 'utf-8');
-      systemConfig = { ...DEFAULT_SYSTEM_CONFIG, ...JSON.parse(content) };
+    const loadedCfg = vault.readEncryptedJsonFile<Partial<SystemConfigPayload>>(CONFIG_FILE, {});
+    if (loadedCfg.existed && loadedCfg.data && typeof loadedCfg.data === 'object') {
+      const merged = { ...DEFAULT_SYSTEM_CONFIG, ...loadedCfg.data };
+      const legacyPlainPin = typeof loadedCfg.data.adminPin === 'string' && loadedCfg.data.adminPin.trim()
+        ? loadedCfg.data.adminPin.trim()
+        : !loadedCfg.data.adminPinSecretHash
+          ? (DEFAULT_SYSTEM_CONFIG.adminPin || '1234')
+          : '';
+
+      const adminPinSecretHash = loadedCfg.data.adminPinSecretHash || vault.hashPinScrypt(legacyPlainPin || '1234');
+      const adminPinSha256 =
+        loadedCfg.data.adminPinSha256 ||
+        (legacyPlainPin ? hashAdminPinServer(legacyPlainPin) : hashAdminPinServer('1234'));
+
+      systemConfig = {
+        ...merged,
+        adminPin: undefined,
+        adminPinSecretHash,
+        adminPinSha256
+      };
+
+      if (loadedCfg.migratedFromPlaintext || Boolean(loadedCfg.data.adminPin) || !loadedCfg.data.adminPinSecretHash) {
+        persistConfig();
+      }
     } else {
-      fs.writeFileSync(CONFIG_FILE, JSON.stringify(systemConfig, null, 2), 'utf-8');
+      persistConfig();
     }
   } catch (err) {
     console.error('Error loading config file:', err);
   }
-
-  const persistDb = () => {
-    try {
-      fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('Error saving DB file:', err);
-    }
-  };
-
-  const persistConfig = () => {
-    try {
-      fs.writeFileSync(CONFIG_FILE, JSON.stringify(systemConfig, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('Error saving config file:', err);
-    }
-  };
-
-  const hashAdminPinServer = (pin: string): string =>
-    crypto.createHash('sha256').update(pin.trim()).digest('hex');
 
   const safeStringEquals = (a: string, b: string): boolean => {
     if (!a || !b) return false;
@@ -287,6 +327,28 @@ async function startServer() {
   const verifyPinLimiter = createRateLimiter('verify_pin', 15, 10 * 60 * 1000);
   const recoverPinLimiter = createRateLimiter('recover_pin', 6, 15 * 60 * 1000);
   const feedbackLimiter = createRateLimiter('feedback', 12, 10 * 60 * 1000);
+  const recordsWriteLimiter = createRateLimiter('records_write', 40, 10 * 60 * 1000);
+  const keychainLookupLimiter = createRateLimiter('keychain_lookup', 45, 10 * 60 * 1000);
+
+  const failedAdminAttempts = new Map<string, number[]>();
+  const ADMIN_FAIL_WINDOW_MS = 15 * 60 * 1000;
+  const MAX_ADMIN_FAILS = 20;
+
+  const isIpBlockedForAdminAuth = (req: Request): boolean => {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+    const now = Date.now();
+    const recent = (failedAdminAttempts.get(ip) || []).filter((ts) => now - ts < ADMIN_FAIL_WINDOW_MS);
+    failedAdminAttempts.set(ip, recent);
+    return recent.length >= MAX_ADMIN_FAILS;
+  };
+
+  const recordFailedAdminAttempt = (req: Request) => {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+    const now = Date.now();
+    const recent = (failedAdminAttempts.get(ip) || []).filter((ts) => now - ts < ADMIN_FAIL_WINDOW_MS);
+    recent.push(now);
+    failedAdminAttempts.set(ip, recent);
+  };
 
   const sanitizeImageOrUrl = (val: unknown, maxLen = 2_500_000): string | undefined => {
     if (typeof val !== 'string') return undefined;
@@ -371,32 +433,88 @@ async function startServer() {
   };
 
   const sanitizeConfig = (cfg: SystemConfigPayload) => {
-    const { adminPin, activationCodePlain: _plainCode, ...safe } = cfg;
-    const effectivePin = String(adminPin || '1234').trim();
+    const {
+      adminPin: _plainPin,
+      adminPinSecretHash: _scryptHash,
+      adminPinSha256,
+      activationCodePlain: _plainCode,
+      ...safe
+    } = cfg;
+    const effectiveSha = adminPinSha256 || hashAdminPinServer('1234');
+    const defaultSha = hashAdminPinServer('1234');
     return {
       ...safe,
-      adminPinHash: hashAdminPinServer(effectivePin),
-      hasCustomPin: Boolean(effectivePin && effectivePin !== '1234')
+      adminPinHash: effectiveSha,
+      hasCustomPin: effectiveSha !== defaultSha
     };
   };
 
   const hashActivationCodeServer = (code: string): string =>
     crypto.createHash('sha256').update(code.trim().toUpperCase()).digest('hex');
 
+  const getProvidedBearerToken = (req: Request): string => {
+    const authHeader = String(req.header('authorization') || '').trim();
+    if (authHeader.toLowerCase().startsWith('bearer ')) {
+      return authHeader.slice(7).trim();
+    }
+    return '';
+  };
+
   const getProvidedPin = (req: Request): string => {
     const headerPin = req.header('x-admin-pin');
     if (typeof headerPin === 'string' && headerPin.trim()) return headerPin.trim();
     const bodyPin = (req.body as Record<string, unknown> | undefined)?.currentAdminPin;
     if (typeof bodyPin === 'string' && bodyPin.trim()) return bodyPin.trim();
-    const queryPin = req.query.pin;
-    if (typeof queryPin === 'string' && queryPin.trim()) return queryPin.trim();
     return '';
   };
 
+  const verifyAdminPinCandidate = (candidatePin: string): boolean => {
+    const clean = candidatePin.trim();
+    if (!clean) return false;
+    if (systemConfig.adminPinSecretHash && vault.verifyPinScrypt(clean, systemConfig.adminPinSecretHash)) {
+      return true;
+    }
+    if (systemConfig.adminPinSha256) {
+      return safeStringEquals(hashAdminPinServer(clean), systemConfig.adminPinSha256);
+    }
+    return false;
+  };
+
   const isValidAdminPin = (req: Request): boolean => {
+    const bearer = getProvidedBearerToken(req);
+    if (bearer && vault.verifyAdminSessionToken(bearer)) {
+      return true;
+    }
+    if (isIpBlockedForAdminAuth(req)) {
+      return false;
+    }
     const provided = getProvidedPin(req);
-    const expected = String(systemConfig.adminPin || '1234').trim();
-    return safeStringEquals(provided, expected);
+    if (!provided) return false;
+    const valid = verifyAdminPinCandidate(provided);
+    if (!valid) {
+      recordFailedAdminAttempt(req);
+    }
+    return valid;
+  };
+
+  const requireAdmin = (req: Request, res: Response, errorMessage: string): boolean => {
+    const bearer = getProvidedBearerToken(req);
+    if (bearer && vault.verifyAdminSessionToken(bearer)) {
+      return true;
+    }
+    if (isIpBlockedForAdminAuth(req)) {
+      res.status(429).json({ error: 'Demasiados intentos de autorización fallidos. Esperá unos minutos.' });
+      return false;
+    }
+    const provided = getProvidedPin(req);
+    if (provided && verifyAdminPinCandidate(provided)) {
+      return true;
+    }
+    if (provided || bearer) {
+      recordFailedAdminAttempt(req);
+    }
+    res.status(401).json({ error: errorMessage });
+    return false;
   };
 
   // --- API Endpoints ---
@@ -406,20 +524,23 @@ async function startServer() {
     res.json({ status: 'ok', time: new Date().toISOString() });
   });
 
-  // Verify Administrator PIN without exposing it over GET
+  // Verify Administrator PIN and issue signed HMAC-SHA256 Bearer session token
   app.post('/api/system/verify-pin', verifyPinLimiter, (req: Request, res: Response) => {
     const { pin } = (req.body || {}) as { pin?: string };
     const provided = String(pin || '').trim();
-    const expected = String(systemConfig.adminPin || '1234').trim();
     if (!provided) {
       return res.status(400).json({ valid: false, error: 'PIN requerido.' });
     }
-    const valid = safeStringEquals(provided, expected);
+    const valid = verifyAdminPinCandidate(provided);
     if (!valid) {
+      recordFailedAdminAttempt(req);
       return res.status(401).json({ valid: false, error: 'PIN incorrecto.' });
     }
+    const adminToken = vault.issueAdminSessionToken();
     return res.json({
       valid: true,
+      adminToken,
+      expiresInSec: 8 * 60 * 60,
       activationCodePlain: systemConfig.activationCodePlain || ''
     });
   });
@@ -431,9 +552,7 @@ async function startServer() {
 
   // Get admin-only system secrets (plaintext activation code hint for authenticated operator)
   app.get('/api/system/admin-config', (req: Request, res: Response) => {
-    if (!isValidAdminPin(req)) {
-      return res.status(401).json({ error: 'PIN de administrador requerido.' });
-    }
+    if (!requireAdmin(req, res, 'Autorización de administrador requerida.')) return;
     return res.json({
       success: true,
       config: sanitizeConfig(systemConfig),
@@ -441,7 +560,7 @@ async function startServer() {
     });
   });
 
-  // Update System Configuration (Control General del Sistema - requires current admin PIN)
+  // Update System Configuration (Control General del Sistema - requires Bearer session or current admin PIN)
   app.post('/api/system/config', (req: Request, res: Response) => {
     const incoming = req.body as Partial<SystemConfigPayload> & {
       currentAdminPin?: string;
@@ -452,22 +571,22 @@ async function startServer() {
       return res.status(400).json({ error: 'Configuración inválida' });
     }
 
-    if (!isValidAdminPin(req)) {
-      return res.status(401).json({ error: 'Autorización requerida: PIN de administrador inválido o faltante.' });
+    if (!requireAdmin(req, res, 'Autorización requerida: sesión o PIN de administrador inválido o faltante.')) {
+      return;
     }
 
     const {
       currentAdminPin: _cur,
       newAdminPin,
       adminPin: incomingAdminPin,
+      adminPinSecretHash: _ignoreScrypt,
+      adminPinSha256: _ignoreSha,
       activationCodePlain: incomingPlainCode,
       ...safeIncoming
     } = incoming;
     const candidatePin = String(newAdminPin || incomingAdminPin || '').trim();
-    const nextAdminPin =
-      candidatePin && candidatePin.length >= 4
-        ? candidatePin.slice(0, 8)
-        : systemConfig.adminPin;
+    const hasPinUpdate = candidatePin.length >= 4;
+    const nextPinSlice = hasPinUpdate ? candidatePin.slice(0, 8) : '';
 
     const cleanPlainCode =
       typeof incomingPlainCode === 'string' && incomingPlainCode.trim()
@@ -480,7 +599,13 @@ async function startServer() {
     systemConfig = {
       ...systemConfig,
       ...safeIncoming,
-      adminPin: nextAdminPin,
+      adminPin: undefined,
+      ...(hasPinUpdate
+        ? {
+            adminPinSecretHash: vault.hashPinScrypt(nextPinSlice),
+            adminPinSha256: hashAdminPinServer(nextPinSlice)
+          }
+        : {}),
       ...(cleanPlainCode ? { activationCodePlain: cleanPlainCode } : {}),
       activationCodeHash: computedActivationHash,
       monthlyFee:
@@ -536,13 +661,16 @@ async function startServer() {
     const nextPin = cleanedNewPin ? cleanedNewPin.slice(0, 8) : '1234';
     systemConfig = {
       ...systemConfig,
-      adminPin: nextPin,
+      adminPin: undefined,
+      adminPinSecretHash: vault.hashPinScrypt(nextPin),
+      adminPinSha256: hashAdminPinServer(nextPin),
       updatedAt: new Date().toISOString()
     };
 
     persistConfig();
+    const adminToken = vault.issueAdminSessionToken();
     console.log(`[Vortex ID Admin] Administrator PIN recovered/reset via ${matchesEmail ? 'email' : 'phone'}.`);
-    res.json({ success: true, adminPin: nextPin, config: sanitizeConfig(systemConfig) });
+    res.json({ success: true, adminPin: nextPin, adminToken, config: sanitizeConfig(systemConfig) });
   });
 
   // Public emergency offline bundle (zero personal PII — only emergency services, pharmacies count & public config)
@@ -569,21 +697,21 @@ async function startServer() {
   const DUTY_FILE = path.join(__dirname, '.duty_schedule.json');
   let customDutySchedule: Record<string, string[]> = {};
 
+  const persistDutySchedule = () => {
+    vault.writeEncryptedJsonFile(DUTY_FILE, customDutySchedule);
+  };
+
   try {
-    if (fs.existsSync(DUTY_FILE)) {
-      customDutySchedule = JSON.parse(fs.readFileSync(DUTY_FILE, 'utf-8'));
+    const loadedDuty = vault.readEncryptedJsonFile<Record<string, string[]>>(DUTY_FILE, {});
+    if (loadedDuty.data && typeof loadedDuty.data === 'object' && !Array.isArray(loadedDuty.data)) {
+      customDutySchedule = loadedDuty.data;
+    }
+    if (loadedDuty.migratedFromPlaintext) {
+      persistDutySchedule();
     }
   } catch (err) {
     console.error('Error loading duty schedule file:', err);
   }
-
-  const persistDutySchedule = () => {
-    try {
-      fs.writeFileSync(DUTY_FILE, JSON.stringify(customDutySchedule, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('Error saving duty schedule file:', err);
-    }
-  };
 
   // Get synced duty schedule for all months
   app.get('/api/pharmacies/duty-schedule', (_req: Request, res: Response) => {
@@ -594,10 +722,10 @@ async function startServer() {
     });
   });
 
-  // Save / Update duty schedule (single date or full month - protected by admin PIN)
+  // Save / Update duty schedule (single date or full month - protected by admin session)
   app.post('/api/pharmacies/duty-schedule', (req: Request, res: Response) => {
-    if (!isValidAdminPin(req)) {
-      return res.status(401).json({ error: 'PIN de administrador requerido para modificar guardias.' });
+    if (!requireAdmin(req, res, 'PIN o sesión de administrador requerido para modificar guardias.')) {
+      return;
     }
 
     const body = req.body as { schedule?: Record<string, string[]>; dateKey?: string; pharmacyIds?: string[] };
@@ -698,29 +826,26 @@ async function startServer() {
     draft: null
   };
 
+  const persistInboxState = () => {
+    vault.writeEncryptedJsonFile(INBOX_STATE_FILE, colegioInboxState);
+  };
+
   try {
-    if (fs.existsSync(INBOX_STATE_FILE)) {
-      const parsedState = JSON.parse(fs.readFileSync(INBOX_STATE_FILE, 'utf-8'));
-      if (parsedState && typeof parsedState === 'object') {
-        colegioInboxState = {
-          lastCheckedAt: typeof parsedState.lastCheckedAt === 'string' ? parsedState.lastCheckedAt : undefined,
-          lastError: typeof parsedState.lastError === 'string' ? parsedState.lastError : undefined,
-          processedIds: Array.isArray(parsedState.processedIds) ? parsedState.processedIds.slice(-80) : [],
-          draft: parsedState.draft || null
-        };
+    const loadedInbox = vault.readEncryptedJsonFile<Partial<ColegioInboxState>>(INBOX_STATE_FILE, {});
+    if (loadedInbox.existed && loadedInbox.data && typeof loadedInbox.data === 'object') {
+      colegioInboxState = {
+        lastCheckedAt: typeof loadedInbox.data.lastCheckedAt === 'string' ? loadedInbox.data.lastCheckedAt : undefined,
+        lastError: typeof loadedInbox.data.lastError === 'string' ? loadedInbox.data.lastError : undefined,
+        processedIds: Array.isArray(loadedInbox.data.processedIds) ? loadedInbox.data.processedIds.slice(-80) : [],
+        draft: loadedInbox.data.draft || null
+      };
+      if (loadedInbox.migratedFromPlaintext) {
+        persistInboxState();
       }
     }
   } catch (err) {
     console.error('Error loading Colegio inbox state:', err);
   }
-
-  const persistInboxState = () => {
-    try {
-      fs.writeFileSync(INBOX_STATE_FILE, JSON.stringify(colegioInboxState, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('Error saving Colegio inbox state:', err);
-    }
-  };
 
   const maskEmailAddress = (email: string): string => {
     const clean = (email || '').trim();
@@ -1037,17 +1162,50 @@ async function startServer() {
     });
   });
 
-  // Get primary medical record (for device sync)
-  app.get('/api/records/primary', (_req: Request, res: Response) => {
-    res.json({ success: true, record: db.primaryRecord });
+  // Helper to verify device record sync token against target record
+  const hasRecordOwnershipAuth = (
+    req: Request,
+    targetRecord: MedicalRecordPayload | null | undefined
+  ): boolean => {
+    if (isValidAdminPin(req)) return true;
+    const rawToken = String(req.header('x-record-token') || '').trim();
+    if (!rawToken) return false;
+    const tokenPayload = vault.verifyRecordSyncToken(rawToken);
+    if (!tokenPayload) return false;
+    if (!targetRecord) return true;
+
+    const targetKey = (targetRecord.keychainId || '').trim().toUpperCase().replace(/^#/, '');
+    if (tokenPayload.keychainId && targetKey && tokenPayload.keychainId === targetKey) {
+      return true;
+    }
+    const targetDniHash = vault.hashDniForToken(targetRecord.dni);
+    if (tokenPayload.dniHash && targetDniHash && tokenPayload.dniHash === targetDniHash) {
+      return true;
+    }
+    if (!targetKey && !targetDniHash && !tokenPayload.keychainId && !tokenPayload.dniHash) {
+      return true;
+    }
+    return false;
+  };
+
+  // Get primary medical record (requires Admin session or matching device sync token)
+  app.get('/api/records/primary', (req: Request, res: Response) => {
+    if (!hasRecordOwnershipAuth(req, db.primaryRecord)) {
+      return res.status(401).json({ success: false, error: 'Token de sincronización requerido.' });
+    }
+    if (!db.primaryRecord) {
+      return res.json({ success: true, record: null });
+    }
+    const { pinHash: _omitPinHash, ...safeRecord } = db.primaryRecord;
+    return res.json({ success: true, record: safeRecord });
   });
 
-  // Get keychain count publicly; only return PII records when authenticated with admin PIN
+  // Get keychain count publicly; only return PII records when authenticated with admin session
   app.get('/api/records/all', (req: Request, res: Response) => {
     const count = Object.keys(db.keychains).length;
     if (req.query.includeRecords === 'true') {
-      if (!isValidAdminPin(req)) {
-        return res.status(401).json({ error: 'PIN de administrador requerido para listar fichas.' });
+      if (!requireAdmin(req, res, 'Autorización de administrador requerida para listar fichas.')) {
+        return;
       }
       return res.json({
         success: true,
@@ -1088,25 +1246,21 @@ async function startServer() {
 
   const SUBSCRIBERS_FILE = path.join(__dirname, '.subscribers_db.json');
   let subscribersList: SubscriberPayload[] = [];
+  const persistSubscribers = () => {
+    vault.writeEncryptedJsonFile(SUBSCRIBERS_FILE, subscribersList);
+  };
   try {
-    if (fs.existsSync(SUBSCRIBERS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(SUBSCRIBERS_FILE, 'utf-8'));
-      if (Array.isArray(parsed)) {
-        subscribersList = parsed;
-      }
+    const loadedSubs = vault.readEncryptedJsonFile<SubscriberPayload[]>(SUBSCRIBERS_FILE, []);
+    if (Array.isArray(loadedSubs.data)) {
+      subscribersList = loadedSubs.data;
+    }
+    if (loadedSubs.migratedFromPlaintext) {
+      persistSubscribers();
     }
   } catch (err) {
     console.error('Error loading subscribers file:', err);
     subscribersList = [];
   }
-
-  const persistSubscribers = () => {
-    try {
-      fs.writeFileSync(SUBSCRIBERS_FILE, JSON.stringify(subscribersList, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('Error saving subscribers file:', err);
-    }
-  };
 
   const autoUpsertSubscriberFromMedicalRecord = (record: MedicalRecordPayload) => {
     const cleanName = String(record.nombre || '').trim();
@@ -1183,11 +1337,22 @@ async function startServer() {
     persistSubscribers();
   };
 
-  // Save / Sync primary medical record (sanitized, without cross-person photo leak)
-  app.post('/api/records/primary', (req: Request, res: Response) => {
+  // Save / Sync primary medical record (rate-limited, protected against cross-person hijack, issues signed device token)
+  app.post('/api/records/primary', recordsWriteLimiter, (req: Request, res: Response) => {
     const record = sanitizeMedicalRecord(req.body);
     if (!record) {
       return res.status(400).json({ error: 'Formato de ficha inválido' });
+    }
+
+    // Prevent unauthenticated overwrite of an existing keychain owned by a different person
+    if (record.keychainId && db.keychains[record.keychainId]) {
+      const existingKc = db.keychains[record.keychainId];
+      const existingDniDigits = String(existingKc.dni || '').replace(/\D/g, '');
+      const incomingDniDigits = String(record.dni || '').replace(/\D/g, '');
+      const sameDni = Boolean(existingDniDigits && incomingDniDigits && existingDniDigits === incomingDniDigits);
+      if (existingDniDigits && !sameDni && !hasRecordOwnershipAuth(req, existingKc)) {
+        return res.status(403).json({ error: 'Este llavero ya pertenece a otro titular verificado.' });
+      }
     }
 
     // Preserve previous photo only if no new photo was provided AND identity/keychain matches
@@ -1207,28 +1372,39 @@ async function startServer() {
 
     persistDb();
     autoUpsertSubscriberFromMedicalRecord(record);
+    const recordToken = vault.issueRecordSyncToken({
+      keychainId: record.keychainId,
+      dni: record.dni
+    });
     console.log(`[Vortex ID Sync] Primary record updated: ${record.nombre || 'Sin nombre'} (Photo: ${record.foto ? 'YES' : 'NO'}, Keychain: ${record.keychainId || 'NONE'})`);
-    res.json({ success: true, record });
+    res.json({ success: true, record, recordToken });
   });
 
-  // Query medical record by correlative keychain ID (#0042)
-  app.get('/api/records/keychain/:id', (req: Request, res: Response) => {
+  // Query medical record by correlative keychain ID (#0042) — QR responder endpoint (rate-limited, no PIN hash leaked)
+  app.get('/api/records/keychain/:id', keychainLookupLimiter, (req: Request, res: Response) => {
     const rawId = req.params.id;
     const cleanId = String(rawId).trim().toUpperCase().replace(/^#/, '');
+    if (!/^[A-Z0-9_-]{1,32}$/.test(cleanId)) {
+      return res.status(400).json({ found: false, message: 'ID de llavero inválido.' });
+    }
 
     const record = db.keychains[cleanId] || (
       db.primaryRecord?.keychainId?.toUpperCase() === cleanId ? db.primaryRecord : null
     );
 
     if (record) {
-      res.json({ found: true, record });
+      const { pinHash: _omitPinHash, ...publicRescueRecord } = record;
+      res.json({ found: true, record: publicRescueRecord });
     } else {
       res.status(404).json({ found: false, message: `Llavero #${cleanId} aún no fue vinculado.` });
     }
   });
 
-  // Delete / Reset primary record
-  app.delete('/api/records/primary', (_req: Request, res: Response) => {
+  // Delete / Reset primary record (requires Admin session or matching device sync token)
+  app.delete('/api/records/primary', (req: Request, res: Response) => {
+    if (!hasRecordOwnershipAuth(req, db.primaryRecord)) {
+      return res.status(401).json({ error: 'Autorización requerida para eliminar la ficha primaria.' });
+    }
     db.primaryRecord = null;
     persistDb();
     console.log('[Vortex ID] Primary record cleared');
@@ -1346,8 +1522,8 @@ async function startServer() {
     return res.json(payload);
   });
 
-  // Link a physical keychain number to a record (never inherits another person's photo or cartoon SVG)
-  app.post('/api/records/link', (req: Request, res: Response) => {
+  // Link a physical keychain number to a record (rate-limited, blocks hijacking an existing keychain)
+  app.post('/api/records/link', recordsWriteLimiter, (req: Request, res: Response) => {
     const { keychainId, record } = (req.body || {}) as { keychainId?: string; record?: unknown };
     const cleanId = typeof keychainId === 'string'
       ? keychainId.trim().toUpperCase().replace(/^#/, '').replace(/[^A-Z0-9_-]/g, '').slice(0, 32)
@@ -1358,6 +1534,17 @@ async function startServer() {
     }
 
     const existingSameKeychain = db.keychains[cleanId];
+    if (existingSameKeychain) {
+      const existingDniDigits = String(existingSameKeychain.dni || '').replace(/\D/g, '');
+      const incomingDniDigits = String(sanitized.dni || '').replace(/\D/g, '');
+      const sameDni = Boolean(existingDniDigits && incomingDniDigits && existingDniDigits === incomingDniDigits);
+      if (existingDniDigits && !sameDni && !hasRecordOwnershipAuth(req, existingSameKeychain)) {
+        return res.status(403).json({
+          error: `El llavero #${cleanId} ya está vinculado a otro titular. Usá un número distinto o autorización de administrador.`
+        });
+      }
+    }
+
     const resolvedPhoto =
       sanitized.foto ||
       (existingSameKeychain && existingSameKeychain.foto !== DEFAULT_VERIFIED_PHOTO
@@ -1375,9 +1562,13 @@ async function startServer() {
     db.primaryRecord = updatedRecord;
     persistDb();
     autoUpsertSubscriberFromMedicalRecord(updatedRecord);
+    const recordToken = vault.issueRecordSyncToken({
+      keychainId: cleanId,
+      dni: updatedRecord.dni
+    });
 
     console.log(`[Vortex ID Link] Keychain #${cleanId} linked to ${updatedRecord.nombre || 'titular'}`);
-    res.json({ success: true, record: updatedRecord });
+    res.json({ success: true, record: updatedRecord, recordToken });
   });
 
   // --- Subscribers Roster & Billing Database API (Admin PIN Protected) ---
@@ -1480,21 +1671,16 @@ async function startServer() {
   }
   const MP_SUBS_FILE = path.join(__dirname, '.mp_subscriptions.json');
   let mpPreapprovalContexts: StoredPreapprovalCtx[] = [];
+  const persistMpPreapprovals = () => {
+    vault.writeEncryptedJsonFile(MP_SUBS_FILE, mpPreapprovalContexts.slice(0, 500));
+  };
   try {
-    if (fs.existsSync(MP_SUBS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(MP_SUBS_FILE, 'utf-8'));
-      if (Array.isArray(parsed)) mpPreapprovalContexts = parsed.slice(0, 500);
-    }
+    const loadedMp = vault.readEncryptedJsonFile<StoredPreapprovalCtx[]>(MP_SUBS_FILE, []);
+    if (Array.isArray(loadedMp.data)) mpPreapprovalContexts = loadedMp.data.slice(0, 500);
+    if (loadedMp.migratedFromPlaintext) persistMpPreapprovals();
   } catch {
     mpPreapprovalContexts = [];
   }
-  const persistMpPreapprovals = () => {
-    try {
-      fs.writeFileSync(MP_SUBS_FILE, JSON.stringify(mpPreapprovalContexts.slice(0, 500), null, 2), 'utf-8');
-    } catch {
-      // ignore
-    }
-  };
   const savePreapprovalContext = (ctx: StoredPreapprovalCtx) => {
     mpPreapprovalContexts = [
       ctx,
@@ -1961,29 +2147,25 @@ async function startServer() {
     const hay = `${item?.title || ''} ${item?.body || ''}`.toLowerCase();
     return hay.includes('farmacia del pueblo') || hay.includes('paso 498');
   };
+  const persistAlerts = () => {
+    vault.writeEncryptedJsonFile(ALERTS_FILE, pushAlerts.slice(0, 50));
+  };
   try {
-    if (fs.existsSync(ALERTS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(ALERTS_FILE, 'utf-8'));
-      pushAlerts = Array.isArray(parsed) ? parsed.filter((item) => !isLegacyPlaceholderAlert(item)) : [];
-    }
+    const loadedAlerts = vault.readEncryptedJsonFile<any[]>(ALERTS_FILE, []);
+    pushAlerts = Array.isArray(loadedAlerts.data)
+      ? loadedAlerts.data.filter((item) => !isLegacyPlaceholderAlert(item))
+      : [];
+    if (loadedAlerts.migratedFromPlaintext) persistAlerts();
   } catch {
     pushAlerts = [];
   }
-
-  const persistAlerts = () => {
-    try {
-      fs.writeFileSync(ALERTS_FILE, JSON.stringify(pushAlerts.slice(0, 50), null, 2), 'utf-8');
-    } catch {
-      // ignore
-    }
-  };
 
   // Get push notification alert history
   app.get('/api/push/history', (_req: Request, res: Response) => {
     res.json({ success: true, alerts: pushAlerts.filter((item) => !isLegacyPlaceholderAlert(item)) });
   });
 
-  // Real-time System Telemetry & Gemini API Probe (cached 30s unless ?force=1)
+  // Real-time System Telemetry & Gemini API Probe (Admin authenticated, cached 30s unless ?force=1)
   let geminiProbeCache: {
     checkedAtMs: number;
     payload: {
@@ -1996,6 +2178,9 @@ async function startServer() {
   } | null = null;
 
   app.get('/api/telemetry/status', async (req: Request, res: Response) => {
+    if (!requireAdmin(req, res, 'Autorización de administrador requerida para telemetría del servidor.')) {
+      return;
+    }
     const force = req.query.force === '1';
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
     const nowMs = Date.now();
@@ -2066,6 +2251,12 @@ async function startServer() {
       memoryRssMb: Math.round(mem.rss / (1024 * 1024)),
       keychainsCount: Object.keys(db.keychains || {}).length,
       pushAlertsCount: Array.isArray(pushAlerts) ? pushAlerts.length : 0,
+      security: {
+        atRestEncryption: 'AES-256-GCM',
+        tokenSigning: 'HMAC-SHA256',
+        customEncryptionKey: vault.isCustomEncryptionKeyConfigured(),
+        customSigningSecret: vault.isCustomSigningKeyConfigured()
+      },
       gemini: geminiStatus
     });
   });
@@ -2118,22 +2309,16 @@ async function startServer() {
     createdAt: string;
   }
   let feedbackList: FeedbackEntry[] = [];
+  const persistFeedback = () => {
+    vault.writeEncryptedJsonFile(FEEDBACK_FILE, feedbackList);
+  };
   try {
-    if (fs.existsSync(FEEDBACK_FILE)) {
-      const rawFb = fs.readFileSync(FEEDBACK_FILE, 'utf-8');
-      const parsedFb = JSON.parse(rawFb);
-      if (Array.isArray(parsedFb)) feedbackList = parsedFb;
-    }
+    const loadedFb = vault.readEncryptedJsonFile<FeedbackEntry[]>(FEEDBACK_FILE, []);
+    if (Array.isArray(loadedFb.data)) feedbackList = loadedFb.data;
+    if (loadedFb.migratedFromPlaintext) persistFeedback();
   } catch (err) {
     console.error('Error loading feedback file:', err);
   }
-  const persistFeedback = () => {
-    try {
-      fs.writeFileSync(FEEDBACK_FILE, JSON.stringify(feedbackList, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('Error saving feedback file:', err);
-    }
-  };
 
   app.post('/api/feedback', feedbackLimiter, (req: Request, res: Response) => {
     const body = (req.body || {}) as Record<string, unknown>;

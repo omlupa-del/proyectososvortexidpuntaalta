@@ -263,6 +263,29 @@ export function calculatePregnancyProgress(
 const STORAGE_KEY = 'vortexid';
 const PIN_KEY = 'vortexpin';
 const REGISTRY_KEY = 'vortexid_keychains';
+const RECORD_TOKEN_KEY = 'vortex_record_token_v1';
+
+function getStoredRecordToken(): string {
+  try {
+    return localStorage.getItem(RECORD_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveStoredRecordToken(token: unknown): void {
+  if (typeof token !== 'string' || !token.trim()) return;
+  try {
+    localStorage.setItem(RECORD_TOKEN_KEY, token.trim());
+  } catch {
+    // ignore storage limits
+  }
+}
+
+function getRecordAuthHeaders(): Record<string, string> {
+  const token = getStoredRecordToken();
+  return token ? { 'x-record-token': token } : {};
+}
 
 /**
  * Encodes medical record object to URL-safe Base64
@@ -418,9 +441,18 @@ export function linkRecordToKeychain(
   try {
     fetch('/api/records/link', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...getRecordAuthHeaders()
+      },
       body: JSON.stringify({ keychainId: cleanId, record: updated })
-    }).catch(() => {});
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (data?.recordToken) saveStoredRecordToken(data.recordToken);
+      })
+      .catch(() => {});
   } catch {
     // ignore
   }
@@ -538,7 +570,9 @@ export async function fetchRecordFromCloud(keychainId?: string): Promise<Medical
     const url = keychainId
       ? `/api/records/keychain/${encodeURIComponent(keychainId.trim().toUpperCase().replace(/^#/, ''))}`
       : `/api/records/primary`;
-    const res = await fetch(url);
+    const res = await fetch(url, {
+      headers: keychainId ? undefined : getRecordAuthHeaders()
+    });
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (!res.ok || !ct.includes('application/json')) return null;
     const data = await res.json();
@@ -684,9 +718,18 @@ export function saveMedicalRecord(record: MedicalRecord): boolean {
     try {
       fetch('/api/records/primary', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getRecordAuthHeaders()
+        },
         body: JSON.stringify(record)
-      }).catch(() => {});
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = await res.json().catch(() => null);
+          if (data?.recordToken) saveStoredRecordToken(data.recordToken);
+        })
+        .catch(() => {});
     } catch {
       // ignore
     }
@@ -847,10 +890,15 @@ export async function recoverPersonalRecordPin(params: {
  */
 export function clearMedicalRecord(): void {
   try {
+    const authHeaders = getRecordAuthHeaders();
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(PIN_KEY);
+    localStorage.removeItem(RECORD_TOKEN_KEY);
     if (typeof fetch !== 'undefined') {
-      fetch('/api/records/primary', { method: 'DELETE' }).catch(() => {});
+      fetch('/api/records/primary', {
+        method: 'DELETE',
+        headers: authHeaders
+      }).catch(() => {});
     }
   } catch (e) {
     console.warn('Could not clear medical record', e);

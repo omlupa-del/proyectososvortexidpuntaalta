@@ -5,6 +5,7 @@ import {
   saveBulkDutySchedulesToFirestore,
   type DutyScheduleDoc
 } from '../firebase/firestoreService';
+import { getAdminAuthHeaders } from '../utils/systemConfig';
 
 export interface Pharmacy {
   id: string;
@@ -432,10 +433,10 @@ export async function saveCustomDutyOverride(
     // ignore local write failure
   }
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (adminPin) {
-    headers['x-admin-pin'] = adminPin;
-  }
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...getAdminAuthHeaders(adminPin)
+  };
 
   const [serverRes, cloudRes] = await Promise.all([
     fetch('/api/pharmacies/duty-schedule', {
@@ -504,10 +505,10 @@ export async function saveFullDutySchedule(
     // ignore local error
   }
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (adminPin) {
-    headers['x-admin-pin'] = adminPin;
-  }
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...getAdminAuthHeaders(adminPin)
+  };
 
   const [serverOk, cloudRes] = await Promise.all([
     fetch('/api/pharmacies/duty-schedule', {
@@ -728,10 +729,7 @@ export async function clearCustomDutyOverride(
     return { syncedToCloud: false, syncedToServer: false };
   }
 
-  const headers: Record<string, string> = {};
-  if (adminPin) {
-    headers['x-admin-pin'] = adminPin;
-  }
+  const headers: Record<string, string> = getAdminAuthHeaders(adminPin);
 
   const [serverOk, cloudRes] = await Promise.all([
     fetch(`/api/pharmacies/duty-schedule/${encodeURIComponent(dateKey)}`, {

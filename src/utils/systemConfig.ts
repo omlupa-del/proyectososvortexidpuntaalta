@@ -60,6 +60,29 @@ const MEMBERSHIP_UNLOCKED_KEY = 'vortexid_membership_unlocked_v1';
 const ADMIN_LAST_ACTIVATION_CODE_KEY = 'vortexid_admin_activation_code_cache';
 const ADMIN_PENDING_CLOUD_SYNC_KEY = 'vortexid_system_config_pending_cloud';
 
+// In-memory signed Bearer session token for server API calls (never written to localStorage)
+let adminSessionTokenMemory: string | null = null;
+
+export function setAdminSessionToken(token?: string | null): void {
+  adminSessionTokenMemory = typeof token === 'string' && token.trim() ? token.trim() : null;
+}
+
+export function getAdminSessionToken(): string | null {
+  return adminSessionTokenMemory;
+}
+
+export function clearAdminSessionToken(): void {
+  adminSessionTokenMemory = null;
+}
+
+export function getAdminAuthHeaders(adminPin?: string): Record<string, string> {
+  if (adminSessionTokenMemory) {
+    return { Authorization: `Bearer ${adminSessionTokenMemory}` };
+  }
+  const cleanPin = typeof adminPin === 'string' ? adminPin.trim() : '';
+  return cleanPin ? { 'x-admin-pin': cleanPin } : {};
+}
+
 function markSystemConfigPendingCloud(pending: boolean): void {
   try {
     if (pending) {
@@ -393,6 +416,9 @@ export async function verifyAdminPin(
     });
     const { isJson, data } = await readJsonResponse(res);
     if (res.ok && isJson) {
+      if (typeof data?.adminToken === 'string' && data.adminToken.trim()) {
+        setAdminSessionToken(data.adminToken);
+      }
       const plainCode =
         typeof data?.activationCodePlain === 'string' && data.activationCodePlain.trim()
           ? data.activationCodePlain.trim().toUpperCase()
@@ -402,7 +428,7 @@ export async function verifyAdminPin(
       }
       return { valid: Boolean(data?.valid), activationCodePlain: plainCode };
     }
-    if ((res.status === 401 || res.status === 400) && isJson) {
+    if ((res.status === 401 || res.status === 400 || res.status === 429) && isJson) {
       return { valid: false, error: data?.error || 'PIN incorrecto.' };
     }
   } catch {
@@ -476,6 +502,9 @@ export async function recoverAdminPin(params: {
     if (res.status !== 404 && isJson) {
       if (!res.ok || !data?.success) {
         return { ok: false, error: data?.error || 'No se pudo verificar la identidad del administrador.' };
+      }
+      if (typeof data?.adminToken === 'string' && data.adminToken.trim()) {
+        setAdminSessionToken(data.adminToken);
       }
 
       const updatedConfig: SystemConfig = stripAdminPin({
@@ -734,17 +763,19 @@ export async function saveSystemConfig(
   let finalConfig = sanitizedLocal;
 
   try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (currentAdminPin) {
-      headers['x-admin-pin'] = currentAdminPin;
-    }
+    const authHeaders = getAdminAuthHeaders(currentAdminPin);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...authHeaders
+    };
+    const usingBearer = Boolean(authHeaders.Authorization);
 
     const res = await fetch('/api/system/config', {
       method: 'POST',
       headers,
       body: JSON.stringify({
         ...sanitizedLocal,
-        currentAdminPin,
+        ...(!usingBearer && currentAdminPin ? { currentAdminPin } : {}),
         ...(cleanActivationPlain ? { activationCodePlain: cleanActivationPlain } : {}),
         ...(newAdminPin ? { newAdminPin } : adminPin ? { newAdminPin: adminPin } : {})
       })

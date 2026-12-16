@@ -6,3 +6,13 @@ coverage/
 *.log
 .env*
 !.env.example
+.vortex_master.key
+.records_db.json
+.system_config.json
+.subscribers_db.json
+.duty_schedule.json
+.colegio_inbox_state.json
+.mp_subscriptions.json
+.alerts_db.json
+.feedback_db.json
+

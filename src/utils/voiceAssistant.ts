@@ -547,17 +547,56 @@ let currentQueueIndex = 0;
 let isPlaybackActive = false;
 
 /**
+ * Sanitizes text before sending it to SpeechSynthesis so the voice reads natural Spanish
+ * without pronouncing quotation marks ("comillas"), parentheses, slashes, middle dots, or orphan periods.
+ */
+export function sanitizeTextForSpeech(text: string): string {
+  if (!text) return '';
+  return text
+    // Strip all quotation marks (prevents TTS from saying "comillas", "comilla punto comillas")
+    .replace(/["“”«»„‟‘’']/g, '')
+    // Replace typographic separators with natural pauses
+    .replace(/\s*[·•|]\s*/g, '. ')
+    // Normalize approximate numbers (~200 -> unas 200)
+    .replace(/~\s*(\d+)/g, 'aproximadamente $1')
+    // Spoken units & abbreviations
+    .replace(/(\d+)\s*[–—-]\s*(\d+)\s*cm\b/gi, '$1 a $2 centímetros')
+    .replace(/(\d+)\s*cm\b/gi, '$1 centímetros')
+    .replace(/(\d+)\s*min\b/gi, '$1 minutos')
+    .replace(/(\d+)\s*seg\b/gi, '$1 segundos')
+    .replace(/(\d+)\s*BPM\b/gi, '$1 pulsaciones por minuto')
+    .replace(/desfibrilador\s*\(DEA\)/gi, 'desfibrilador')
+    .replace(/\bDEA\b/g, 'desfibrilador')
+    // Slashes between words (e.g., remera/toalla -> remera o toalla)
+    .replace(/([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)\/([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)/g, '$1 o $2')
+    // Parenthetical asides -> natural comma pause
+    .replace(/\(\s*([^)]+?)\s*\)/g, ', $1, ')
+    // En/em dashes -> comma pause
+    .replace(/\s*[–—]+\s*/g, ', ')
+    // Clean punctuation collisions like "?. ", "!.", ",.", ", ,"
+    .replace(/([?!])\s*\./g, '$1')
+    .replace(/,\s*([.?!])/g, '$1')
+    .replace(/,\s*,+/g, ',')
+    .replace(/:\s*\./g, '.')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s+([.,!?:;])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Splits long text into natural sentence chunks so SpeechSynthesis never cuts off
  * mid-speech (bypasses browser 15-second audio buffer limitation).
  */
 function splitIntoNaturalSentences(text: string): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = sanitizeTextForSpeech(text);
+  if (!clean) return [];
   const rawChunks = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
   const result: string[] = [];
 
   for (const chunk of rawChunks) {
-    const trimmed = chunk.trim();
-    if (!trimmed) continue;
+    const trimmed = chunk.replace(/^[,;:\s.]+/, '').trim();
+    if (!trimmed || !/[a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/.test(trimmed)) continue;
 
     // If an individual sentence is still too long (> 140 chars), split at commas/semicolons
     if (trimmed.length > 140) {
@@ -565,19 +604,25 @@ function splitIntoNaturalSentences(text: string): string[] {
       let buffer = '';
       for (const p of parts) {
         if ((buffer + p).length > 120) {
-          if (buffer.trim()) result.push(buffer.trim());
+          const cleanedBuf = buffer.replace(/^[,;:\s.]+/, '').trim();
+          if (cleanedBuf && /[a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/.test(cleanedBuf)) {
+            result.push(cleanedBuf);
+          }
           buffer = p;
         } else {
           buffer += p;
         }
       }
-      if (buffer.trim()) result.push(buffer.trim());
+      const cleanedTail = buffer.replace(/^[,;:\s.]+/, '').trim();
+      if (cleanedTail && /[a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/.test(cleanedTail)) {
+        result.push(cleanedTail);
+      }
     } else {
       result.push(trimmed);
     }
   }
 
-  return result.filter((s) => s.length > 0);
+  return result.filter((s) => s.length > 0 && /[a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/.test(s));
 }
 
 function notifyVoiceState(active: boolean, sourceId?: string): void {

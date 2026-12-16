@@ -524,9 +524,20 @@ export const FirstAidSection: React.FC<FirstAidSectionProps> = ({
       return;
     }
     if (!currentStep) return;
-    const text = `${activeProcedure.title}. Paso ${safeStepIdx + 1} de ${currentSteps.length}. ${currentStep.title}. ${currentStep.action}${currentStep.tip ? `. Consejo: ${currentStep.tip}` : ''}`;
+    const ensureEndPunctuation = (part: string) => {
+      const cleaned = part.trim();
+      if (!cleaned) return '';
+      return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
+    };
+    const parts = [
+      ensureEndPunctuation(activeProcedure.title),
+      `Paso ${safeStepIdx + 1} de ${currentSteps.length}.`,
+      ensureEndPunctuation(currentStep.title),
+      ensureEndPunctuation(currentStep.action),
+      currentStep.tip ? ensureEndPunctuation(`Consejo: ${currentStep.tip}`) : ''
+    ].filter(Boolean);
     speakNaturalSpanish(
-      text,
+      parts.join(' '),
       0.92,
       () => setIsSpeakingGuide(true),
       () => setIsSpeakingGuide(false),

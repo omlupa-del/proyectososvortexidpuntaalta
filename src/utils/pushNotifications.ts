@@ -4,6 +4,8 @@
  * weather alerts, and official service notices.
  */
 
+import { getAdminAuthHeaders } from './systemConfig';
+
 export type PushAlertType = 'emergency' | 'pharmacy' | 'weather' | 'general';
 
 export interface PushAlert {
@@ -367,10 +369,10 @@ export async function triggerPushNotification(params: {
   // 3. Sync to server API when this is a real/admin broadcast (skip local device tests to avoid spurious 401s)
   if (!params.localOnly) {
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (params.adminPin) {
-        headers['x-admin-pin'] = params.adminPin;
-      }
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...getAdminAuthHeaders(params.adminPin)
+      };
       const res = await fetch('/api/push/broadcast', {
         method: 'POST',
         headers,

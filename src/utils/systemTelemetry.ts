@@ -1,6 +1,7 @@
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { auth, db } from '../firebase/firebase';
 import { getLastRealGpsCoords } from './geo';
+import { getAdminAuthHeaders } from './systemConfig';
 
 export type TelemetryLogLevel = 'info' | 'warn' | 'error';
 export type TelemetryLogCategory = 'gps' | 'sync' | 'firestore' | 'gemini' | 'api' | 'auth' | 'sw';
@@ -206,7 +207,7 @@ interface BackendTelemetryApiResponse {
   };
 }
 
-async function probeBackendAndGeminiNodes(force: boolean): Promise<{
+async function probeBackendAndGeminiNodes(force: boolean, adminPin?: string): Promise<{
   backend: ServiceNodeTelemetry;
   gemini: ServiceNodeTelemetry;
   uptimeSec: number | null;
@@ -219,7 +220,8 @@ async function probeBackendAndGeminiNodes(force: boolean): Promise<{
 
   try {
     const res = await fetch(`/api/telemetry/status${force ? '?force=1' : ''}`, {
-      cache: 'no-store'
+      cache: 'no-store',
+      headers: getAdminAuthHeaders(adminPin)
     });
     const latencyMs = Math.max(1, Math.round(performance.now() - start));
     const contentType = res.headers.get('content-type') || '';
@@ -386,10 +388,10 @@ function probeClientGpsAndSw(): ServiceNodeTelemetry {
   };
 }
 
-export async function probeAllServices(force = false): Promise<SystemTelemetrySnapshot> {
+export async function probeAllServices(force = false, adminPin?: string): Promise<SystemTelemetrySnapshot> {
   const [firestoreNode, serverPair] = await Promise.all([
     probeFirestoreNode(force),
-    probeBackendAndGeminiNodes(force)
+    probeBackendAndGeminiNodes(force, adminPin)
   ]);
   const clientNode = probeClientGpsAndSw();
   const checkedAt = new Date().toISOString();

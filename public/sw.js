@@ -7,7 +7,7 @@
  * 4. Web Push Notifications for Critical Alerts
  */
 
-const SW_VERSION = 'v74';
+const SW_VERSION = 'v76';
 const STATIC_CACHE_NAME = `vortexid-static-${SW_VERSION}`;
 const EMERGENCY_CACHE_NAME = `vortexid-emergency-offline-${SW_VERSION}`;
 
@@ -25,7 +25,6 @@ const PRECACHE_STATIC_ASSETS = [
 const PRECACHE_EMERGENCY_APIS = [
   '/api/emergency/offline-bundle',
   '/api/system/config',
-  '/api/records/primary',
   '/api/push/history'
 ];
 
