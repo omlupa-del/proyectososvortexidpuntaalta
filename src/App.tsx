@@ -25,6 +25,7 @@ import { InstallAppModal } from './components/InstallAppModal';
 import { SystemControlModal } from './components/SystemControlModal';
 import { PushAlertsModal } from './components/PushAlertsModal';
 import { WelcomeOnboardingModal } from './components/WelcomeOnboardingModal';
+import { MonthlyRenewalModal } from './components/MonthlyRenewalModal';
 import { WelcomeContext } from './utils/welcomeVoice';
 import { OfflineStatusBanner } from './components/OfflineStatusBanner';
 import { FeedbackSection } from './components/FeedbackSection';
@@ -106,7 +107,7 @@ import {
   isGalacticSoundPlaying,
   playGalacticMedicationSound
 } from './utils/galacticSound';
-import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock, ArrowUp, Volume2 } from 'lucide-react';
+import { HeartHandshake, QrCode, Link2, Tag, Settings, X, ShieldCheck, Eye, Lock, Pill, CheckCircle2, Clock, ArrowUp, Volume2, Landmark } from 'lucide-react';
 import { safeDownloadPng } from './utils/safePngDownload';
 
 export default function App() {
@@ -180,6 +181,7 @@ export default function App() {
     isMembershipUnlockedLocally()
   );
   const [isRegistrationOpen, setIsRegistrationOpen] = useState<boolean>(false);
+  const [isRenewalModalOpen, setIsRenewalModalOpen] = useState<boolean>(false);
   const [mpReturnFeedback, setMpReturnFeedback] = useState<MercadoPagoReturnFeedback | null>(null);
   const [isDemoPreviewOpen, setIsDemoPreviewOpen] = useState<boolean>(false);
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
@@ -514,7 +516,11 @@ export default function App() {
         const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
         window.history.replaceState({}, '', cleanUrl);
 
-        setIsRegistrationOpen(true);
+        if (hasMedicalData(loadMedicalRecord().record)) {
+          setIsRenewalModalOpen(true);
+        } else {
+          setIsRegistrationOpen(true);
+        }
         setTimeout(() => {
           document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
         }, 280);
@@ -576,7 +582,11 @@ export default function App() {
         const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
         window.history.replaceState({}, '', cleanUrl);
 
-        setIsRegistrationOpen(true);
+        if (hasMedicalData(loadMedicalRecord().record)) {
+          setIsRenewalModalOpen(true);
+        } else {
+          setIsRegistrationOpen(true);
+        }
         setTimeout(() => {
           document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
         }, 280);
@@ -1923,6 +1933,34 @@ export default function App() {
             </button>
           </div>
 
+          {systemConfig.isMembershipRequired && (
+            <div className="mt-3 pt-3 border-t border-slate-200/80 dark:border-[#1e3f8f]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Landmark className="w-4 h-4 text-sky-700 dark:text-cyan-300 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                    Cuota mensual ({formatCurrency(systemConfig.monthlyFee)}) · Pago mes a mes
+                  </span>
+                  <span className="text-[11px] text-slate-600 dark:text-[#9db6dd] block leading-snug">
+                    Consultá nuestro Alias/CBU para Cuenta DNI, MODO o Bancos y enviá tu comprobante sin débito automático.
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playChirp('click');
+                  setIsRenewalModalOpen(true);
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-[#0d2252] dark:hover:bg-[#133075] border border-sky-400/70 dark:border-[#37c8ff]/50 text-sky-800 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap active:scale-95 transition"
+              >
+                <Landmark className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Renovar cuota mensual</span>
+              </button>
+            </div>
+          )}
+
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
@@ -2265,6 +2303,16 @@ export default function App() {
         onOpenPharmacySection={() => {
           document.getElementById('farmacias')?.scrollIntoView({ behavior: 'smooth' });
         }}
+      />
+
+      {/* Renovación Mensual para suscriptores que abonan mes a mes (Banco / Billetera / MP Pago Único) */}
+      <MonthlyRenewalModal
+        isOpen={isRenewalModalOpen}
+        onClose={() => setIsRenewalModalOpen(false)}
+        systemConfig={systemConfig}
+        medicalRecord={medicalRecord}
+        mpFeedback={mpReturnFeedback}
+        onRenewed={() => setIsMembershipUnlocked(true)}
       />
     </div>
   );

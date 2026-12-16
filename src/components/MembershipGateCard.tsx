@@ -438,14 +438,56 @@ export const MembershipGateCard: React.FC<MembershipGateCardProps> = ({
         </div>
       )}
 
-      {/* Community Commitment & Keychain Gift */}
-      <div className="space-y-3">
-        <div className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-          <HeartPulse className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-          <span>
-            <strong>Compromiso Comunitario:</strong> Las llamadas al <strong>107 / 911</strong>, las farmacias de turno 24hs y el escaneo ante emergencias son <strong>siempre gratuitos</strong>. La membresía sostiene tu ficha cifrada y tu QR HD.
-          </span>
+      {/* Community Commitment & Transparent Membership Purpose */}
+      <div className="space-y-3.5">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-50/90 via-white to-sky-50/90 dark:from-[#06221c] dark:via-[#071936] dark:to-[#081533] border border-emerald-400/75 dark:border-emerald-400/50 p-4 sm:p-5 shadow-md space-y-3.5">
+          {/* Subtle aerospace corner reticles */}
+          <span aria-hidden="true" className="pointer-events-none absolute top-2 left-2 w-3 h-3 border-t-2 border-l-2 border-emerald-600/70 dark:border-emerald-400/70" />
+          <span aria-hidden="true" className="pointer-events-none absolute top-2 right-2 w-3 h-3 border-t-2 border-r-2 border-sky-600/70 dark:border-cyan-400/70" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 w-3 h-3 border-b-2 border-l-2 border-emerald-600/70 dark:border-emerald-400/70" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2 w-3 h-3 border-b-2 border-r-2 border-sky-600/70 dark:border-cyan-400/70" />
+
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400/60 flex items-center justify-center shrink-0">
+              <HeartPulse className="w-5 h-5 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-emerald-800 dark:text-emerald-300 block">
+                Compromiso Comunitario · Transparencia
+              </span>
+              <h4 className="text-base sm:text-lg font-black font-heading tracking-wide text-slate-900 dark:text-white leading-snug">
+                El auxilio urgente es siempre gratuito · Tu cuota sostiene tu escudo personal
+              </h4>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-emerald-200/80 dark:border-emerald-400/20">
+            <div className="space-y-1.5">
+              <div className="text-xs sm:text-sm font-extrabold text-emerald-800 dark:text-emerald-300 uppercase tracking-wide flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Siempre gratuito para todos</span>
+              </div>
+              <ul className="text-xs sm:text-sm text-slate-800 dark:text-slate-100 space-y-1 leading-snug font-medium">
+                <li>• Llamadas directas al <strong className="font-bold">107 y 911</strong></li>
+                <li>• <strong className="font-bold">Farmacias de turno 24 hs</strong> y alertas</li>
+                <li>• Escaneo de tu QR ante cualquier emergencia</li>
+              </ul>
+            </div>
+
+            <div className="space-y-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 sm:border-l border-emerald-200/80 dark:border-white/15 sm:pl-3.5">
+              <div className="text-xs sm:text-sm font-extrabold text-sky-800 dark:text-cyan-300 uppercase tracking-wide flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Qué sostiene tu membresía ({feeFormatted})</span>
+              </div>
+              <ul className="text-xs sm:text-sm text-slate-800 dark:text-slate-100 space-y-1 leading-snug font-medium">
+                <li>• Tu <strong className="font-bold">ficha médica cifrada</strong> disponible 24/7</li>
+                <li>• <strong className="font-bold">QR HD</strong> para pantalla bloqueada y llavero</li>
+                <li>• Nube segura, mejoras y soporte local</li>
+              </ul>
+            </div>
+          </div>
         </div>
+
         <KeychainGiftBanner variant="compact" />
       </div>
 

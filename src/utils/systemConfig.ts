@@ -222,6 +222,27 @@ export function isMembershipUnlockedLocally(): boolean {
   }
 }
 
+export interface MembershipUnlockDetails {
+  unlocked: boolean;
+  unlockedAt?: string;
+  holderName?: string;
+  method?: 'code' | 'mercadopago';
+  paymentId?: string;
+  amount?: number;
+}
+
+export function getMembershipUnlockDetails(): MembershipUnlockDetails | null {
+  try {
+    const raw = localStorage.getItem(MEMBERSHIP_UNLOCKED_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MembershipUnlockDetails;
+    if (!parsed?.unlocked) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Mark device as membership-activated after code or Mercado Pago verification
  */
@@ -365,6 +386,43 @@ export function buildMembershipWhatsAppUrl(
     `${nameLine}${dniLine}${phoneLine}${walletLine}${reminderLine}` +
     `📎 Adjunto el comprobante de pago para recibir mi *Código de Alta* y activar mi Ficha Médica SOS y QR.\n` +
     `¡Muchas gracias!`;
+
+  return `https://wa.me/${waNum}?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * Build WhatsApp receipt message URL for existing subscriber paying monthly renewal via Bank / Virtual Wallet
+ */
+export function buildMembershipRenewalWhatsAppUrl(
+  config: SystemConfig,
+  subscriber?: {
+    nombre?: string;
+    dni?: string;
+    telefono?: string;
+    keychainId?: string;
+    walletOrBank?: string;
+    monthlyReminder?: boolean;
+  }
+): string {
+  const waNum = formatAdminWhatsAppNumber(config.adminPhone);
+  const feeText = formatCurrency(config.monthlyFee);
+  const alias = config.paymentAlias || 'vortex.id.auxilio';
+  const nameLine = subscriber?.nombre?.trim() ? `• Titular: *${subscriber.nombre.trim()}*\n` : '';
+  const dniLine = subscriber?.dni?.trim() ? `• DNI: ${subscriber.dni.trim()}\n` : '';
+  const phoneLine = subscriber?.telefono?.trim() ? `• Celular: ${subscriber.telefono.trim()}\n` : '';
+  const keyLine = subscriber?.keychainId?.trim() ? `• Llavero vinculado: *#${subscriber.keychainId.trim()}*\n` : '';
+  const walletLine = subscriber?.walletOrBank?.trim()
+    ? `• Medio elegido: *${subscriber.walletOrBank.trim()}*\n`
+    : '';
+  const reminderLine = subscriber?.monthlyReminder
+    ? `• Recordatorio: Quiero seguir recibiendo aviso mensual por WhatsApp.\n`
+    : '';
+
+  const text =
+    `🔄 *RENOVACIÓN MENSUAL · VORTEX ID PUNTA ALTA*\n` +
+    `Hola! Realicé el pago de mi cuota mensual (*${feeText}*) al alias *${alias}*.\n\n` +
+    `${nameLine}${dniLine}${phoneLine}${keyLine}${walletLine}${reminderLine}` +
+    `📎 Adjunto el comprobante para mantener mi suscripción *AL DÍA*. ¡Muchas gracias!`;
 
   return `https://wa.me/${waNum}?text=${encodeURIComponent(text)}`;
 }
