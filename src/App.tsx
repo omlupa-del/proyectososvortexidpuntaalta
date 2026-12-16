@@ -15,6 +15,7 @@ import { WeatherAlertCard } from './components/WeatherAlertCard';
 import { WeatherTargetLocation } from './utils/weatherService';
 import { ServicesSection } from './components/ServicesSection';
 import { MedicalIdSection } from './components/MedicalIdSection';
+import { MedicalCredentialVaultCard } from './components/MedicalCredentialVaultCard';
 import { MedicalIdModal } from './components/MedicalIdModal';
 import { EmergencyCredentialModal } from './components/EmergencyCredentialModal';
 import { EmergencyDialerModal } from './components/EmergencyDialerModal';
@@ -178,6 +179,7 @@ export default function App() {
   const [isMembershipUnlocked, setIsMembershipUnlocked] = useState<boolean>(() =>
     isMembershipUnlockedLocally()
   );
+  const [isRegistrationOpen, setIsRegistrationOpen] = useState<boolean>(false);
   const [mpReturnFeedback, setMpReturnFeedback] = useState<MercadoPagoReturnFeedback | null>(null);
   const [isDemoPreviewOpen, setIsDemoPreviewOpen] = useState<boolean>(false);
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
@@ -512,6 +514,7 @@ export default function App() {
         const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
         window.history.replaceState({}, '', cleanUrl);
 
+        setIsRegistrationOpen(true);
         setTimeout(() => {
           document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
         }, 280);
@@ -573,6 +576,7 @@ export default function App() {
         const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
         window.history.replaceState({}, '', cleanUrl);
 
+        setIsRegistrationOpen(true);
         setTimeout(() => {
           document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
         }, 280);
@@ -847,7 +851,8 @@ export default function App() {
           setIsFromLink(false);
           setShowFullPortal(true);
           setScannedUnlinkedId(null);
-          if (isAltaParam) {
+          if (isAltaParam || window.location.hash === '#ficha-medica') {
+            setIsRegistrationOpen(true);
             setTimeout(() => {
               document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
             }, 250);
@@ -1227,9 +1232,17 @@ export default function App() {
     }
   }, [user]);
 
+  const openMedicalRegistration = () => {
+    setIsRegistrationOpen(true);
+    setTimeout(() => {
+      document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  };
+
   const handleRecordUpdated = (updatedRecord: MedicalRecord) => {
     const hadCompleteBefore = hasCompletePersonalFicha(medicalRecord);
     setMedicalRecord(updatedRecord);
+    setIsRegistrationOpen(false);
     syncEmergencyRecordToWorker(updatedRecord);
     if (user) {
       saveMedicalRecordToFirestore(updatedRecord, user.uid).catch(() => {});
@@ -1240,6 +1253,9 @@ export default function App() {
       setIsTriggeredByScan(false);
       setWelcomeContext('data_saved');
       setIsWelcomeModalOpen(true);
+      try {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch {}
     }
   };
 
@@ -1247,12 +1263,21 @@ export default function App() {
   const hasCompleteFicha = hasCompletePersonalFicha(medicalRecord);
   const missingCoreFields = getMissingCoreFichaFields(medicalRecord);
 
+  const handlePrimarySosAction = () => {
+    playChirp('click');
+    if (!hasData) {
+      openMedicalRegistration();
+    } else {
+      setIsSosModalOpen(true);
+    }
+  };
+
   return (
     <div className="min-h-screen text-slate-900 dark:text-[#eaf3ff] pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] sm:pb-28 px-3 sm:px-4 max-w-xl sm:max-w-2xl mx-auto overflow-x-clip selection:bg-[#37c8ff]/30">
       {/* Offline Status & Life-Saving Assurance Banner */}
       <OfflineStatusBanner
         medicalRecord={medicalRecord}
-        onOpenSos={() => setIsSosModalOpen(true)}
+        onOpenSos={handlePrimarySosAction}
       />
 
       {/* Rescuer Emergency Mode: When another person scans the QR keychain, show ONLY the medical rescue sheet */}
@@ -1566,7 +1591,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setScannedUnlinkedId(null);
-                      document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
+                      openMedicalRegistration();
                     }}
                     className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shrink-0 shadow-lg active:scale-95 transition"
                   >
@@ -1585,7 +1610,7 @@ export default function App() {
           {/* Main SOS Banner: Priority 1 right below compact Top Bar */}
           {!isFromLink && (
             <SosBanner
-              onOpenSos={() => setIsSosModalOpen(true)}
+              onOpenSos={handlePrimarySosAction}
               onToggleSpeakPharmacies={handleToggleTopDutyVoice}
               isSpeakingPharmacies={isSpeakingTopDuty}
               closestDutySummary={topDutyClosestSummary}
@@ -1598,8 +1623,8 @@ export default function App() {
             />
           )}
 
-          {/* Mission Control Console: Guardia activa, ubicación & sistemas operativos */}
-          {!isFromLink && (
+          {/* Consola de Módulos arriba (debajo de SOS) solo cuando la Ficha ya fue guardada */}
+          {!isFromLink && hasData && (
             <MissionControlConsole
               shiftLabel={shiftLabel}
               locationLabel={headerLocationLabel}
@@ -1624,30 +1649,62 @@ export default function App() {
             />
           )}
 
-          {/* Quick-Jump Activation Banner when scanning root URL in Blocked Membership Mode */}
-          {!isFromLink && !hasData && systemConfig.isMembershipRequired && !isMembershipUnlocked && (
-            <div className="my-3.5 p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-white to-sky-50 dark:from-amber-950/90 dark:via-[#1f1704] dark:to-[#0a1f55] border-2 border-amber-500 dark:border-amber-400 shadow-md dark:shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300 block">
-                  🔒 Activación de Membresía ({formatCurrency(systemConfig.monthlyFee)}/mes)
-                </span>
-                <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                  ¿Querés cargar tu Ficha Médica SOS, descargar tu QR de bloqueo y llevarte tu llavero QR de regalo?
-                </p>
-                <p className="text-[11px] text-amber-900 dark:text-amber-100/90">
-                  Pagá al instante con Mercado Pago (activación automática) o transferí al Alias <strong className="text-sky-700 dark:text-cyan-300 font-mono">{systemConfig.paymentAlias}</strong> e ingresá tu Código de Alta.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
+          {/* Paso 1 para suscriptor nuevo: por defecto la Ficha de Asistencia Personal está oculta
+              detrás de un botón compacto; al abrirla y guardar la carga se oculta automáticamente. */}
+          {!hasData && (
+            isRegistrationOpen ? (
+              <MedicalIdSection
+                medicalRecord={medicalRecord}
+                onRecordUpdated={(rec) => {
+                  const hadDataBefore = hasMedicalData(medicalRecord);
+                  handleRecordUpdated(rec);
+                  if (hadDataBefore && hasCompletePersonalFicha(rec)) {
+                    setIsQrModalOpen(true);
+                  }
                 }}
-                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:opacity-95 text-black font-black text-xs shrink-0 shadow-md active:scale-95 transition"
-              >
-                💳 Activar y Cargar Ficha
-              </button>
-            </div>
+                onRecordCleared={() => setMedicalRecord(null)}
+                onOpenSosModal={() => setIsSosModalOpen(true)}
+                onOpenKeychainModal={() => setIsKeychainModalOpen(true)}
+                onOpenQrModal={() => setIsQrModalOpen(true)}
+                systemConfig={systemConfig}
+                isMembershipUnlocked={isMembershipUnlocked}
+                onMembershipUnlocked={() => setIsMembershipUnlocked(true)}
+                onPreviewDemoSos={() => setIsDemoPreviewOpen(true)}
+                mpFeedback={mpReturnFeedback}
+                onCollapse={() => setIsRegistrationOpen(false)}
+              />
+            ) : (
+              <MedicalCredentialVaultCard
+                onOpenRegistration={() => setIsRegistrationOpen(true)}
+                onPreviewDemoSos={() => setIsDemoPreviewOpen(true)}
+              />
+            )
+          )}
+
+          {/* Consola de Módulos debajo de la Ficha mientras el usuario todavía no guardó sus datos */}
+          {!isFromLink && !hasData && (
+            <MissionControlConsole
+              shiftLabel={shiftLabel}
+              locationLabel={headerLocationLabel}
+              onScrollToPharmacy={() => {
+                document.getElementById('farmacias')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              onOpenQrModal={() => setIsQrModalOpen(true)}
+              onOpenKeychainModal={() => setIsKeychainModalOpen(true)}
+              onScrollToEmergencies={() => {
+                document.getElementById('emergencias')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              onOpenPushModal={() => setIsPushModalOpen(true)}
+              onScrollToFirstAid={() => {
+                document.getElementById('primeros-auxilios')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              onScrollToTraveler={() => {
+                document.getElementById('modo-viajero')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              keychainId={medicalRecord?.keychainId}
+              hasMedicalData={hasData}
+              hasCompleteFicha={hasCompleteFicha}
+            />
           )}
 
           {/* Weather Alert Widget (Nationwide SMN CAP/ACP + Punta Alta / Traveler Location) */}
@@ -1675,9 +1732,7 @@ export default function App() {
         gpsStatus={gpsStatus}
         onOpenMedicalForm={() => {
           if (!hasData) {
-            setTimeout(() => {
-              document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
-            }, 100);
+            openMedicalRegistration();
           } else {
             setIsSosModalOpen(true);
           }
@@ -1706,10 +1761,10 @@ export default function App() {
       />
 
       {/* Ficha de Asistencia Personal:
-          Una vez cargada, los datos privados están ocultos para proteger la privacidad.
-          Solo se muestra el acceso directo a la Credencial QR y botón para abrir con PIN. */}
-      {hasData ? (
-        <section className="my-5 p-4 rounded-3xl bg-gradient-to-r from-white via-sky-50/60 to-white dark:from-[#0a1f55] dark:via-[#0b1d46] dark:to-[#07122c] border border-sky-400/70 dark:border-[#37c8ff]/60 shadow-md dark:shadow-xl dark:shadow-blue-950/70">
+          Una vez cargada, el formulario completo y la historia clínica se ocultan automáticamente.
+          Solo queda esta credencial compacta protegida con PIN y acceso directo a QR / llavero. */}
+      {hasData && (
+        <section id="ficha-medica" className="my-5 p-4 rounded-3xl bg-gradient-to-r from-white via-sky-50/60 to-white dark:from-[#0a1f55] dark:via-[#0b1d46] dark:to-[#07122c] border border-sky-400/70 dark:border-[#37c8ff]/60 shadow-md dark:shadow-xl dark:shadow-blue-950/70 scroll-mt-20">
           <div className="flex flex-col items-center text-center gap-2.5">
             <div className="relative shrink-0">
               <div
@@ -1907,6 +1962,7 @@ export default function App() {
                     clearMedicalRecord();
                     setMedicalRecord(null);
                     setConfirmClearRecord(false);
+                    openMedicalRegistration();
                   }}
                   className="flex-1 py-1.5 px-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-[11px]"
                 >
@@ -1923,26 +1979,6 @@ export default function App() {
             )}
           </div>
         </section>
-      ) : (
-        <MedicalIdSection
-          medicalRecord={medicalRecord}
-          onRecordUpdated={(rec) => {
-            const hadDataBefore = hasMedicalData(medicalRecord);
-            handleRecordUpdated(rec);
-            if (hadDataBefore && hasCompletePersonalFicha(rec)) {
-              setIsQrModalOpen(true);
-            }
-          }}
-          onRecordCleared={() => setMedicalRecord(null)}
-          onOpenSosModal={() => setIsSosModalOpen(true)}
-          onOpenKeychainModal={() => setIsKeychainModalOpen(true)}
-          onOpenQrModal={() => setIsQrModalOpen(true)}
-          systemConfig={systemConfig}
-          isMembershipUnlocked={isMembershipUnlocked}
-          onMembershipUnlocked={() => setIsMembershipUnlocked(true)}
-          onPreviewDemoSos={() => setIsDemoPreviewOpen(true)}
-          mpFeedback={mpReturnFeedback}
-        />
       )}
 
       {/* Official Futuristic QR & Install App Banner for Users & Families */}
@@ -2065,7 +2101,7 @@ export default function App() {
 
       {/* Bottom Floating Navigation (only shown in standard portal view) */}
       <BottomNav
-        onOpenSos={() => setIsSosModalOpen(true)}
+        onOpenSos={handlePrimarySosAction}
         onOpenQrModal={() => setIsQrModalOpen(true)}
         hasMedicalData={hasData}
         hasCompleteFicha={hasCompleteFicha}
@@ -2097,6 +2133,7 @@ export default function App() {
           setIsSosModalOpen(false);
           setIsDemoPreviewOpen(false);
           setShowFullPortal(true);
+          setIsRegistrationOpen(true);
           setTimeout(() => {
             const section = document.getElementById('ficha-medica');
             if (section) {
@@ -2118,9 +2155,7 @@ export default function App() {
         onOpenSosModal={() => setIsSosModalOpen(true)}
         onOpenEditForm={() => {
           if (!hasData) {
-            setTimeout(() => {
-              document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth' });
-            }, 100);
+            openMedicalRegistration();
           } else {
             setIsSosModalOpen(true);
           }
@@ -2183,6 +2218,7 @@ export default function App() {
             clearMedicalRecord();
             setMedicalRecord(null);
           }
+          setIsRegistrationOpen(true);
           // Scroll directly to blank medical ID registration form (or Membership Gate)
           setTimeout(() => {
             const section = document.getElementById('ficha-medica') || document.querySelector('section');

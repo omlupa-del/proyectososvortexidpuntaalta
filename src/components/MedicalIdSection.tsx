@@ -72,6 +72,7 @@ interface MedicalIdSectionProps {
   onMembershipUnlocked?: () => void;
   onPreviewDemoSos?: () => void;
   mpFeedback?: MercadoPagoReturnFeedback | null;
+  onCollapse?: () => void;
 }
 
 export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
@@ -85,7 +86,8 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
   isMembershipUnlocked,
   onMembershipUnlocked,
   onPreviewDemoSos,
-  mpFeedback
+  mpFeedback,
+  onCollapse
 }) => {
   const effectiveConfig = systemConfig || getStoredSystemConfig();
   const [localUnlocked, setLocalUnlocked] = useState<boolean>(() => isMembershipUnlockedLocally());
@@ -443,6 +445,20 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
           >
             <Lock className="w-3.5 h-3.5 text-sky-700 dark:text-[#37c8ff]" />
             <span>Bloquear ahora</span>
+          </button>
+        )}
+
+        {!hasData && onCollapse && (
+          <button
+            type="button"
+            onClick={() => {
+              playChirp('click');
+              onCollapse();
+            }}
+            className="flex items-center justify-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-slate-100 dark:bg-[#0a1f55] hover:bg-slate-200 dark:hover:bg-[#122e7a] border border-slate-300 dark:border-[#37c8ff]/50 text-xs font-semibold text-slate-700 dark:text-slate-200 transition active:scale-95"
+          >
+            <ChevronUp className="w-3.5 h-3.5 text-sky-700 dark:text-[#37c8ff]" />
+            <span>Ocultar ficha</span>
           </button>
         )}
       </div>
@@ -895,7 +911,7 @@ export const MedicalIdSection: React.FC<MedicalIdSectionProps> = ({
                 </div>
               </div>
               <p className="text-xs sm:text-sm text-slate-900 dark:text-[#eaf3ff] leading-relaxed">
-                Este es el sistema oficial de socorro de Punta Alta. Subí tu foto y completá tu información personal a continuación para activar tu cobertura ante accidentes y emergencias.
+                Este es el sistema oficial de socorro de Punta Alta. Subí tu foto y completá tu información personal a continuación para activar tu cobertura ante accidentes y emergencias. Al guardar tu ficha, todo este formulario se ocultará automáticamente bajo PIN para que la app quede corta, limpia y privada.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-xs text-slate-600 dark:text-[#9db6dd]">
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#050b1f]/80 border border-blue-400 dark:border-[#1e5bff]/40 flex items-center gap-2">
