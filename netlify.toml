@@ -25,6 +25,11 @@
   status = 200
 
 [[redirects]]
+  from = "/api/pharmacies/*"
+  to = "/.netlify/functions/pharmacies-inbox/:splat"
+  status = 200
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

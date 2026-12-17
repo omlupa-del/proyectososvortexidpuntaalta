@@ -197,6 +197,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   const [resolvingDraft, setResolvingDraft] = useState<boolean>(false);
   const [showYahooGuide, setShowYahooGuide] = useState<boolean>(false);
   const [yahooNotice, setYahooNotice] = useState<string>('');
+  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState<boolean>(false);
   const [mpGatewayStatus, setMpGatewayStatus] = useState<MercadoPagoStatusResponse | null>(null);
   const [checkingMpStatus, setCheckingMpStatus] = useState<boolean>(false);
 
@@ -325,7 +326,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (!ct.includes('application/json')) {
         setYahooNotice(
-          'El buzón IMAP de Yahoo requiere servidor Node/Express activo; en Netlify usá "Cargar Turnos Colegio" (Importador Manual).'
+          'La función de revisión Yahoo aún no respondió JSON en este entorno. Publicá los últimos cambios en Netlify o usá "Abrir Importador Manual".'
         );
         return;
       }
@@ -2117,11 +2118,20 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                         <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums">
                           {colegioInbox?.configured ? (
                             <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                              ● Yahoo conectado ({colegioInbox.maskedEmail})
+                              ● Yahoo IMAP conectado ({colegioInbox.maskedEmail})
+                            </span>
+                          ) : colegioInbox?.webhookConfigured ? (
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                              ● Webhook Make / Zapier activo
                             </span>
                           ) : (
                             <span className="text-amber-700 dark:text-amber-400 font-semibold">
-                              ▲ Yahoo sin credenciales en Settings → Secrets
+                              ▲ Pendiente configurar variables de Yahoo / Webhook
+                            </span>
+                          )}
+                          {colegioInbox?.webhookConfigured && colegioInbox?.configured && (
+                            <span className="text-sky-700 dark:text-cyan-400 font-semibold">
+                              ● Webhook Make/Zapier listo
                             </span>
                           )}
                           {colegioInbox?.lastCheckedAt && (
@@ -2177,27 +2187,71 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                         className="min-h-[40px] text-xs font-semibold text-sky-700 dark:text-cyan-300 hover:text-sky-900 dark:hover:text-cyan-200 flex items-center gap-1.5"
                       >
                         {showYahooGuide ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        <span>¿Cómo activar la conexión segura con tu correo Yahoo?</span>
+                        <span>¿Cómo conectar Yahoo Mail directo o por Make / Zapier?</span>
                       </button>
 
                       {showYahooGuide && (
-                        <ol className="mt-2.5 p-3.5 rounded-lg bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] space-y-2 text-xs text-slate-700 dark:text-slate-300 list-decimal list-inside leading-relaxed">
-                          <li>
-                            Ingresá a <span className="font-semibold">Seguridad de tu cuenta Yahoo</span>, activá la verificación en 2 pasos y creá una{' '}
-                            <span className="font-semibold">Contraseña de aplicación</span> (nunca uses tu contraseña habitual).
-                          </li>
-                          <li>
-                            En AI Studio abrí <span className="font-semibold">Settings → Secrets</span> y cargá{' '}
-                            <code className="font-mono text-sky-700 dark:text-cyan-300">YAHOO_IMAP_USER</code> (tu email completo) y{' '}
-                            <code className="font-mono text-sky-700 dark:text-cyan-300">YAHOO_IMAP_APP_PASSWORD</code> (la clave de aplicación).
-                          </li>
-                          <li>
-                            Opcional: para filtrar por un remitente puntual cargá{' '}
-                            <code className="font-mono text-sky-700 dark:text-cyan-300">COLEGIO_EMAIL_FILTER</code>, o usá{' '}
-                            <code className="font-mono text-sky-700 dark:text-cyan-300">COLEGIO_WEBHOOK_SECRET</code> si preferís reenviar desde Make/Zapier a{' '}
-                            <code className="font-mono">/api/pharmacies/colegio-webhook</code>.
-                          </li>
-                        </ol>
+                        <div className="mt-2.5 p-3.5 rounded-lg bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] space-y-3 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                          <div>
+                            <p className="font-semibold text-slate-900 dark:text-white mb-1">
+                              Opción A · Webhook automático desde Make o Zapier (ideal para Netlify)
+                            </p>
+                            <ol className="space-y-1.5 list-decimal list-inside">
+                              <li>
+                                En Netlify (<span className="font-semibold">Site configuration → Environment variables</span>) creá{' '}
+                                <code className="font-mono text-sky-700 dark:text-cyan-300">COLEGIO_WEBHOOK_SECRET</code> con una clave secreta tuya.
+                              </li>
+                              <li>
+                                En Make o Zapier conectá tu correo Yahoo y agregá un módulo <span className="font-semibold">HTTP POST</span> hacia esta URL:
+                                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                                  <code className="px-2.5 py-1.5 rounded bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] font-mono text-[11px] text-sky-700 dark:text-cyan-300 break-all">
+                                    {`${(config.customDomain || (typeof window !== 'undefined' ? window.location.origin : 'https://proyectososvortexid.netlify.app')).replace(/\/+$/, '')}/api/pharmacies/colegio-webhook`}
+                                  </code>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const base = (config.customDomain || (typeof window !== 'undefined' ? window.location.origin : 'https://proyectososvortexid.netlify.app')).replace(/\/+$/, '');
+                                      try {
+                                        await navigator.clipboard.writeText(`${base}/api/pharmacies/colegio-webhook`);
+                                        setCopiedWebhookUrl(true);
+                                        playChirp('success');
+                                        setTimeout(() => setCopiedWebhookUrl(false), 2200);
+                                      } catch {
+                                        // ignore clipboard fallback
+                                      }
+                                    }}
+                                    className="px-2.5 py-1.5 rounded bg-white dark:bg-[#0E1627] hover:bg-slate-100 dark:hover:bg-[#15223B] border border-slate-200 dark:border-[#1C2A45] text-[11px] font-semibold flex items-center gap-1"
+                                  >
+                                    {copiedWebhookUrl ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                                    <span>{copiedWebhookUrl ? 'Copiada' : 'Copiar URL'}</span>
+                                  </button>
+                                </div>
+                              </li>
+                              <li>
+                                Enviá header <code className="font-mono text-sky-700 dark:text-cyan-300">x-webhook-secret</code> con tu clave y un JSON con{' '}
+                                <code className="font-mono">sender</code>, <code className="font-mono">subject</code> y <code className="font-mono">text</code> (o <code className="font-mono">html</code>). Al instante te aparecerá arriba listo para confirmar y publicar en Firebase.
+                              </li>
+                            </ol>
+                          </div>
+
+                          <div className="pt-2 border-t border-slate-200 dark:border-[#1C2A45]">
+                            <p className="font-semibold text-slate-900 dark:text-white mb-1">
+                              Opción B · Conexión directa IMAP a Yahoo Mail (sin intermediarios)
+                            </p>
+                            <ol className="space-y-1.5 list-decimal list-inside">
+                              <li>
+                                En <span className="font-semibold">Seguridad de tu cuenta Yahoo</span>, activá verificación en 2 pasos y creá una{' '}
+                                <span className="font-semibold">Contraseña de aplicación</span>.
+                              </li>
+                              <li>
+                                Cargá en Netlify y AI Studio Secrets las variables{' '}
+                                <code className="font-mono text-sky-700 dark:text-cyan-300">YAHOO_IMAP_USER</code> y{' '}
+                                <code className="font-mono text-sky-700 dark:text-cyan-300">YAHOO_IMAP_APP_PASSWORD</code> (y opcional{' '}
+                                <code className="font-mono text-sky-700 dark:text-cyan-300">COLEGIO_EMAIL_FILTER</code>).
+                              </li>
+                            </ol>
+                          </div>
+                        </div>
                       )}
                     </div>
                   </section>
