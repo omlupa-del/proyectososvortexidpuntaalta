@@ -156,6 +156,7 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
     windDirection: 0,
     windDirectionText: '—',
     precipitation: 0,
+    precipitationProbability: null,
     pressureHpa: null,
     weatherCode: 0,
     conditionText: 'Sin conexión con estación meteorológica',
@@ -380,7 +381,7 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
       </div>
 
       {/* Compact Mobile-First Centered 4-Tile Atmospheric Telemetry Grid */}
-      <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 max-w-3xl mx-auto">
+      <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 max-w-4xl mx-auto">
         {/* Temperature */}
         <div className="p-2.5 sm:p-3.5 rounded-xl bg-slate-100/85 dark:bg-black/35 border border-slate-200 dark:border-white/10 flex flex-col items-center justify-center text-center gap-1 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-sky-500/15 dark:bg-cyan-500/20 text-sky-700 dark:text-cyan-300 flex items-center justify-center">
@@ -397,27 +398,43 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
           </span>
         </div>
 
-        {/* Wind & Gusts */}
-        <div className="p-2.5 sm:p-3.5 rounded-xl bg-slate-100/85 dark:bg-black/35 border border-slate-200 dark:border-white/10 flex flex-col items-center justify-center text-center gap-1 min-w-0">
+        {/* Wind & Gusts (Linear columns) */}
+        <div className="px-2 py-2.5 sm:p-3.5 rounded-xl bg-slate-100/85 dark:bg-black/35 border border-slate-200 dark:border-white/10 flex flex-col items-center justify-center text-center gap-1 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 flex items-center justify-center">
             <Wind className="w-4 h-4" />
           </div>
-          <span className="text-[10px] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wide leading-none">
-            Viento y Ráfagas
-          </span>
-          <span className="text-lg sm:text-2xl font-black font-heading tabular-nums text-slate-900 dark:text-white leading-tight">
-            {currentReport.windSpeed !== null ? (
-              <>
-                {currentReport.windSpeed} <span className="text-xs sm:text-sm font-bold">km/h</span>
-              </>
-            ) : (
-              '—'
-            )}
-          </span>
-          <span className="text-[11px] text-amber-700 dark:text-amber-300 font-bold break-words w-full leading-tight">
-            {currentReport.windGusts !== null
-              ? `Ráf. ${currentReport.windGusts} km/h · ${currentReport.windDirectionText}`
-              : 'Sin dato de viento'}
+          <div className="w-full grid grid-cols-2 divide-x divide-slate-200 dark:divide-white/10 pt-0.5">
+            <div className="pr-1.5 flex flex-col items-center min-w-0">
+              <span className="text-[9px] sm:text-[10px] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wide leading-none">
+                Viento
+              </span>
+              <span className="mt-1 text-base sm:text-xl font-black font-heading tabular-nums text-slate-900 dark:text-white leading-tight whitespace-nowrap">
+                {currentReport.windSpeed !== null ? (
+                  <>
+                    {currentReport.windSpeed} <span className="text-[10px] sm:text-xs font-bold">km/h</span>
+                  </>
+                ) : (
+                  '—'
+                )}
+              </span>
+            </div>
+            <div className="pl-1.5 flex flex-col items-center min-w-0">
+              <span className="text-[9px] sm:text-[10px] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wide leading-none">
+                Ráfagas
+              </span>
+              <span className="mt-1 text-base sm:text-xl font-black font-heading tabular-nums text-amber-700 dark:text-amber-300 leading-tight whitespace-nowrap">
+                {currentReport.windGusts !== null ? (
+                  <>
+                    {currentReport.windGusts} <span className="text-[10px] sm:text-xs font-bold">km/h</span>
+                  </>
+                ) : (
+                  '—'
+                )}
+              </span>
+            </div>
+          </div>
+          <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-semibold leading-tight break-words w-full">
+            {currentReport.windSpeed !== null ? `Dir. ${currentReport.windDirectionText}` : 'Sin dato de viento'}
           </span>
         </div>
 
@@ -434,24 +451,51 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
           </span>
         </div>
 
-        {/* Humidity & Rain */}
-        <div className="p-2.5 sm:p-3.5 rounded-xl bg-slate-100/85 dark:bg-black/35 border border-slate-200 dark:border-white/10 flex flex-col items-center justify-center text-center gap-1 min-w-0">
+        {/* Humidity, Rain & Pressure (Linear columns) */}
+        <div className="px-2 py-2.5 sm:p-3.5 rounded-xl bg-slate-100/85 dark:bg-black/35 border border-slate-200 dark:border-white/10 flex flex-col items-center justify-center text-center gap-1 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
             <Droplets className="w-4 h-4" />
           </div>
-          <span className="text-[10px] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wide leading-none">
-            Humedad / Lluvia
-          </span>
-          <span className="text-lg sm:text-2xl font-black font-heading tabular-nums text-slate-900 dark:text-white leading-tight">
-            {currentReport.humidity !== null ? `${currentReport.humidity}%` : '—'}
-          </span>
-          <span className="text-[11px] text-blue-700 dark:text-blue-300 font-semibold tabular-nums leading-tight">
-            {currentReport.precipitation > 0
-              ? `Lluvia ${currentReport.precipitation} mm`
-              : currentReport.pressureHpa
-                ? `Presión ${currentReport.pressureHpa} hPa`
-                : 'Lluvia 0 mm'}
-          </span>
+          <div className="w-full grid grid-cols-3 divide-x divide-slate-200 dark:divide-white/10 pt-0.5">
+            <div className="px-0.5 flex flex-col items-center min-w-0">
+              <span className="text-[8.5px] sm:text-[9.5px] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-tight leading-none truncate max-w-full">
+                Humedad
+              </span>
+              <span className="mt-1 text-sm sm:text-lg font-black font-heading tabular-nums text-slate-900 dark:text-white leading-tight whitespace-nowrap">
+                {currentReport.humidity !== null ? `${currentReport.humidity}%` : '—'}
+              </span>
+            </div>
+            <div className="px-0.5 flex flex-col items-center min-w-0">
+              <span className="text-[8.5px] sm:text-[9.5px] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-tight leading-none truncate max-w-full">
+                Lluvia
+              </span>
+              <span className="mt-1 text-sm sm:text-lg font-black font-heading tabular-nums text-blue-700 dark:text-blue-300 leading-tight whitespace-nowrap">
+                {typeof currentReport.precipitationProbability === 'number'
+                  ? `${currentReport.precipitationProbability}%`
+                  : `${currentReport.precipitation}mm`}
+              </span>
+            </div>
+            <div className="px-0.5 flex flex-col items-center min-w-0">
+              <span className="text-[8.5px] sm:text-[9.5px] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-tight leading-none truncate max-w-full">
+                Presión
+              </span>
+              <span className="mt-1 text-sm sm:text-lg font-black font-heading tabular-nums text-slate-900 dark:text-white leading-tight whitespace-nowrap">
+                {currentReport.pressureHpa !== null && currentReport.pressureHpa !== undefined
+                  ? currentReport.pressureHpa
+                  : '—'}
+              </span>
+              {currentReport.pressureHpa !== null && currentReport.pressureHpa !== undefined && (
+                <span className="text-[9px] text-slate-500 dark:text-slate-400 font-bold leading-none">
+                  hPa
+                </span>
+              )}
+            </div>
+          </div>
+          {currentReport.precipitation > 0 && (
+            <span className="text-[10px] text-blue-700 dark:text-blue-300 font-semibold tabular-nums leading-tight">
+              Acumulado: {currentReport.precipitation} mm
+            </span>
+          )}
         </div>
       </div>
 

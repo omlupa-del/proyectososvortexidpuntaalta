@@ -34,6 +34,7 @@ export interface LiveWeatherReport {
   windDirection: number;
   windDirectionText: string;
   precipitation: number;
+  precipitationProbability?: number | null;
   pressureHpa: number | null;
   weatherCode: number;
   conditionText: string;
@@ -1996,6 +1997,7 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
   const omDirs: number[] = [];
   let omIsDay: boolean | null = null;
   const omNext3hModelMaxGusts: number[] = [];
+  const omNext3hRainProbs: number[] = [];
 
   for (const res of [omBestRes, omIconRes, omGfsRes]) {
     if (res.status !== 'fulfilled' || !res.value) continue;
@@ -2022,9 +2024,20 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
         );
         if (modelPeak > 0) omNext3hModelMaxGusts.push(modelPeak);
       }
+
+      const hourlyRainProbs = row?.hourly?.precipitation_probability;
+      if (Array.isArray(hourlyRainProbs)) {
+        const validProbs = hourlyRainProbs
+          .slice(0, 3)
+          .filter((p: unknown): p is number => typeof p === 'number' && Number.isFinite(p));
+        if (validProbs.length > 0) {
+          omNext3hRainProbs.push(Math.max(...validProbs));
+        }
+      }
     }
   }
   const omMedNext3hGust = median(omNext3hModelMaxGusts) ?? 0;
+  const omMedRainProb = median(omNext3hRainProbs);
   if (omTemps.length > 0) {
     sourcesUsed.push('Consenso Multi-Modelo (Best/ICON/GFS)');
   }
@@ -2058,6 +2071,7 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
       windDirection: 0,
       windDirectionText: '—',
       precipitation: 0,
+      precipitationProbability: null,
       pressureHpa: null,
       weatherCode: 0,
       conditionText: 'Sin conexión con estación meteorológica',
@@ -2142,6 +2156,11 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
 
   const apparentTemperature = computeSmnApparentTemp(rawTemp, humidity, windSpeed);
   const precipitation = Math.round((median(omPrecips) ?? 0) * 10) / 10;
+  const rawRainProb = omMedRainProb !== null ? Math.max(0, Math.min(100, Math.round(omMedRainProb))) : null;
+  const precipitationProbability =
+    precipitation >= 0.2
+      ? Math.max(rawRainProb ?? 0, precipitation >= 1 ? 90 : 80)
+      : rawRainProb;
   const pressureHpa = Math.round(
     (freshMetar && typeof freshMetar.altim === 'number' ? freshMetar.altim : null) ??
       median(omPressures) ??
@@ -2214,6 +2233,7 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
     windDirection,
     windDirectionText: getWindCardinal(windDirection),
     precipitation,
+    precipitationProbability,
     pressureHpa,
     weatherCode: finalWmoCode,
     conditionText: finalConditionText,

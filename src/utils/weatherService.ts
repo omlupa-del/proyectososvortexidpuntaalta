@@ -38,6 +38,7 @@ export interface LiveWeatherReport {
   windDirection: number;
   windDirectionText: string;
   precipitation: number;
+  precipitationProbability?: number | null;
   pressureHpa?: number | null;
   weatherCode: number;
   conditionText: string;
@@ -72,7 +73,7 @@ export interface WeatherTargetLocation {
   source?: 'gps' | 'traveler';
 }
 
-const STORAGE_KEY_WEATHER_PREFIX = 'vortex_weather_cache_v9';
+const STORAGE_KEY_WEATHER_PREFIX = 'vortex_weather_cache_v10';
 const STORAGE_KEY_ADMIN_ALERT = 'vortex_admin_weather_alert_v1';
 const SMN_URL = 'https://www.smn.gob.ar/alertas';
 const PUNTA_ALTA_LAT = -38.885;
@@ -267,6 +268,7 @@ function buildOfflineReport(locationLabel = 'Punta Alta', isTravelingLocation = 
     windDirection: 0,
     windDirectionText: '—',
     precipitation: 0,
+    precipitationProbability: null,
     pressureHpa: null,
     weatherCode: 0,
     conditionText: 'Sin conexión con estación meteorológica',
@@ -301,6 +303,7 @@ async function fetchDirectOpenMeteoConsensus(
     const buildUrl = (model: string) =>
       `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
       '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl' +
+      '&hourly=precipitation_probability&forecast_hours=4' +
       `&models=${model}&timezone=America%2FArgentina%2FBuenos_Aires`;
 
     const settled = await Promise.allSettled(
@@ -315,6 +318,7 @@ async function fetchDirectOpenMeteoConsensus(
     const winds: number[] = [];
     const gusts: number[] = [];
     const precips: number[] = [];
+    const rainProbs: number[] = [];
     const pressures: number[] = [];
     const codes: number[] = [];
     const dirs: number[] = [];
@@ -336,6 +340,16 @@ async function fetchDirectOpenMeteoConsensus(
         if (typeof cur.weather_code === 'number') codes.push(cur.weather_code);
         if (typeof cur.wind_direction_10m === 'number') dirs.push(cur.wind_direction_10m);
         if (isDay === null && typeof cur.is_day === 'number') isDay = cur.is_day === 1;
+
+        const hourlyRainProbs = row?.hourly?.precipitation_probability;
+        if (Array.isArray(hourlyRainProbs)) {
+          const validProbs = hourlyRainProbs
+            .slice(0, 3)
+            .filter((p: unknown): p is number => typeof p === 'number' && Number.isFinite(p));
+          if (validProbs.length > 0) {
+            rainProbs.push(Math.max(...validProbs));
+          }
+        }
       }
     }
 
@@ -349,6 +363,12 @@ async function fetchDirectOpenMeteoConsensus(
     const windGusts = Math.round(median(gusts) ?? windSpeed);
     const windDirection = Math.round(median(dirs) ?? 0);
     const precipitation = Math.round((median(precips) ?? 0) * 10) / 10;
+    const medRainProb = median(rainProbs);
+    const rawRainProb = medRainProb !== null ? Math.max(0, Math.min(100, Math.round(medRainProb))) : null;
+    const precipitationProbability =
+      precipitation >= 0.2
+        ? Math.max(rawRainProb ?? 0, precipitation >= 1 ? 90 : 80)
+        : rawRainProb;
     const pressureHpa = Math.round(median(pressures) ?? 1013);
     const sortedCodes = [...codes].sort((a, b) => a - b);
     const weatherCode = sortedCodes.length > 0 ? sortedCodes[Math.floor(sortedCodes.length / 2)] : 0;
@@ -372,6 +392,7 @@ async function fetchDirectOpenMeteoConsensus(
       windDirection,
       windDirectionText: getWindCardinal(windDirection),
       precipitation,
+      precipitationProbability,
       pressureHpa,
       weatherCode,
       conditionText: translateWmoCode(weatherCode),
