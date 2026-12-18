@@ -6,7 +6,8 @@ import {
   fetchSubscribersFromFirestore,
   saveSubscriberToFirestore,
   deleteSubscriberFromFirestore,
-  fetchRegisteredCitizenRecordsForAdminFromFirestore
+  fetchRegisteredCitizenRecordsForAdminFromFirestore,
+  syncAllSubscriberKeyReservationsToFirestore
 } from '../firebase/firestoreService';
 import {
   SystemConfig,
@@ -140,6 +141,9 @@ export async function loadSubscribers(adminPin: string): Promise<{
 
   const merged = mergeSubscriberLists([local, serverList, cloudList]);
   saveLocalCache(merged);
+  if (cloudSynced) {
+    void syncAllSubscriberKeyReservationsToFirestore(merged);
+  }
   return { subscribers: merged, cloudSynced, serverSynced };
 }
 
@@ -184,6 +188,7 @@ export async function saveSubscriberRecord(
   // Update local cache immediately
   const cached = loadLocalCache();
   const idx = cached.findIndex((s) => s.id === normalized.id);
+  const prevSubscriber = idx >= 0 ? cached[idx] : null;
   const nextCache =
     idx >= 0
       ? cached.map((s) => (s.id === normalized.id ? normalized : s))
@@ -192,7 +197,7 @@ export async function saveSubscriberRecord(
 
   // Persist to Express server & Firestore in parallel
   const [cloudRes, serverRes] = await Promise.allSettled([
-    saveSubscriberToFirestore(normalized),
+    saveSubscriberToFirestore(normalized, prevSubscriber),
     fetch('/api/subscribers', {
       method: 'POST',
       headers: {
@@ -236,11 +241,13 @@ export async function deleteSubscriberRecord(
   subscriberId: string,
   adminPin: string
 ): Promise<{ syncedToCloud: boolean; syncedToServer: boolean }> {
-  const nextCache = loadLocalCache().filter((s) => s.id !== subscriberId);
+  const cached = loadLocalCache();
+  const targetSubscriber = cached.find((s) => s.id === subscriberId) || null;
+  const nextCache = cached.filter((s) => s.id !== subscriberId);
   saveLocalCache(nextCache);
 
   const [cloudRes, serverRes] = await Promise.allSettled([
-    deleteSubscriberFromFirestore(subscriberId),
+    deleteSubscriberFromFirestore(subscriberId, targetSubscriber),
     fetch(`/api/subscribers/${encodeURIComponent(subscriberId)}`, {
       method: 'DELETE',
       headers: getAdminAuthHeaders(adminPin)

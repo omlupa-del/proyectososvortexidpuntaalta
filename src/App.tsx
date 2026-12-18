@@ -69,8 +69,10 @@ import {
   isMembershipUnlockedLocally,
   verifyMercadoPagoPaymentClient,
   verifyMercadoPagoSubscriptionClient,
+  isDeviceAuthorizedInConfig,
   SystemConfig
 } from './utils/systemConfig';
+import { getCurrentDeviceHash } from './utils/adminDevices';
 import { MercadoPagoReturnFeedback } from './components/MembershipGateCard';
 import { subscribeToActiveCall, ActiveCall, closeActiveCall, playChirp } from './utils/callHandler';
 import {
@@ -89,7 +91,9 @@ import {
   saveMedicalRecordToFirestore,
   loadMedicalRecordFromFirestore,
   fetchKeychainFromFirestore,
-  deleteKeychainFromFirestore
+  deleteKeychainFromFirestore,
+  verifyKeychainLinkingEligibility,
+  KeychainLinkingCheckResult
 } from './firebase/firestoreService';
 import { usePWAInstall } from './utils/usePWAInstall';
 import { logSystemEvent } from './utils/systemTelemetry';
@@ -170,13 +174,35 @@ export default function App() {
       return false;
     }
   });
+  const [systemConfig, setSystemConfig] = useState<SystemConfig>(getStoredSystemConfig());
+  const [currentDeviceHash, setCurrentDeviceHash] = useState<string>('');
   const [citizenPreviewMode, setCitizenPreviewMode] = useState<boolean>(false);
+  const isDeviceAuthorized = isDeviceAuthorizedInConfig(systemConfig, currentDeviceHash);
   const showOperatorHud = (isAdmin || operatorSessionActive) && !citizenPreviewMode;
+
+  useEffect(() => {
+    getCurrentDeviceHash().then(setCurrentDeviceHash).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (
+      systemConfig.strictDeviceAccess !== false &&
+      currentDeviceHash &&
+      !isAdmin &&
+      !isDeviceAuthorized &&
+      operatorSessionActive
+    ) {
+      setOperatorSessionActive(false);
+      setCitizenPreviewMode(false);
+      try {
+        sessionStorage.removeItem('vortex_operator_mode_v1');
+      } catch {}
+    }
+  }, [systemConfig.strictDeviceAccess, currentDeviceHash, isAdmin, isDeviceAuthorized, operatorSessionActive]);
   const [isPushModalOpen, setIsPushModalOpen] = useState<boolean>(false);
   const [isWelcomeModalOpen, setIsWelcomeModalOpen] = useState<boolean>(false);
   const [welcomeContext, setWelcomeContext] = useState<WelcomeContext>('default');
   const [isTriggeredByScan, setIsTriggeredByScan] = useState<boolean>(false);
-  const [systemConfig, setSystemConfig] = useState<SystemConfig>(getStoredSystemConfig());
   const [isMembershipUnlocked, setIsMembershipUnlocked] = useState<boolean>(() =>
     isMembershipUnlockedLocally()
   );
@@ -188,6 +214,7 @@ export default function App() {
   const [scannedUnlinkedId, setScannedUnlinkedId] = useState<string | null>(null);
   const [isLinkingScannedKeychain, setIsLinkingScannedKeychain] = useState<boolean>(false);
   const [scannedLinkError, setScannedLinkError] = useState<string>('');
+  const [scannedLinkConflict, setScannedLinkConflict] = useState<KeychainLinkingCheckResult | null>(null);
   const [confirmClearRecord, setConfirmClearRecord] = useState<boolean>(false);
   const [dutyClockTick, setDutyClockTick] = useState<number>(0);
   const [isSpeakingTopDuty, setIsSpeakingTopDuty] = useState<boolean>(false);
@@ -815,7 +842,19 @@ export default function App() {
           setScannedUnlinkedId(null);
         } else if (isUnlinkedScannedKeychain) {
           setScannedUnlinkedId(scannedKeychainNumber);
-          setMedicalRecord(null);
+          let localOwnerRecord: MedicalRecord | null = null;
+          try {
+            const rawLocal = localStorage.getItem('vortexid');
+            if (rawLocal) {
+              const parsedLocal = JSON.parse(rawLocal) as MedicalRecord;
+              if (hasMedicalData(parsedLocal)) {
+                localOwnerRecord = parsedLocal;
+              }
+            }
+          } catch {
+            localOwnerRecord = null;
+          }
+          setMedicalRecord(localOwnerRecord);
         }
       } else {
         // Option 2: Brand new installation starts completely empty!
@@ -1336,7 +1375,7 @@ export default function App() {
           {/* Compact Top Command Bar */}
           <Header
             onOpenCommand={() => setIsSystemControlOpen(true)}
-            showCommandButton={isAdmin || operatorSessionActive}
+            showCommandButton={isAdmin || isDeviceAuthorized || operatorSessionActive}
             onInstallApp={handleQuickInstallOrOpenModal}
             isInstallable={isInstallable}
             isInstalled={isInstalled}
@@ -1556,6 +1595,7 @@ export default function App() {
                     onClick={async () => {
                       if (!medicalRecord || !scannedUnlinkedId) return;
                       setScannedLinkError('');
+                      setScannedLinkConflict(null);
                       setIsLinkingScannedKeychain(true);
                       try {
                         let activeUser = auth.currentUser || user;
@@ -1567,6 +1607,16 @@ export default function App() {
                           setScannedLinkError('Conectá tu cuenta Google para poder subir el llavero a la nube.');
                           return;
                         }
+                        const eligibility = await verifyKeychainLinkingEligibility(
+                          scannedUnlinkedId,
+                          medicalRecord,
+                          activeUser.uid
+                        );
+                        if (!eligibility.canProceed || eligibility.requiresConfirmation) {
+                          setScannedLinkConflict(eligibility);
+                          setScannedLinkError(eligibility.message);
+                          return;
+                        }
                         await saveMedicalRecordToFirestore(
                           { ...medicalRecord, keychainId: scannedUnlinkedId },
                           activeUser.uid
@@ -1574,6 +1624,7 @@ export default function App() {
                         const updated = linkRecordToKeychain(scannedUnlinkedId, medicalRecord);
                         handleRecordUpdated(updated);
                         setScannedUnlinkedId(null);
+                        setScannedLinkConflict(null);
                         setIsQrModalOpen(true);
                       } catch (err: unknown) {
                         const msg = err instanceof Error ? err.message : '';
@@ -1591,7 +1642,7 @@ export default function App() {
                     className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-gray-950 font-bold text-xs shrink-0 shadow-lg active:scale-95 transition disabled:opacity-60"
                   >
                     {isLinkingScannedKeychain
-                      ? 'Subiendo a la nube…'
+                      ? 'Verificando y subiendo…'
                       : user
                         ? '🔗 Vincular ya'
                         : '🔗 Conectar Google y vincular'}
@@ -1601,6 +1652,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setScannedUnlinkedId(null);
+                      setScannedLinkConflict(null);
                       openMedicalRegistration();
                     }}
                     className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shrink-0 shadow-lg active:scale-95 transition"
@@ -1610,9 +1662,70 @@ export default function App() {
                 )}
               </div>
               {scannedLinkError && (
-                <p className="text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-500/50 rounded-xl px-3 py-2">
-                  {scannedLinkError}
-                </p>
+                <div className="text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-500/50 rounded-xl px-3 py-2 space-y-2">
+                  <p>{scannedLinkError}</p>
+                  {scannedLinkConflict && (
+                    <div className="flex flex-wrap gap-2">
+                      {scannedLinkConflict.assignedKeychainId && (
+                        <button
+                          type="button"
+                          disabled={isLinkingScannedKeychain}
+                          onClick={async () => {
+                            const activeUser = auth.currentUser || user;
+                            if (!medicalRecord || !activeUser || !scannedLinkConflict.assignedKeychainId) return;
+                            const targetId = scannedLinkConflict.assignedKeychainId;
+                            setIsLinkingScannedKeychain(true);
+                            try {
+                              await saveMedicalRecordToFirestore(
+                                { ...medicalRecord, keychainId: targetId },
+                                activeUser.uid
+                              );
+                              const updated = linkRecordToKeychain(targetId, medicalRecord);
+                              handleRecordUpdated(updated);
+                              setScannedUnlinkedId(null);
+                              setScannedLinkConflict(null);
+                              setScannedLinkError('');
+                              setIsQrModalOpen(true);
+                            } finally {
+                              setIsLinkingScannedKeychain(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow transition active:scale-95"
+                        >
+                          Usar mi llavero asignado #{scannedLinkConflict.assignedKeychainId}
+                        </button>
+                      )}
+                      {scannedLinkConflict.canProceed && scannedLinkConflict.requiresConfirmation && (
+                        <button
+                          type="button"
+                          disabled={isLinkingScannedKeychain}
+                          onClick={async () => {
+                            const activeUser = auth.currentUser || user;
+                            if (!medicalRecord || !activeUser || !scannedUnlinkedId) return;
+                            setIsLinkingScannedKeychain(true);
+                            try {
+                              await saveMedicalRecordToFirestore(
+                                { ...medicalRecord, keychainId: scannedUnlinkedId },
+                                activeUser.uid
+                              );
+                              const updated = linkRecordToKeychain(scannedUnlinkedId, medicalRecord);
+                              handleRecordUpdated(updated);
+                              setScannedUnlinkedId(null);
+                              setScannedLinkConflict(null);
+                              setScannedLinkError('');
+                              setIsQrModalOpen(true);
+                            } finally {
+                              setIsLinkingScannedKeychain(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] shadow transition active:scale-95"
+                        >
+                          Confirmar #{scannedUnlinkedId} igualmente
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}

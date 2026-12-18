@@ -170,6 +170,12 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
+
   if (!isOpen) return null;
 
   const handleCopyAlias = () => {
@@ -437,6 +443,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   };
 
   return (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 dark:bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto"
       role="dialog"
@@ -1099,12 +1106,13 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
           Cerrar
         </button>
       </div>
-
-      <KeychainBatchSheetModal
-        isOpen={isBatchSheetOpen}
-        onClose={() => setIsBatchSheetOpen(false)}
-        suggestedStartNumber={/^\d{1,6}$/.test(cleanKey) ? Math.max(1, parseInt(cleanKey, 10)) : 1}
-      />
     </div>
+
+    <KeychainBatchSheetModal
+      isOpen={isBatchSheetOpen}
+      onClose={() => setIsBatchSheetOpen(false)}
+      suggestedStartNumber={/^\d{1,6}$/.test(cleanKey) ? Math.max(1, parseInt(cleanKey, 10)) : 1}
+    />
+    </>
   );
 };

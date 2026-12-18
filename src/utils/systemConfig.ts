@@ -5,6 +5,11 @@ import {
   fetchAdminPrivateSettingsFromFirestore,
   saveAdminPrivateSettingsToFirestore
 } from '../firebase/firestoreService';
+import {
+  AuthorizedDeviceEntry,
+  getCachedAuthorizedDevicesMeta,
+  setCachedAuthorizedDevicesMeta
+} from './adminDevices';
 
 export type { FeaturedAdOverride };
 
@@ -31,6 +36,8 @@ export interface SystemConfig {
   customDomain?: string; // Optional custom production domain
   pharmacyAdOverride?: FeaturedAdOverride | null;
   remisAdOverride?: FeaturedAdOverride | null;
+  strictDeviceAccess?: boolean;
+  authorizedDeviceHashes?: string[];
   updatedAt: string;
 }
 
@@ -52,6 +59,8 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
   isMembershipRequired: false,
   activationCodeHash: DEFAULT_ACTIVATION_CODE_HASH,
   customDomain: '',
+  strictDeviceAccess: true,
+  authorizedDeviceHashes: [],
   updatedAt: '2026-01-01T00:00:00.000Z'
 };
 
@@ -593,6 +602,8 @@ export async function recoverAdminPin(params: {
         hasCustomPin: updatedConfig.hasCustomPin,
         pharmacyAdOverride: updatedConfig.pharmacyAdOverride,
         remisAdOverride: updatedConfig.remisAdOverride,
+        strictDeviceAccess: updatedConfig.strictDeviceAccess,
+        authorizedDeviceHashes: updatedConfig.authorizedDeviceHashes,
         updatedAt: updatedConfig.updatedAt
       });
 
@@ -643,6 +654,8 @@ export async function recoverAdminPin(params: {
     hasCustomPin: updatedConfig.hasCustomPin,
     pharmacyAdOverride: updatedConfig.pharmacyAdOverride,
     remisAdOverride: updatedConfig.remisAdOverride,
+    strictDeviceAccess: updatedConfig.strictDeviceAccess,
+    authorizedDeviceHashes: updatedConfig.authorizedDeviceHashes,
     updatedAt: updatedConfig.updatedAt
   });
 
@@ -695,6 +708,8 @@ export async function syncLocalSystemConfigToCloudIfNewer(): Promise<{
     hasCustomPin: localCfg.hasCustomPin,
     pharmacyAdOverride: localCfg.pharmacyAdOverride,
     remisAdOverride: localCfg.remisAdOverride,
+    strictDeviceAccess: localCfg.strictDeviceAccess,
+    authorizedDeviceHashes: localCfg.authorizedDeviceHashes,
     updatedAt: localCfg.updatedAt
   });
 
@@ -867,10 +882,12 @@ export async function saveSystemConfig(
     hasCustomPin: finalConfig.hasCustomPin,
     pharmacyAdOverride: finalConfig.pharmacyAdOverride,
     remisAdOverride: finalConfig.remisAdOverride,
+    strictDeviceAccess: finalConfig.strictDeviceAccess,
+    authorizedDeviceHashes: finalConfig.authorizedDeviceHashes,
     updatedAt: finalConfig.updatedAt
   });
 
-  // Also save admin-only plaintext code to Firestore (`systemSettings/adminPrivate`) so other admin devices stay in sync
+  // Also save admin-only plaintext code & authorized devices to Firestore (`systemSettings/adminPrivate`)
   if (cloudSync.ok) {
     markSystemConfigPendingCloud(false);
     if (cleanActivationPlain.length >= 3) {
@@ -1345,4 +1362,63 @@ export async function verifyMercadoPagoSubscriptionClient(params: {
     };
   }
 }
+
+export function isDeviceAuthorizedInConfig(config: SystemConfig, deviceHash: string): boolean {
+  if (!deviceHash) return false;
+  const list = Array.isArray(config.authorizedDeviceHashes) ? config.authorizedDeviceHashes : [];
+  return list.includes(deviceHash.toLowerCase());
+}
+
+export async function syncAuthorizedDevicesFromCloud(): Promise<AuthorizedDeviceEntry[]> {
+  const local = getCachedAuthorizedDevicesMeta();
+  const remote = await fetchAdminPrivateSettingsFromFirestore();
+  if (remote?.authorizedDevices && Array.isArray(remote.authorizedDevices)) {
+    setCachedAuthorizedDevicesMeta(remote.authorizedDevices);
+    return remote.authorizedDevices;
+  }
+  return local;
+}
+
+export async function saveAuthorizedDevicesList(
+  devices: AuthorizedDeviceEntry[],
+  currentAdminPin?: string,
+  strictDeviceAccess = true
+): Promise<{
+  ok: boolean;
+  config: SystemConfig;
+  devices: AuthorizedDeviceEntry[];
+  syncedToCloud?: boolean;
+  error?: string;
+}> {
+  const cleanDevices = devices.slice(0, 15);
+  const hashes = Array.from(
+    new Set(cleanDevices.map((d) => d.hash.trim().toLowerCase()).filter((h) => /^[a-f0-9]{64}$/.test(h)))
+  ).slice(0, 15);
+
+  setCachedAuthorizedDevicesMeta(cleanDevices);
+
+  const res = await saveSystemConfig(
+    {
+      strictDeviceAccess,
+      authorizedDeviceHashes: hashes
+    },
+    currentAdminPin
+  );
+
+  if (res.syncedToCloud) {
+    await saveAdminPrivateSettingsToFirestore({
+      authorizedDevices: cleanDevices,
+      updatedAt: res.config.updatedAt
+    });
+  }
+
+  return {
+    ok: res.ok,
+    config: res.config,
+    devices: cleanDevices,
+    syncedToCloud: res.syncedToCloud,
+    error: res.error
+  };
+}
+
 

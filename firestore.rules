@@ -27,6 +27,10 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidSha256(hashVal) {
+      return hashVal is string && hashVal.size() == 64 && hashVal.matches('^[a-f0-9]{64}$');
+    }
+
     function isValidDateKey(dateKey) {
       return dateKey is string && dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
@@ -142,6 +146,7 @@ service cloud.firestore {
           'paymentAlias', 'paymentCbu', 'paymentHolder', 'adminPhone',
           'isMembershipRequired', 'activationCodeHash', 'customDomain',
           'adminPinHash', 'hasCustomPin', 'pharmacyAdOverride', 'remisAdOverride',
+          'strictDeviceAccess', 'authorizedDeviceHashes',
           'updatedAt'
         ])
         && data.monthlyFee is number && data.monthlyFee >= 0 && data.monthlyFee <= 10000000
@@ -159,16 +164,40 @@ service cloud.firestore {
         && isOptBool(data, 'hasCustomPin')
         && (!('pharmacyAdOverride' in data) || data.pharmacyAdOverride == null || isValidFeaturedAdOverride(data.pharmacyAdOverride))
         && (!('remisAdOverride' in data) || data.remisAdOverride == null || isValidFeaturedAdOverride(data.remisAdOverride))
+        && isOptBool(data, 'strictDeviceAccess')
+        && (!('authorizedDeviceHashes' in data) || data.authorizedDeviceHashes == null || (
+          data.authorizedDeviceHashes is list
+          && data.authorizedDeviceHashes.size() <= 15
+          && (data.authorizedDeviceHashes.size() == 0 || isValidSha256(data.authorizedDeviceHashes[0]))
+        ))
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
+    function isValidAuthorizedDeviceEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['code', 'hash', 'label', 'deviceType', 'addedAt'])
+        && entry.keys().hasOnly(['code', 'hash', 'label', 'deviceType', 'addedAt'])
+        && entry.code is string && entry.code.size() >= 4 && entry.code.size() <= 32
+        && isValidSha256(entry.hash)
+        && entry.label is string && entry.label.size() > 0 && entry.label.size() <= 80
+        && entry.deviceType in ['mobile', 'pc']
+        && entry.addedAt is string && entry.addedAt.size() > 0 && entry.addedAt.size() <= 64;
+    }
+
     function isValidAdminPrivateSettings(data) {
-      return data.keys().hasAll(['activationCodePlain', 'updatedAt'])
-        && data.keys().hasOnly(['activationCodePlain', 'updatedAt'])
-        && data.activationCodePlain is string
-        && data.activationCodePlain.size() >= 3
-        && data.activationCodePlain.size() <= 24
-        && data.activationCodePlain.matches('^[A-Z0-9_\\- ]+$')
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly(['activationCodePlain', 'authorizedDevices', 'updatedAt'])
+        && (!('activationCodePlain' in data) || data.activationCodePlain == null || (
+          data.activationCodePlain is string
+          && data.activationCodePlain.size() >= 3
+          && data.activationCodePlain.size() <= 24
+          && data.activationCodePlain.matches('^[A-Z0-9_\\- ]+$')
+        ))
+        && (!('authorizedDevices' in data) || data.authorizedDevices == null || (
+          data.authorizedDevices is list
+          && data.authorizedDevices.size() <= 15
+          && (data.authorizedDevices.size() == 0 || isValidAuthorizedDeviceEntry(data.authorizedDevices[0]))
+        ))
         && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
     }
 
@@ -278,6 +307,36 @@ service cloud.firestore {
       allow delete: if (settingId == 'public' || settingId == 'adminPrivate') && isSignedIn() && isAdmin();
     }
 
+    function isValidKeychainReservation(data, keychainId) {
+      return data.keys().hasAll(['keychainId', 'subscriberId', 'maskedHint', 'updatedAt'])
+        && data.keys().hasOnly([
+          'keychainId', 'subscriberId', 'maskedHint', 'dniHash', 'nameHash', 'planType', 'updatedAt'
+        ])
+        && data.keychainId == keychainId
+        && isValidId(data.keychainId)
+        && data.keychainId.size() <= 32
+        && isValidId(data.subscriberId)
+        && data.maskedHint is string && data.maskedHint.size() > 0 && data.maskedHint.size() <= 64
+        && isOptString(data, 'dniHash', 128)
+        && isOptString(data, 'nameHash', 128)
+        && (!('planType' in data) || data.planType in ['individual', 'familiar', 'comercio'])
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidSubscriberKeyAssignment(data, dniHash) {
+      return data.keys().hasAll(['dniHash', 'keychainId', 'maskedHint', 'updatedAt'])
+        && data.keys().hasOnly([
+          'dniHash', 'keychainId', 'maskedHint', 'planType', 'updatedAt'
+        ])
+        && data.dniHash == dniHash
+        && isValidSha256(data.dniHash)
+        && isValidId(data.keychainId)
+        && data.keychainId.size() <= 32
+        && data.maskedHint is string && data.maskedHint.size() > 0 && data.maskedHint.size() <= 64
+        && (!('planType' in data) || data.planType in ['individual', 'familiar', 'comercio'])
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
     // Subscribers Database (Admin-only PII, payment status, debt & contact tracking)
     match /subscribers/{subscriberId} {
       allow get: if isValidId(subscriberId) && isAdmin();
@@ -291,6 +350,36 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(subscriberId) && isAdmin();
+    }
+
+    // PII-free Keychain Reservation Verification (Admin writes; signed-in users can look up single ID)
+    match /keychainReservations/{keychainId} {
+      allow get: if isValidId(keychainId) && keychainId.size() <= 32 && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(keychainId)
+        && keychainId.size() <= 32
+        && isAdmin()
+        && isValidKeychainReservation(incoming(), keychainId);
+      allow update: if isValidId(keychainId)
+        && keychainId.size() <= 32
+        && isAdmin()
+        && isValidKeychainReservation(incoming(), keychainId)
+        && incoming().keychainId == existing().keychainId;
+      allow delete: if isValidId(keychainId) && keychainId.size() <= 32 && isAdmin();
+    }
+
+    // PII-free DNI Hash -> Assigned Keychain Lookup (Admin writes; signed-in users can look up own hash)
+    match /subscriberKeyAssignments/{dniHash} {
+      allow get: if isValidSha256(dniHash) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidSha256(dniHash)
+        && isAdmin()
+        && isValidSubscriberKeyAssignment(incoming(), dniHash);
+      allow update: if isValidSha256(dniHash)
+        && isAdmin()
+        && isValidSubscriberKeyAssignment(incoming(), dniHash)
+        && incoming().dniHash == existing().dniHash;
+      allow delete: if isValidSha256(dniHash) && isAdmin();
     }
   }
 }

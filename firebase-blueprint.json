@@ -123,19 +123,22 @@
         "hasCustomPin": { "type": "boolean" },
         "pharmacyAdOverride": { "type": "object" },
         "remisAdOverride": { "type": "object" },
+        "strictDeviceAccess": { "type": "boolean" },
+        "authorizedDeviceHashes": { "type": "array" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["monthlyFee", "paymentAlias", "isMembershipRequired", "updatedAt"]
     },
     "AdminPrivateSettings": {
       "title": "AdminPrivateSettings",
-      "description": "Strictly admin-only private settings including plaintext citizen activation code for cross-device admin visibility",
+      "description": "Strictly admin-only private settings including plaintext citizen activation code and authorized device labels for cross-device admin visibility",
       "type": "object",
       "properties": {
         "activationCodePlain": { "type": "string", "maxLength": 24, "pattern": "^[A-Z0-9_\\- ]+$" },
+        "authorizedDevices": { "type": "array" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["activationCodePlain", "updatedAt"]
+      "required": ["updatedAt"]
     },
     "Subscriber": {
       "title": "Subscriber",
@@ -164,6 +167,34 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "fullName", "phone", "paymentStatus", "monthlyFee", "createdAt", "updatedAt"]
+    },
+    "KeychainReservation": {
+      "title": "KeychainReservation",
+      "description": "PII-free reservation lookup by keychainId to warn or prevent linking someone else's reserved keychain",
+      "type": "object",
+      "properties": {
+        "keychainId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subscriberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "maskedHint": { "type": "string", "maxLength": 64 },
+        "dniHash": { "type": "string", "maxLength": 128 },
+        "nameHash": { "type": "string", "maxLength": 128 },
+        "planType": { "type": "string", "enum": ["individual", "familiar", "comercio"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["keychainId", "subscriberId", "maskedHint", "updatedAt"]
+    },
+    "SubscriberKeyAssignment": {
+      "title": "SubscriberKeyAssignment",
+      "description": "PII-free lookup keyed by SHA-256 of normalized DNI so a subscriber is warned if typing a different keychain number than the one assigned to them",
+      "type": "object",
+      "properties": {
+        "dniHash": { "type": "string", "maxLength": 128, "pattern": "^[a-f0-9]{64}$" },
+        "keychainId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "maskedHint": { "type": "string", "maxLength": 64 },
+        "planType": { "type": "string", "enum": ["individual", "familiar", "comercio"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["dniHash", "keychainId", "maskedHint", "updatedAt"]
     }
   },
   "firestore": {
@@ -190,6 +221,14 @@
     "/subscribers/{subscriberId}": {
       "schema": "Subscriber",
       "description": "Admin-only subscriber database tracking contact info, keychain ID, and payment/debt status"
+    },
+    "/keychainReservations/{keychainId}": {
+      "schema": "KeychainReservation",
+      "description": "PII-free keychain reservation verification record synced by admin"
+    },
+    "/subscriberKeyAssignments/{dniHash}": {
+      "schema": "SubscriberKeyAssignment",
+      "description": "PII-free DNI hash to assigned keychain ID lookup synced by admin"
     }
   }
 }

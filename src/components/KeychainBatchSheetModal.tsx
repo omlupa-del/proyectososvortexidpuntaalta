@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Printer, Download, Share2, Grid, Sparkles, CheckCircle2 } from 'lucide-react';
 import { generateCorrelativeUrl } from '../utils/medicalData';
 import { generateVortexQrDataUrl } from '../utils/vortexQrGenerator';
@@ -272,9 +273,9 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
     }
   };
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-[140] flex items-start sm:items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Generador de plancha A4 de llaveros QR por lote"
@@ -490,4 +491,6 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

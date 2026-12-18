@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Link2,
@@ -7,12 +7,16 @@ import {
   ShieldCheck,
   User,
   Copy,
-  Sparkles,
   AlertCircle,
+  AlertTriangle,
   Unlink,
   Cloud,
   LogIn,
-  Loader2
+  Loader2,
+  QrCode,
+  Keyboard,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import {
   MedicalRecord,
@@ -28,7 +32,13 @@ import { playChirp } from '../utils/callHandler';
 import { KeychainGiftBanner } from './KeychainGiftBanner';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../firebase/firebase';
-import { saveMedicalRecordToFirestore } from '../firebase/firestoreService';
+import {
+  saveMedicalRecordToFirestore,
+  verifyKeychainLinkingEligibility,
+  lookupAssignedKeychainForRecord,
+  normalizeKeychainId,
+  KeychainLinkingCheckResult
+} from '../firebase/firestoreService';
 
 interface KeychainLinkModalProps {
   isOpen: boolean;
@@ -47,18 +57,57 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
 }) => {
   const { user, signInWithGoogle } = useAuth();
   const [keychainInput, setKeychainInput] = useState<string>('');
+  const [confirmKeychainInput, setConfirmKeychainInput] = useState<string>('');
+  const [showManualEntry, setShowManualEntry] = useState<boolean>(false);
   const [successMessage, setSuccessMessage] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
   const [isChanging, setIsChanging] = useState<boolean>(false);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
+  const [assignedInfo, setAssignedInfo] = useState<{
+    keychainId: string;
+    maskedHint: string;
+  } | null>(null);
+  const [pendingWarningCheck, setPendingWarningCheck] = useState<KeychainLinkingCheckResult | null>(null);
+  const [overrideConfirmed, setOverrideConfirmed] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setPendingWarningCheck(null);
+      setOverrideConfirmed(false);
+      setErrorMessage('');
+      return;
+    }
+    let cancelled = false;
+    if (user && record?.dni) {
+      lookupAssignedKeychainForRecord(record)
+        .then((res) => {
+          if (!cancelled) {
+            setAssignedInfo(res ? { keychainId: res.keychainId, maskedHint: res.maskedHint } : null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setAssignedInfo(null);
+        });
+    } else {
+      setAssignedInfo(null);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, user, record?.dni, record?.nombre]);
 
   if (!isOpen) return null;
 
   const currentId = record?.keychainId;
   const isFichaComplete = hasCompletePersonalFicha(record);
   const missingFields = getMissingCoreFichaFields(record);
+
+  const cleanInput1 = normalizeKeychainId(keychainInput);
+  const cleanInput2 = normalizeKeychainId(confirmKeychainInput);
+  const bothEntered = Boolean(cleanInput1 && cleanInput2);
+  const inputsMismatch = Boolean(cleanInput1 && cleanInput2 && cleanInput1 !== cleanInput2);
 
   const handleGoogleConnect = async () => {
     setErrorMessage('');
@@ -69,29 +118,68 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
       await signInWithGoogle();
       const signedUser = auth.currentUser;
       if (signedUser && record && hasMedicalData(record)) {
+        if (record.keychainId) {
+          const check = await verifyKeychainLinkingEligibility(
+            record.keychainId,
+            record,
+            signedUser.uid
+          );
+          if (!check.canProceed) {
+            setErrorMessage(check.message);
+            return;
+          }
+        }
         await saveMedicalRecordToFirestore(record, signedUser.uid);
         if (record.keychainId) {
           setSuccessMessage(
             `¡Cuenta Google conectada! Tu llavero #${record.keychainId} ya quedó subido a la nube para cualquier celular.`
           );
         } else {
-          setSuccessMessage('¡Cuenta Google conectada! Ahora ingresá el número de tu llavero para subirlo a la nube.');
+          setSuccessMessage(
+            '¡Cuenta Google conectada! Ya podés vincular el número de tu llavero en la nube.'
+          );
         }
         playChirp('success');
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
       if (/popup-closed-by-user|cancelled/i.test(msg)) {
-        setErrorMessage('Cancelaste el inicio de sesión con Google. Conectalo para poder subir el llavero a la nube.');
+        setErrorMessage(
+          'Cancelaste el inicio de sesión con Google. Conectalo para poder subir el llavero a la nube.'
+        );
       } else {
-        setErrorMessage('No se pudo conectar con Google. Verificá permitir ventanas emergentes e intentá nuevamente.');
+        setErrorMessage(
+          'No se pudo conectar con Google. Verificá permitir ventanas emergentes e intentá nuevamente.'
+        );
       }
     } finally {
       setIsSigningIn(false);
     }
   };
 
-  const handleLink = async (idToLink?: string) => {
+  const executeCloudLink = async (cleanId: string, activeUid: string) => {
+    if (!record) return;
+    const candidateRecord: MedicalRecord = {
+      ...record,
+      keychainId: cleanId
+    };
+    await saveMedicalRecordToFirestore(candidateRecord, activeUid);
+
+    const updated = linkRecordToKeychain(record, cleanId);
+    onRecordUpdated(updated);
+    setSuccessMessage(
+      `¡Llavero #${cleanId} vinculado y subido a la nube! Quien lo escanee desde cualquier celular verá toda tu ficha.`
+    );
+    setIsChanging(false);
+    setKeychainInput('');
+    setConfirmKeychainInput('');
+    setPendingWarningCheck(null);
+    setOverrideConfirmed(false);
+    setShowManualEntry(false);
+    playChirp('success');
+  };
+
+  const handleLink = async (directId?: string, forceConfirmed = false) => {
     if (!isFichaComplete || !record) {
       setErrorMessage(
         `Primero completá todos tus datos personales en la Ficha Médica (faltan: ${missingFields.join(', ')}).`
@@ -107,12 +195,25 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
       return;
     }
 
-    const rawId = idToLink || keychainInput;
-    const cleanId = rawId.trim().toUpperCase().replace(/^#+/, '');
-
-    if (!cleanId) {
-      setErrorMessage('Por favor escribí el número impreso en el llavero (ej: 0001 o 0042).');
-      return;
+    let cleanId = '';
+    if (directId) {
+      cleanId = normalizeKeychainId(directId);
+    } else {
+      if (!cleanInput1) {
+        setErrorMessage('Por favor escribí el número impreso en el llavero (ej: 0001 o 0042).');
+        return;
+      }
+      if (!cleanInput2) {
+        setErrorMessage('Por seguridad, volvé a escribir el número en el segundo casillero para confirmarlo.');
+        return;
+      }
+      if (cleanInput1 !== cleanInput2) {
+        setErrorMessage(
+          `Los dos números no coinciden (#${cleanInput1} vs #${cleanInput2}). Revisá el número impreso en tu llavero.`
+        );
+        return;
+      }
+      cleanId = cleanInput1;
     }
 
     setErrorMessage('');
@@ -120,20 +221,22 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
     setIsSyncingCloud(true);
 
     try {
-      const candidateRecord: MedicalRecord = {
-        ...record,
-        keychainId: cleanId
-      };
-      await saveMedicalRecordToFirestore(candidateRecord, activeUser.uid);
+      const check = await verifyKeychainLinkingEligibility(cleanId, record, activeUser.uid);
 
-      const updated = linkRecordToKeychain(record, cleanId);
-      onRecordUpdated(updated);
-      setSuccessMessage(
-        `¡Llavero #${cleanId} vinculado y subido a la nube! Quien lo escanee desde cualquier celular verá toda tu ficha.`
-      );
-      setIsChanging(false);
-      setKeychainInput('');
-      playChirp('success');
+      if (!check.canProceed) {
+        setPendingWarningCheck(check);
+        setOverrideConfirmed(false);
+        setErrorMessage(check.message);
+        return;
+      }
+
+      if (check.requiresConfirmation && !forceConfirmed) {
+        setPendingWarningCheck(check);
+        setOverrideConfirmed(false);
+        return;
+      }
+
+      await executeCloudLink(cleanId, activeUser.uid);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
       if (/permission|insufficient|missing or insufficient/i.test(msg)) {
@@ -160,6 +263,8 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
     }
     setSuccessMessage(`Se desvinculó el llavero #${oldId}.`);
     setErrorMessage('');
+    setPendingWarningCheck(null);
+    setOverrideConfirmed(false);
     setIsChanging(false);
     playChirp('click');
   };
@@ -202,7 +307,7 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
           </div>
           <div>
             <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
-              VINCULACIÓN RÁPIDA EN 1 PASO
+              ASOCIACIÓN SEGURA DE LLAVERO
             </span>
             <h2 id="keychain-link-title" className="text-xl sm:text-2xl font-black font-heading text-slate-900 dark:text-white">
               Vincular Llavero Físico
@@ -297,7 +402,7 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
           <div className="mt-4 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/45 border border-emerald-400/50 text-emerald-800 dark:text-emerald-200 text-[11px] flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
             <span>
-              Sesión en la nube activa (<strong>{user.email || user.displayName || 'Google'}</strong>): el llavero quedará accesible desde cualquier celular.
+              Sesión en la nube activa (<strong>{user.email || user.displayName || 'Google'}</strong>): validación automática contra el padrón habilitada.
             </span>
           </div>
         )}
@@ -312,9 +417,21 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
 
         {/* Error feedback */}
         {errorMessage && (
-          <div className="mt-4 p-3 rounded-2xl bg-red-50 dark:bg-red-950/90 border border-red-400 dark:border-red-500 text-red-800 dark:text-red-200 text-xs font-semibold text-center flex items-center justify-center gap-2 animate-fade-in">
-            <AlertCircle className="w-5 h-5 text-red-700 dark:text-red-400 shrink-0" />
-            <span>{errorMessage}</span>
+          <div className="mt-4 p-3 rounded-2xl bg-red-50 dark:bg-red-950/90 border border-red-400 dark:border-red-500 text-red-800 dark:text-red-200 text-xs font-semibold flex flex-col gap-2 animate-fade-in">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-5 h-5 text-red-700 dark:text-red-400 shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
+            </div>
+            {pendingWarningCheck?.assignedKeychainId && (
+              <button
+                type="button"
+                disabled={isSyncingCloud}
+                onClick={() => handleLink(pendingWarningCheck.assignedKeychainId, true)}
+                className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition active:scale-95"
+              >
+                Usar mi llavero asignado #{pendingWarningCheck.assignedKeychainId}
+              </button>
+            )}
           </div>
         )}
 
@@ -366,7 +483,13 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setIsChanging(true)}
+                onClick={() => {
+                  setIsChanging(true);
+                  setShowManualEntry(true);
+                  setErrorMessage('');
+                  setPendingWarningCheck(null);
+                  setOverrideConfirmed(false);
+                }}
                 className="py-2.5 px-4 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-sky-500 dark:border-[#37c8ff] text-slate-900 dark:text-white font-bold text-xs flex items-center gap-2 transition active:scale-95"
               >
                 <Tag className="w-4 h-4 text-sky-700 dark:text-[#37c8ff]" />
@@ -385,97 +508,238 @@ export const KeychainLinkModal: React.FC<KeychainLinkModalProps> = ({
           </div>
         ) : (
           /* STATE B: Not Linked yet, or Changing */
-          <div className="mt-4 space-y-4">
+          <div className="mt-4 space-y-3.5">
             <KeychainGiftBanner variant="compact" />
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-[#07122c] border border-amber-300 dark:border-amber-500/60 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
-                <Tag className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-                <span>¿Cómo vincular tu llavero de regalo?</span>
-              </div>
-              <p className="text-xs text-slate-700 dark:text-gray-200 leading-relaxed">
-                Con tu alta te obsequiamos un llavero físico con el QR de tu ficha clínica y su número correlativo impreso (ej: <strong>0001</strong> o <strong>0042</strong>). Solo tenés que escribir ese número aquí.
-              </p>
-              <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-300 dark:border-blue-500/40 text-[11px] text-slate-600 dark:text-[#9db6dd] flex items-start gap-2">
-                <Sparkles className="w-4 h-4 text-sky-700 dark:text-[#37c8ff] shrink-0 mt-0.5" />
-                <span>
-                  <strong>Sin volver a cargar nada:</strong> El sistema enlaza al instante toda la información que ya completaste en tu ficha con tu llavero QR de regalo.
-                </span>
-              </div>
-            </div>
-
-            {/* Input Form */}
-            <div className="space-y-2">
-              <label className="block text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                Número impreso en tu llavero físico:
-              </label>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 font-mono font-bold text-base">
-                    #
+            {/* Auto-detected assignment from Padrón */}
+            {assignedInfo && (
+              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/65 border-2 border-emerald-500 dark:border-emerald-400 space-y-2.5 shadow-md">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                    <span className="text-xs font-black uppercase tracking-wider text-emerald-900 dark:text-emerald-200">
+                      Número asignado detectado
+                    </span>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-mono font-black text-xs">
+                    #{assignedInfo.keychainId}
                   </span>
-                  <input
-                    type="text"
-                    placeholder="Ej: 0001"
-                    disabled={!isFichaComplete || !user || isSyncingCloud}
-                    value={keychainInput}
-                    onChange={(e) => {
-                      setKeychainInput(e.target.value);
-                      setErrorMessage('');
-                    }}
-                    onKeyDown={(e) => e.key === 'Enter' && handleLink()}
-                    className="w-full py-3 pl-8 pr-4 rounded-xl bg-slate-50 dark:bg-[#050b1f] border-2 border-blue-500 dark:border-[#1e5bff] focus:border-emerald-500 dark:focus:border-emerald-400 text-slate-900 dark:text-white font-mono font-bold text-lg placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition uppercase disabled:opacity-45 disabled:cursor-not-allowed"
-                    autoFocus={Boolean(user && isFichaComplete)}
-                  />
                 </div>
-
+                <p className="text-xs text-emerald-900 dark:text-emerald-100 leading-relaxed">
+                  Tu ficha coincide con la reserva del llavero <strong>#{assignedInfo.keychainId}</strong> en el padrón oficial. Podés vincularlo directo sin escribir nada:
+                </p>
                 <button
                   type="button"
                   disabled={!isFichaComplete || !user || isSyncingCloud}
-                  onClick={() => handleLink()}
-                  className="py-3 px-5 rounded-xl bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-500 hover:from-emerald-500 hover:to-green-400 text-white font-black font-heading text-sm shadow-lg shadow-emerald-950 flex items-center gap-2 active:scale-95 transition shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
+                  onClick={() => handleLink(assignedInfo.keychainId, true)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-black text-xs shadow-md flex items-center justify-center gap-2 transition active:scale-95 disabled:opacity-50"
                 >
                   {isSyncingCloud ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Subiendo…</span>
+                      <span>Vinculando #{assignedInfo.keychainId}…</span>
                     </>
                   ) : (
                     <>
                       <Link2 className="w-4 h-4" />
-                      <span>Vincular Ahora</span>
+                      <span>Vincular mi llavero #{assignedInfo.keychainId} ahora</span>
                     </>
                   )}
                 </button>
               </div>
+            )}
+
+            {/* Recommended Zero-Error Path: Scan physical QR or WhatsApp link */}
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#07122c] border-2 border-sky-400 dark:border-[#37c8ff]/70 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-black text-sky-700 dark:text-[#37c8ff] uppercase tracking-wider">
+                <QrCode className="w-4 h-4 shrink-0" />
+                <span>Método recomendado · Sin errores de tipeo</span>
+              </div>
+              <p className="text-xs text-slate-700 dark:text-gray-200 leading-relaxed">
+                Para evitar equivocarte al escribir el número, <strong>escaneá el QR de tu llavero físico</strong> con la cámara de tu celular o abrí el <strong>link directo que te enviamos por WhatsApp</strong>. La aplicación leerá el número sola y lo vinculará en 1 toque.
+              </p>
             </div>
 
-            {/* Quick shortcuts for testing/simulation */}
-            <div className="pt-2 border-t border-slate-300 dark:border-[#1e3f8f]/40 flex items-center justify-between text-xs text-slate-600 dark:text-[#9db6dd] flex-wrap gap-2">
-              <span>Probar números de ejemplo:</span>
-              <div className="flex gap-1.5">
-                {['0001', '0042', '0125'].map((num) => (
-                  <button
-                    key={num}
-                    type="button"
-                    disabled={!isFichaComplete || !user || isSyncingCloud}
-                    onClick={() => {
-                      if (!isFichaComplete || !user || isSyncingCloud) return;
-                      setKeychainInput(num);
-                      handleLink(num);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/50 text-slate-900 dark:text-white font-mono font-bold text-[11px] transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
-                  >
-                    #{num}
-                  </button>
-                ))}
-              </div>
+            {/* Secondary Option Toggle: Manual Entry with Double Confirmation */}
+            <div className="rounded-2xl bg-white dark:bg-[#07122c] border border-amber-300 dark:border-amber-500/50 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowManualEntry((prev) => !prev);
+                  setErrorMessage('');
+                  setPendingWarningCheck(null);
+                  setOverrideConfirmed(false);
+                }}
+                className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-amber-50/70 dark:hover:bg-amber-950/30 transition"
+              >
+                <div className="flex items-center gap-2">
+                  <Keyboard className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    ¿No podés escanear? Ingresar el número a mano
+                  </span>
+                </div>
+                {showManualEntry ? (
+                  <ChevronUp className="w-4 h-4 text-slate-500" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-500" />
+                )}
+              </button>
+
+              {showManualEntry && (
+                <div className="px-4 pb-4 pt-2 border-t border-amber-200 dark:border-amber-500/30 space-y-3 animate-fade-in">
+                  <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] leading-snug">
+                    Por seguridad, escribí el número impreso en tu llavero <strong>dos veces</strong> para evitar errores:
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        1. Número del llavero:
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-mono font-bold text-sm">
+                          #
+                        </span>
+                        <input
+                          type="text"
+                          placeholder="Ej: 0005"
+                          disabled={!isFichaComplete || !user || isSyncingCloud}
+                          value={keychainInput}
+                          onChange={(e) => {
+                            setKeychainInput(e.target.value);
+                            setErrorMessage('');
+                            setPendingWarningCheck(null);
+                            setOverrideConfirmed(false);
+                          }}
+                          className="w-full py-2.5 pl-7 pr-3 rounded-xl bg-slate-50 dark:bg-[#050b1f] border-2 border-blue-500 dark:border-[#1e5bff] focus:border-emerald-500 text-slate-900 dark:text-white font-mono font-bold text-base placeholder-slate-400 focus:outline-none transition uppercase disabled:opacity-45"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        2. Confirmá el número:
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-mono font-bold text-sm">
+                          #
+                        </span>
+                        <input
+                          type="text"
+                          placeholder="Repetilo acá"
+                          disabled={!isFichaComplete || !user || isSyncingCloud}
+                          value={confirmKeychainInput}
+                          onChange={(e) => {
+                            setConfirmKeychainInput(e.target.value);
+                            setErrorMessage('');
+                            setPendingWarningCheck(null);
+                            setOverrideConfirmed(false);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && bothEntered && !inputsMismatch) {
+                              void handleLink();
+                            }
+                          }}
+                          className={`w-full py-2.5 pl-7 pr-3 rounded-xl bg-slate-50 dark:bg-[#050b1f] border-2 text-slate-900 dark:text-white font-mono font-bold text-base placeholder-slate-400 focus:outline-none transition uppercase disabled:opacity-45 ${
+                            inputsMismatch
+                              ? 'border-red-500 focus:border-red-500'
+                              : bothEntered && !inputsMismatch
+                                ? 'border-emerald-500 focus:border-emerald-500'
+                                : 'border-blue-500 dark:border-[#1e5bff] focus:border-emerald-500'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {inputsMismatch && (
+                    <p className="text-[11px] font-bold text-red-700 dark:text-red-300 flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Los dos números no coinciden (#{cleanInput1} vs #{cleanInput2}).</span>
+                    </p>
+                  )}
+
+                  {bothEntered && !inputsMismatch && !pendingWarningCheck && (
+                    <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Coincidencia confirmada: #{cleanInput1}. Tocá para verificar en el padrón y vincular.</span>
+                    </p>
+                  )}
+
+                  {/* Warning / Confirmation step from Padrón check */}
+                  {pendingWarningCheck && pendingWarningCheck.canProceed && pendingWarningCheck.requiresConfirmation && (
+                    <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/70 border-2 border-amber-500 space-y-2.5">
+                      <div className="flex items-start gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <span>{pendingWarningCheck.message}</span>
+                      </div>
+
+                      {pendingWarningCheck.assignedKeychainId && (
+                        <button
+                          type="button"
+                          disabled={isSyncingCloud}
+                          onClick={() => handleLink(pendingWarningCheck.assignedKeychainId, true)}
+                          className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition active:scale-95"
+                        >
+                          Usar mi llavero asignado #{pendingWarningCheck.assignedKeychainId}
+                        </button>
+                      )}
+
+                      <label className="flex items-start gap-2 text-[11px] text-amber-950 dark:text-amber-100 cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={overrideConfirmed}
+                          onChange={(e) => setOverrideConfirmed(e.target.checked)}
+                          className="mt-0.5 rounded border-amber-500 text-amber-600 focus:ring-amber-500"
+                        />
+                        <span>
+                          Confirmo que tengo el llavero físico <strong>#{pendingWarningCheck.cleanKeychainId}</strong> en mi mano y quiero vincular ese número igualmente.
+                        </span>
+                      </label>
+
+                      <button
+                        type="button"
+                        disabled={!overrideConfirmed || isSyncingCloud}
+                        onClick={() => handleLink(pendingWarningCheck.cleanKeychainId, true)}
+                        className="w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-xs shadow transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        {isSyncingCloud ? 'Vinculando…' : `Confirmar y Vincular #${pendingWarningCheck.cleanKeychainId}`}
+                      </button>
+                    </div>
+                  )}
+
+                  {!pendingWarningCheck?.requiresConfirmation && (
+                    <button
+                      type="button"
+                      disabled={!isFichaComplete || !user || isSyncingCloud || !bothEntered || inputsMismatch}
+                      onClick={() => void handleLink()}
+                      className="w-full py-3 px-5 rounded-xl bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-500 hover:from-emerald-500 hover:to-green-400 text-white font-black font-heading text-sm shadow-lg shadow-emerald-950/30 flex items-center justify-center gap-2 active:scale-95 transition disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      {isSyncingCloud ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Verificando y vinculando…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="w-4 h-4" />
+                          <span>Verificar y Vincular #{cleanInput1 || '---'}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {isChanging && (
               <button
                 type="button"
-                onClick={() => setIsChanging(false)}
+                onClick={() => {
+                  setIsChanging(false);
+                  setPendingWarningCheck(null);
+                  setOverrideConfirmed(false);
+                }}
                 className="w-full py-2 text-center text-xs text-slate-600 dark:text-gray-400 hover:text-slate-950 dark:hover:text-white"
               >
                 Cancelar cambio y mantener #{currentId}

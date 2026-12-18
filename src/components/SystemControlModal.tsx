@@ -38,7 +38,12 @@ import {
   ChevronUp,
   Gift,
   Sparkles,
-  QrCode
+  QrCode,
+  Smartphone,
+  Monitor,
+  ShieldAlert,
+  Plus,
+  LogIn
 } from 'lucide-react';
 import { ColegioDutyImporterModal, ColegioEmailDraftInput } from './ColegioDutyImporterModal';
 import { MissionDutySchedulePanel } from './MissionDutySchedulePanel';
@@ -60,8 +65,21 @@ import {
   fetchMercadoPagoStatus,
   MercadoPagoStatusResponse,
   getAdminAuthHeaders,
-  clearAdminSessionToken
+  clearAdminSessionToken,
+  isDeviceAuthorizedInConfig,
+  syncAuthorizedDevicesFromCloud,
+  saveAuthorizedDevicesList
 } from '../utils/systemConfig';
+import {
+  AuthorizedDeviceEntry,
+  AdminDeviceType,
+  getOrCreateLocalDeviceCode,
+  getCurrentDeviceHash,
+  detectLocalDeviceInfo,
+  normalizeDeviceCode,
+  hashDeviceCode,
+  getCachedAuthorizedDevicesMeta
+} from '../utils/adminDevices';
 import { triggerPushNotification, PushAlertType } from '../utils/pushNotifications';
 import { playChirp } from '../utils/callHandler';
 import { setAdminWeatherOverride } from '../utils/weatherService';
@@ -235,7 +253,31 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     total: 0,
     overdue: 0
   });
+  const [localDeviceCode] = useState<string>(() => getOrCreateLocalDeviceCode());
+  const [localDeviceHash, setLocalDeviceHash] = useState<string>('');
+  const localDeviceInfo = useMemo(() => detectLocalDeviceInfo(), []);
+  const [authorizedDevices, setAuthorizedDevices] = useState<AuthorizedDeviceEntry[]>(() =>
+    getCachedAuthorizedDevicesMeta()
+  );
+  const [autoAuthorizeCurrentDevice, setAutoAuthorizeCurrentDevice] = useState<boolean>(true);
+  const [copiedDeviceCode, setCopiedDeviceCode] = useState<boolean>(false);
+  const [checkingDeviceAuth, setCheckingDeviceAuth] = useState<boolean>(false);
+  const [deviceGateNotice, setDeviceGateNotice] = useState<string>('');
+  const [newDeviceCodeInput, setNewDeviceCodeInput] = useState<string>('');
+  const [newDeviceLabelInput, setNewDeviceLabelInput] = useState<string>('');
+  const [newDeviceTypeInput, setNewDeviceTypeInput] = useState<AdminDeviceType>('pc');
+  const [savingDevices, setSavingDevices] = useState<boolean>(false);
+  const [deviceSectionFeedback, setDeviceSectionFeedback] = useState<{
+    kind: 'ok' | 'warn' | 'err';
+    text: string;
+  } | null>(null);
   const mainViewportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    getCurrentDeviceHash()
+      .then((h) => setLocalDeviceHash(h))
+      .catch(() => {});
+  }, []);
 
   const handleSubscriberCountsChange = useCallback((total: number, overdue: number) => {
     setSubscriberCounts((prev) =>
@@ -479,9 +521,15 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
         }
       }
 
-      // If connected as Google Admin, pull (or migrate) the authoritative plaintext code from Firestore
+      // If connected as Google Admin, pull (or migrate) the authoritative plaintext code & authorized devices from Firestore
       if (isAdmin) {
-        const cloudPlain = await syncAdminActivationCodeFromCloud(cfg.activationCodeHash);
+        const [cloudPlain, syncedDevices] = await Promise.all([
+          syncAdminActivationCodeFromCloud(cfg.activationCodeHash),
+          syncAuthorizedDevicesFromCloud()
+        ]);
+        if (active && Array.isArray(syncedDevices)) {
+          setAuthorizedDevices(syncedDevices);
+        }
         if (active && cloudPlain && !activationCodeDirty) {
           setActivationCodeInput(cloudPlain);
           if (cfg.activationCodeHash) {
@@ -570,8 +618,143 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     onClose();
   };
 
+  const strictLockActive = config.strictDeviceAccess !== false;
+  const isCurrentDeviceAuthorized = isDeviceAuthorizedInConfig(config, localDeviceHash);
+  const canAttemptPinUnlock = !strictLockActive || isAdmin || isCurrentDeviceAuthorized;
+
+  const persistDevicesUpdate = async (
+    nextDevices: AuthorizedDeviceEntry[],
+    nextStrict = config.strictDeviceAccess !== false,
+    pinOverride?: string
+  ) => {
+    setSavingDevices(true);
+    setDeviceSectionFeedback(null);
+    try {
+      const res = await saveAuthorizedDevicesList(
+        nextDevices,
+        pinOverride || verifiedAdminPin,
+        nextStrict
+      );
+      setAuthorizedDevices(res.devices);
+      setConfig(res.config);
+      if (onConfigSaved) onConfigSaved(res.config);
+      if (res.syncedToCloud) {
+        playChirp('success');
+        setDeviceSectionFeedback({
+          kind: 'ok',
+          text: 'Lista de equipos autorizados guardada y sincronizada en la nube.'
+        });
+      } else {
+        setDeviceSectionFeedback({
+          kind: 'warn',
+          text:
+            res.error ||
+            'Guardado localmente. Conectá Google Admin (omlupa@gmail.com) para aplicarlo en todos los celulares y PCs.'
+        });
+      }
+      return res;
+    } catch {
+      setDeviceSectionFeedback({
+        kind: 'err',
+        text: 'No se pudo actualizar la lista de equipos autorizados.'
+      });
+      return null;
+    } finally {
+      setSavingDevices(false);
+    }
+  };
+
+  const handleAuthorizeCurrentDevice = async (customPin?: string) => {
+    const hash = localDeviceHash || (await getCurrentDeviceHash());
+    if (!hash) return;
+    setLocalDeviceHash(hash);
+    if (authorizedDevices.some((d) => d.hash === hash)) {
+      const hashes = config.authorizedDeviceHashes || [];
+      if (hashes.includes(hash)) return;
+    }
+    const existingWithoutSame = authorizedDevices.filter((d) => d.hash !== hash);
+    const entry: AuthorizedDeviceEntry = {
+      code: localDeviceCode,
+      hash,
+      label: localDeviceInfo.suggestedLabel,
+      deviceType: localDeviceInfo.deviceType,
+      addedAt: new Date().toISOString()
+    };
+    await persistDevicesUpdate([entry, ...existingWithoutSame], true, customPin);
+  };
+
+  const handleAddDeviceByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const normCode = normalizeDeviceCode(newDeviceCodeInput);
+    const label = newDeviceLabelInput.trim().slice(0, 80);
+    if (!normCode || normCode.length < 6) {
+      setDeviceSectionFeedback({
+        kind: 'err',
+        text: 'Ingresá el Código de Equipo válido que aparece en la otra PC o celular (ej: VX-7F2A-91C4).'
+      });
+      return;
+    }
+    if (!label) {
+      setDeviceSectionFeedback({
+        kind: 'err',
+        text: 'Escribí un nombre para identificar ese equipo (ej: PC Consultorio o Celular Nuevo).'
+      });
+      return;
+    }
+    const hash = await hashDeviceCode(normCode);
+    if (!hash) {
+      setDeviceSectionFeedback({ kind: 'err', text: 'No se pudo procesar el código del equipo.' });
+      return;
+    }
+    const existingFiltered = authorizedDevices.filter((d) => d.hash !== hash);
+    const entry: AuthorizedDeviceEntry = {
+      code: normCode,
+      hash,
+      label,
+      deviceType: newDeviceTypeInput,
+      addedAt: new Date().toISOString()
+    };
+    const res = await persistDevicesUpdate([entry, ...existingFiltered], config.strictDeviceAccess !== false);
+    if (res?.ok) {
+      setNewDeviceCodeInput('');
+      setNewDeviceLabelInput('');
+    }
+  };
+
+  const handleRevokeDevice = async (hashToRemove: string) => {
+    playChirp('click');
+    const remaining = authorizedDevices.filter((d) => d.hash !== hashToRemove);
+    await persistDevicesUpdate(remaining, config.strictDeviceAccess !== false);
+  };
+
+  const handleRefreshDeviceAuthCheck = async () => {
+    setCheckingDeviceAuth(true);
+    setDeviceGateNotice('');
+    playChirp('click');
+    try {
+      const latest = await fetchSystemConfig();
+      setConfig(latest);
+      if (onConfigSaved) onConfigSaved(latest);
+      const hash = localDeviceHash || (await getCurrentDeviceHash());
+      if (isDeviceAuthorizedInConfig(latest, hash)) {
+        playChirp('success');
+        setDeviceGateNotice('¡Equipo autorizado! Ingresá tu clave PIN para continuar.');
+      } else {
+        setDeviceGateNotice(
+          `El código ${localDeviceCode} todavía no figura autorizado. Pedí o agregalo desde tu equipo principal, o verificá con Google Admin.`
+        );
+      }
+    } finally {
+      setCheckingDeviceAuth(false);
+    }
+  };
+
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canAttemptPinUnlock) {
+      setPinError('Este dispositivo no está autorizado para acceder a Control de Misión.');
+      return;
+    }
     const cleaned = pinInput.trim();
     if (!cleaned) {
       setPinError('Ingresá tu clave PIN de administrador.');
@@ -590,6 +773,9 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
           setActivationCodeDirty(false);
           setHasCloudCustomCodeMismatch(false);
         }
+        if (isAdmin && autoAuthorizeCurrentDevice && !isCurrentDeviceAuthorized) {
+          void handleAuthorizeCurrentDevice(cleaned);
+        }
         setIsUnlocked(true);
         setPinInput('');
         setShowUnlockPin(false);
@@ -598,7 +784,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
           level: 'info',
           category: 'auth',
           source: 'Control de Misión',
-          message: `Acceso concedido al panel (${isAdmin ? user?.email : 'PIN maestro'})`
+          message: `Acceso concedido al panel (${isAdmin ? user?.email : `Equipo ${localDeviceCode}`})`
         });
         onUnlocked?.();
       } else {
@@ -1001,15 +1187,114 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
           </div>
 
           <div className="p-5">
-            {!showRecoveryMode ? (
+            {!canAttemptPinUnlock ? (
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-500/60 space-y-2">
+                  <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 text-xs font-bold uppercase tracking-wider">
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <span>Dispositivo no autorizado</span>
+                  </div>
+                  <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                    Control de Misión está restringido únicamente al <strong>celular y la PC autorizados</strong> del administrador. En este equipo no está habilitado el ingreso con PIN.
+                  </p>
+                </div>
+
+                {/* Device Pairing Code for designating a PC without signing into Gmail there */}
+                <div className="p-3.5 rounded-xl bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Código de este equipo ({localDeviceInfo.suggestedLabel}):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(localDeviceCode).then(() => {
+                          setCopiedDeviceCode(true);
+                          playChirp('click');
+                          setTimeout(() => setCopiedDeviceCode(false), 2000);
+                        });
+                      }}
+                      className="text-[11px] font-semibold text-sky-700 dark:text-cyan-300 flex items-center gap-1 hover:underline"
+                    >
+                      {copiedDeviceCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedDeviceCode ? 'Copiado' : 'Copiar'}</span>
+                    </button>
+                  </div>
+
+                  <div className="py-2 px-3 rounded-lg bg-slate-100 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-center font-mono font-black text-base tracking-widest text-sky-700 dark:text-cyan-300 select-all">
+                    {localDeviceCode}
+                  </div>
+
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                    Si querés designar esta PC sin abrir tu Gmail acá, cargá este código desde tu equipo principal en <em>Equipos Autorizados</em> y tocá verificar:
+                  </p>
+
+                  <button
+                    type="button"
+                    disabled={checkingDeviceAuth}
+                    onClick={handleRefreshDeviceAuthCheck}
+                    className="w-full py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#08132c] dark:hover:bg-[#10224a] border border-slate-300 dark:border-[#1C2A45] text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-1.5 transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${checkingDeviceAuth ? 'animate-spin' : ''}`} />
+                    <span>{checkingDeviceAuth ? 'Verificando…' : 'Ya me autorizaron · Verificar'}</span>
+                  </button>
+                </div>
+
+                {deviceGateNotice && (
+                  <p className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-500/50 rounded-lg px-3 py-2">
+                    {deviceGateNotice}
+                  </p>
+                )}
+
+                {/* Google Admin Verification for changed phone / SIM / personal PC */}
+                <div className="p-3.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-300 dark:border-sky-500/50 space-y-2.5">
+                  <p className="text-xs text-sky-900 dark:text-sky-100 leading-snug">
+                    <strong>¿Cambiaste de celular o número, o sos el administrador?</strong> Verificá tu cuenta Google Admin para habilitar este nuevo equipo al instante:
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => signInWithGoogle()}
+                    className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow flex items-center justify-center gap-2 transition active:scale-95"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>Verificar con Google Admin (omlupa@gmail.com)</span>
+                  </button>
+                </div>
+              </div>
+            ) : !showRecoveryMode ? (
               <form onSubmit={handleUnlock} className="space-y-4">
-                <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 text-xs font-semibold">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  <span>Verificación de Operador</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 text-xs font-semibold">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>Verificación de Operador</span>
+                  </div>
+                  {isCurrentDeviceAuthorized ? (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-400/50 text-emerald-800 dark:text-emerald-300">
+                      Equipo Autorizado
+                    </span>
+                  ) : isAdmin ? (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-950/70 border border-sky-400/50 text-sky-800 dark:text-sky-300">
+                      Google Admin
+                    </span>
+                  ) : null}
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                   Ingresá el PIN maestro para abrir telemetría de servidores, consola de errores, cuotas de membresía y difusión comunitaria.
                 </p>
+
+                {isAdmin && !isCurrentDeviceAuthorized && (
+                  <label className="flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-500/40 text-[11px] text-emerald-900 dark:text-emerald-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoAuthorizeCurrentDevice}
+                      onChange={(e) => setAutoAuthorizeCurrentDevice(e.target.checked)}
+                      className="mt-0.5 rounded border-emerald-500 text-emerald-600"
+                    />
+                    <span>
+                      Autorizar automáticamente este equipo (<strong>{localDeviceInfo.suggestedLabel} · {localDeviceCode}</strong>) como dispositivo habilitado.
+                    </span>
+                  </label>
+                )}
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
@@ -2085,6 +2370,195 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                         </button>
                       </div>
                     </div>
+                  </section>
+
+                  {/* Seguridad y Equipos Autorizados (Celular y PCs designadas) */}
+                  <section className="p-4 rounded-xl bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1C2A45] space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                          Equipos Autorizados · Control de Misión
+                        </h3>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={savingDevices}
+                        onClick={() =>
+                          persistDevicesUpdate(authorizedDevices, !(config.strictDeviceAccess !== false))
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                          strictLockActive
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-amber-50 dark:bg-amber-950/60 border-amber-400 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {strictLockActive ? '🔒 Bloqueo Activo (Solo Autorizados)' : '🔓 Bloqueo Desactivado'}
+                      </button>
+                    </div>
+
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                      Solo tu celular, tu PC y las PCs que designes acá podrán ver e ingresar la clave de Control de Misión. Si cambiás de celular o de número, iniciá sesión con tu Google Admin (<strong>omlupa@gmail.com</strong>) en el nuevo teléfono para autorizarlo y quitar el anterior.
+                    </p>
+
+                    {/* Current Device Card */}
+                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {localDeviceInfo.deviceType === 'mobile' ? (
+                          <Smartphone className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
+                        ) : (
+                          <Monitor className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                            <span>Este equipo ({localDeviceInfo.suggestedLabel})</span>
+                            <span className="font-mono text-[11px] text-sky-700 dark:text-cyan-300">
+                              {localDeviceCode}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                            {isCurrentDeviceAuthorized
+                              ? 'Autorizado para ingresar con clave PIN.'
+                              : 'Todavía no guardado en la lista de equipos habilitados.'}
+                          </div>
+                        </div>
+                      </div>
+
+                      {isCurrentDeviceAuthorized ? (
+                        <span className="px-2.5 py-1 rounded-md bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-400/50 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold">
+                          ✔ Autorizado
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={savingDevices}
+                          onClick={() => void handleAuthorizeCurrentDevice()}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition active:scale-95 disabled:opacity-50"
+                        >
+                          Autorizar este equipo ahora
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Registered Devices List */}
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                        Equipos registrados ({Math.max(authorizedDevices.length, (config.authorizedDeviceHashes || []).length)})
+                      </div>
+
+                      {authorizedDevices.length === 0 && (config.authorizedDeviceHashes || []).length === 0 ? (
+                        <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-300/60 rounded-lg px-3 py-2">
+                          Aún no registraste equipos. Tocá "Autorizar este equipo ahora" arriba para empezar con este dispositivo.
+                        </p>
+                      ) : authorizedDevices.length === 0 ? (
+                        <p className="text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] rounded-lg px-3 py-2">
+                          Hay {(config.authorizedDeviceHashes || []).length} equipo(s) autorizado(s) en la nube. Conectá Google Admin para ver nombres y códigos.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {authorizedDevices.map((dev) => {
+                            const isSelf = dev.hash === localDeviceHash;
+                            return (
+                              <div
+                                key={dev.hash}
+                                className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] flex items-center justify-between gap-2"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {dev.deviceType === 'mobile' ? (
+                                    <Smartphone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  ) : (
+                                    <Monitor className="w-4 h-4 text-sky-600 dark:text-cyan-400 shrink-0" />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                                      <span className="truncate">{dev.label}</span>
+                                      {isSelf && (
+                                        <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-cyan-300 text-[10px] font-semibold">
+                                          Este equipo
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                      {dev.code} · {dev.deviceType === 'mobile' ? 'Celular' : 'PC'}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={savingDevices}
+                                  onClick={() => void handleRevokeDevice(dev.hash)}
+                                  className="px-2.5 py-1 rounded-md bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 transition"
+                                  title="Quitar acceso a este dispositivo"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Quitar</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Add another PC or replacement phone by Device Code */}
+                    <form
+                      onSubmit={handleAddDeviceByCode}
+                      className="pt-3 border-t border-slate-200 dark:border-[#1C2A45] space-y-2.5"
+                    >
+                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        Designar otra PC o celular por su Código de Equipo:
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_110px_auto] gap-2">
+                        <input
+                          type="text"
+                          maxLength={32}
+                          value={newDeviceCodeInput}
+                          onChange={(e) => setNewDeviceCodeInput(e.target.value.toUpperCase())}
+                          placeholder="Código ej: VX-7F2A-91C4"
+                          className="py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                        />
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={newDeviceLabelInput}
+                          onChange={(e) => setNewDeviceLabelInput(e.target.value)}
+                          placeholder="Nombre (ej: PC Oficina)"
+                          className="py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                        />
+                        <select
+                          value={newDeviceTypeInput}
+                          onChange={(e) => setNewDeviceTypeInput(e.target.value as AdminDeviceType)}
+                          className="py-2 px-2 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                        >
+                          <option value="pc">PC</option>
+                          <option value="mobile">Celular</option>
+                        </select>
+                        <button
+                          type="submit"
+                          disabled={savingDevices}
+                          className="py-2 px-3.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition shrink-0 disabled:opacity-50"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Autorizar</span>
+                        </button>
+                      </div>
+                    </form>
+
+                    {deviceSectionFeedback && (
+                      <p
+                        className={`text-[11px] font-medium rounded-lg px-2.5 py-1.5 border ${
+                          deviceSectionFeedback.kind === 'ok'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
+                            : deviceSectionFeedback.kind === 'warn'
+                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-900 dark:text-amber-200'
+                              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-200'
+                        }`}
+                      >
+                        {deviceSectionFeedback.text}
+                      </p>
+                    )}
                   </section>
                 </div>
               )}

@@ -13,6 +13,7 @@ import {
 import { User } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType } from './firebase';
 import { MedicalRecord } from '../utils/medicalData';
+import type { AuthorizedDeviceEntry } from '../utils/adminDevices';
 
 export interface UserProfileData {
   userId: string;
@@ -424,6 +425,8 @@ export interface PublicSystemSettings {
   hasCustomPin?: boolean;
   pharmacyAdOverride?: FeaturedAdOverride | null;
   remisAdOverride?: FeaturedAdOverride | null;
+  strictDeviceAccess?: boolean;
+  authorizedDeviceHashes?: string[];
   updatedAt: string;
 }
 
@@ -444,6 +447,18 @@ function sanitizeAdOverride(ad?: FeaturedAdOverride | null): FeaturedAdOverride 
     socialLabel: typeof ad.socialLabel === 'string' ? ad.socialLabel.slice(0, 48) : undefined,
     image: typeof ad.image === 'string' ? ad.image.slice(0, 220000) : undefined
   });
+}
+
+function sanitizeSha256List(list?: unknown): string[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  return Array.from(
+    new Set(
+      list
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim().toLowerCase())
+        .filter((x) => /^[a-f0-9]{64}$/.test(x))
+    )
+  ).slice(0, 15);
 }
 
 /**
@@ -493,6 +508,9 @@ export async function savePublicSystemSettingsToFirestore(
       hasCustomPin: settings.hasCustomPin !== undefined ? Boolean(settings.hasCustomPin) : undefined,
       pharmacyAdOverride: sanitizeAdOverride(settings.pharmacyAdOverride),
       remisAdOverride: sanitizeAdOverride(settings.remisAdOverride),
+      strictDeviceAccess:
+        settings.strictDeviceAccess !== undefined ? Boolean(settings.strictDeviceAccess) : undefined,
+      authorizedDeviceHashes: sanitizeSha256List(settings.authorizedDeviceHashes),
       updatedAt: String(settings.updatedAt || new Date().toISOString()).slice(0, 64)
     });
     await setDoc(ref, payload);
@@ -515,12 +533,33 @@ export async function savePublicSystemSettingsToFirestore(
 }
 
 export interface AdminPrivateSettings {
-  activationCodePlain: string;
+  activationCodePlain?: string;
+  authorizedDevices?: AuthorizedDeviceEntry[];
   updatedAt: string;
 }
 
+function sanitizeAuthorizedDevicesList(list?: unknown): AuthorizedDeviceEntry[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const seen = new Set<string>();
+  const out: AuthorizedDeviceEntry[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Partial<AuthorizedDeviceEntry>;
+    const code = String(raw.code || '').trim().toUpperCase().slice(0, 32);
+    const hash = String(raw.hash || '').trim().toLowerCase();
+    const label = String(raw.label || '').trim().slice(0, 80);
+    const deviceType = raw.deviceType === 'mobile' ? 'mobile' : 'pc';
+    const addedAt = String(raw.addedAt || new Date().toISOString()).slice(0, 64);
+    if (code.length < 4 || !/^[a-f0-9]{64}$/.test(hash) || !label || seen.has(hash)) continue;
+    seen.add(hash);
+    out.push({ code, hash, label, deviceType, addedAt });
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
 /**
- * Fetches admin-only private settings (plaintext activation code) from Firestore.
+ * Fetches admin-only private settings (plaintext activation code & authorized device list) from Firestore.
  * Only succeeds when authenticated as Google Admin (omlupa@gmail.com).
  */
 export async function fetchAdminPrivateSettingsFromFirestore(): Promise<AdminPrivateSettings | null> {
@@ -530,12 +569,16 @@ export async function fetchAdminPrivateSettingsFromFirestore(): Promise<AdminPri
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const data = snap.data() as Partial<AdminPrivateSettings>;
-      if (typeof data?.activationCodePlain === 'string' && data.activationCodePlain.trim()) {
-        return {
-          activationCodePlain: data.activationCodePlain.trim().toUpperCase(),
-          updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : ''
-        };
-      }
+      const cleanCode =
+        typeof data?.activationCodePlain === 'string' && data.activationCodePlain.trim()
+          ? data.activationCodePlain.trim().toUpperCase()
+          : undefined;
+      const devices = sanitizeAuthorizedDevicesList(data?.authorizedDevices);
+      return {
+        activationCodePlain: cleanCode,
+        authorizedDevices: devices,
+        updatedAt: typeof data?.updatedAt === 'string' ? data.updatedAt : ''
+      };
     }
     return null;
   } catch {
@@ -544,7 +587,7 @@ export async function fetchAdminPrivateSettingsFromFirestore(): Promise<AdminPri
 }
 
 /**
- * Saves admin-only plaintext activation code to Firestore for cross-device admin visibility.
+ * Saves admin-only private settings (activation code and/or authorized devices list) to Firestore.
  */
 export async function saveAdminPrivateSettingsToFirestore(
   settings: AdminPrivateSettings
@@ -553,20 +596,41 @@ export async function saveAdminPrivateSettingsToFirestore(
   if (!auth.currentUser) {
     return { ok: false, error: 'Sin sesión Google Admin.' };
   }
-  const cleanCode = String(settings.activationCodePlain || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9_ -]/g, '')
-    .slice(0, 24);
-  if (cleanCode.length < 3) {
-    return { ok: false, error: 'El Código de Alta debe tener al menos 3 caracteres válidos.' };
-  }
   try {
     const ref = doc(db, 'systemSettings', 'adminPrivate');
-    await setDoc(ref, {
-      activationCodePlain: cleanCode,
+    const existingSnap = await getDoc(ref).catch(() => null);
+    const existingData = existingSnap?.exists()
+      ? (existingSnap.data() as Partial<AdminPrivateSettings>)
+      : {};
+
+    const rawCode =
+      settings.activationCodePlain !== undefined
+        ? settings.activationCodePlain
+        : existingData.activationCodePlain;
+    const cleanCode = rawCode
+      ? String(rawCode)
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_ -]/g, '')
+          .slice(0, 24)
+      : undefined;
+
+    if (settings.activationCodePlain !== undefined && (!cleanCode || cleanCode.length < 3)) {
+      return { ok: false, error: 'El Código de Alta debe tener al menos 3 caracteres válidos.' };
+    }
+
+    const devices =
+      settings.authorizedDevices !== undefined
+        ? sanitizeAuthorizedDevicesList(settings.authorizedDevices)
+        : sanitizeAuthorizedDevicesList(existingData.authorizedDevices);
+
+    const payload = stripUndefinedFields({
+      activationCodePlain: cleanCode && cleanCode.length >= 3 ? cleanCode : undefined,
+      authorizedDevices: devices,
       updatedAt: String(settings.updatedAt || new Date().toISOString()).slice(0, 64)
     });
+
+    await setDoc(ref, payload);
     return { ok: true };
   } catch (error) {
     const rawMsg = error instanceof Error ? error.message : String(error);
@@ -642,6 +706,349 @@ function sanitizeSubscriberPayload(sub: SubscriberData): SubscriberData {
   });
 }
 
+export interface KeychainReservationDoc {
+  keychainId: string;
+  subscriberId: string;
+  maskedHint: string;
+  dniHash?: string;
+  nameHash?: string;
+  planType?: SubscriberPlanType;
+  updatedAt: string;
+}
+
+export interface SubscriberKeyAssignmentDoc {
+  dniHash: string;
+  keychainId: string;
+  maskedHint: string;
+  planType?: SubscriberPlanType;
+  updatedAt: string;
+}
+
+export interface KeychainLinkingCheckResult {
+  cleanKeychainId: string;
+  status:
+    | 'available'
+    | 'verified_match'
+    | 'already_owned_self'
+    | 'already_taken_other'
+    | 'reserved_mismatch_blocked'
+    | 'reserved_mismatch_confirm'
+    | 'assigned_different_warning';
+  canProceed: boolean;
+  requiresConfirmation: boolean;
+  message: string;
+  assignedKeychainId?: string;
+  reservedMaskedHint?: string;
+}
+
+export function normalizeKeychainId(raw?: string): string {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/^#+/, '')
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 32);
+}
+
+function normalizeDniDigits(dni?: string): string {
+  return String(dni || '')
+    .replace(/\D+/g, '')
+    .slice(0, 24);
+}
+
+function normalizePersonName(name?: string): string {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 140);
+}
+
+function maskPersonNameHint(name?: string): string {
+  const words = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'Otro titular';
+  return words
+    .slice(0, 3)
+    .map((w) => {
+      const first = w.charAt(0).toUpperCase();
+      const stars = '*'.repeat(Math.min(4, Math.max(2, w.length - 1)));
+      return `${first}${stars}`;
+    })
+    .join(' ')
+    .slice(0, 64);
+}
+
+async function sha256HexClient(value: string): Promise<string> {
+  if (!value || typeof window === 'undefined' || !window.crypto?.subtle) return '';
+  try {
+    const encoded = new TextEncoder().encode(value);
+    const digest = await window.crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return '';
+  }
+}
+
+const syncedReservationSignatures = new Set<string>();
+
+export async function syncSubscriberKeychainReservationToFirestore(
+  sub: SubscriberData,
+  prevSub?: SubscriberData | null
+): Promise<void> {
+  if (!auth.currentUser) return;
+  const cleanKey = normalizeKeychainId(sub.keychainId);
+  const prevKey = normalizeKeychainId(prevSub?.keychainId);
+  const dniDigits = normalizeDniDigits(sub.dni);
+  const prevDniDigits = normalizeDniDigits(prevSub?.dni);
+  const isActiveReservation = Boolean(cleanKey && sub.paymentStatus !== 'baja');
+
+  try {
+    if (prevKey && (prevKey !== cleanKey || !isActiveReservation)) {
+      await deleteDoc(doc(db, 'keychainReservations', prevKey)).catch(() => {});
+    }
+    if (prevDniDigits && (prevDniDigits !== dniDigits || !isActiveReservation)) {
+      const prevDniHash = await sha256HexClient(prevDniDigits);
+      if (prevDniHash) {
+        await deleteDoc(doc(db, 'subscriberKeyAssignments', prevDniHash)).catch(() => {});
+      }
+    }
+
+    if (!isActiveReservation) return;
+
+    const sig = `${sub.id}|${cleanKey}|${dniDigits}|${sub.fullName}|${sub.planType || 'individual'}|${sub.paymentStatus}`;
+    if (syncedReservationSignatures.has(sig)) return;
+
+    const [dniHash, nameHash] = await Promise.all([
+      dniDigits ? sha256HexClient(dniDigits) : Promise.resolve(''),
+      normalizePersonName(sub.fullName)
+        ? sha256HexClient(normalizePersonName(sub.fullName))
+        : Promise.resolve('')
+    ]);
+
+    const maskedHint = maskPersonNameHint(sub.fullName);
+    const now = new Date().toISOString();
+    const reservationPayload = stripUndefinedFields({
+      keychainId: cleanKey,
+      subscriberId: sub.id,
+      maskedHint,
+      dniHash: dniHash || undefined,
+      nameHash: nameHash || undefined,
+      planType: sub.planType || 'individual',
+      updatedAt: now
+    });
+
+    const writes: Promise<unknown>[] = [
+      setDoc(doc(db, 'keychainReservations', cleanKey), reservationPayload)
+    ];
+
+    if (dniHash) {
+      const assignmentPayload = stripUndefinedFields({
+        dniHash,
+        keychainId: cleanKey,
+        maskedHint,
+        planType: sub.planType || 'individual',
+        updatedAt: now
+      });
+      writes.push(setDoc(doc(db, 'subscriberKeyAssignments', dniHash), assignmentPayload));
+    }
+
+    await Promise.all(writes);
+    syncedReservationSignatures.add(sig);
+  } catch {
+    // non-fatal background sync
+  }
+}
+
+export async function cleanupSubscriberKeychainReservationFromFirestore(
+  sub?: SubscriberData | null
+): Promise<void> {
+  if (!auth.currentUser || !sub) return;
+  const cleanKey = normalizeKeychainId(sub.keychainId);
+  const dniDigits = normalizeDniDigits(sub.dni);
+  try {
+    if (cleanKey) {
+      await deleteDoc(doc(db, 'keychainReservations', cleanKey)).catch(() => {});
+    }
+    if (dniDigits) {
+      const dniHash = await sha256HexClient(dniDigits);
+      if (dniHash) {
+        await deleteDoc(doc(db, 'subscriberKeyAssignments', dniHash)).catch(() => {});
+      }
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+export async function syncAllSubscriberKeyReservationsToFirestore(
+  subscribers: SubscriberData[]
+): Promise<void> {
+  if (!auth.currentUser || subscribers.length === 0) return;
+  const withKey = subscribers.filter(
+    (s) => normalizeKeychainId(s.keychainId) && s.paymentStatus !== 'baja'
+  );
+  for (let i = 0; i < withKey.length; i += 10) {
+    const batch = withKey.slice(i, i + 10);
+    await Promise.allSettled(batch.map((s) => syncSubscriberKeychainReservationToFirestore(s)));
+  }
+}
+
+export async function verifyKeychainLinkingEligibility(
+  targetKeychainId: string,
+  record: MedicalRecord | null,
+  currentUserId?: string
+): Promise<KeychainLinkingCheckResult> {
+  const cleanId = normalizeKeychainId(targetKeychainId);
+  if (!cleanId || !KEYCHAIN_ID_RE.test(cleanId)) {
+    return {
+      cleanKeychainId: cleanId,
+      status: 'reserved_mismatch_blocked',
+      canProceed: false,
+      requiresConfirmation: false,
+      message: 'Ingresá un número de llavero válido (ej: 0001 o 0042).'
+    };
+  }
+
+  const dniDigits = normalizeDniDigits(record?.dni);
+  const normName = normalizePersonName(record?.nombre);
+  const [myDniHash, myNameHash] = await Promise.all([
+    dniDigits ? sha256HexClient(dniDigits) : Promise.resolve(''),
+    normName ? sha256HexClient(normName) : Promise.resolve('')
+  ]);
+
+  const [existingKeychain, reservationSnap, assignmentSnap] = await Promise.all([
+    fetchKeychainFromFirestore(cleanId).catch(() => null),
+    auth.currentUser
+      ? getDoc(doc(db, 'keychainReservations', cleanId)).catch(() => null)
+      : Promise.resolve(null),
+    auth.currentUser && myDniHash
+      ? getDoc(doc(db, 'subscriberKeyAssignments', myDniHash)).catch(() => null)
+      : Promise.resolve(null)
+  ]);
+
+  const reservation =
+    reservationSnap && reservationSnap.exists()
+      ? (reservationSnap.data() as KeychainReservationDoc)
+      : null;
+  const myAssignment =
+    assignmentSnap && assignmentSnap.exists()
+      ? (assignmentSnap.data() as SubscriberKeyAssignmentDoc)
+      : null;
+  const differentAssignedId =
+    myAssignment?.keychainId && myAssignment.keychainId !== cleanId
+      ? myAssignment.keychainId
+      : undefined;
+
+  if (existingKeychain) {
+    const ownerUid = (existingKeychain as MedicalRecord & { userId?: string }).userId;
+    if (ownerUid && currentUserId && ownerUid === currentUserId) {
+      return {
+        cleanKeychainId: cleanId,
+        status: 'already_owned_self',
+        canProceed: true,
+        requiresConfirmation: false,
+        message: `El llavero #${cleanId} ya pertenece a tu cuenta. Se actualizarán tus datos en la nube.`
+      };
+    }
+    return {
+      cleanKeychainId: cleanId,
+      status: 'already_taken_other',
+      canProceed: false,
+      requiresConfirmation: false,
+      assignedKeychainId: differentAssignedId,
+      message: `El llavero #${cleanId} ya está activo y vinculado a otro titular. Verificá el número impreso en tu llavero.`
+    };
+  }
+
+  if (reservation) {
+    const dniMatches = Boolean(myDniHash && reservation.dniHash && myDniHash === reservation.dniHash);
+    const nameMatches = Boolean(
+      myNameHash && reservation.nameHash && myNameHash === reservation.nameHash
+    );
+
+    if (dniMatches || nameMatches) {
+      return {
+        cleanKeychainId: cleanId,
+        status: 'verified_match',
+        canProceed: true,
+        requiresConfirmation: false,
+        message: `Llavero #${cleanId} verificado: coincide con tu asignación en el padrón.`
+      };
+    }
+
+    if (myDniHash && reservation.dniHash && reservation.planType !== 'familiar') {
+      return {
+        cleanKeychainId: cleanId,
+        status: 'reserved_mismatch_blocked',
+        canProceed: false,
+        requiresConfirmation: false,
+        assignedKeychainId: differentAssignedId,
+        reservedMaskedHint: reservation.maskedHint,
+        message: `El llavero #${cleanId} está reservado en el padrón para ${reservation.maskedHint} (otro DNI). Revisá el número impreso o consultá por WhatsApp.`
+      };
+    }
+
+    return {
+      cleanKeychainId: cleanId,
+      status: 'reserved_mismatch_confirm',
+      canProceed: true,
+      requiresConfirmation: true,
+      assignedKeychainId: differentAssignedId,
+      reservedMaskedHint: reservation.maskedHint,
+      message: `Atención: El llavero #${cleanId} figura reservado para ${reservation.maskedHint}. Confirmá que tenés ese llavero en tu mano y corresponde a tu ficha.`
+    };
+  }
+
+  if (differentAssignedId) {
+    return {
+      cleanKeychainId: cleanId,
+      status: 'assigned_different_warning',
+      canProceed: true,
+      requiresConfirmation: true,
+      assignedKeychainId: differentAssignedId,
+      message: `Según el padrón, tu número asignado es #${differentAssignedId} (y estás intentando vincular #${cleanId}).`
+    };
+  }
+
+  return {
+    cleanKeychainId: cleanId,
+    status: 'available',
+    canProceed: true,
+    requiresConfirmation: false,
+    message: `Llavero #${cleanId} disponible para vincular a tu ficha.`
+  };
+}
+
+export async function lookupAssignedKeychainForRecord(
+  record: MedicalRecord | null
+): Promise<{ keychainId: string; maskedHint: string; planType?: SubscriberPlanType } | null> {
+  if (!auth.currentUser || !record?.dni) return null;
+  const dniDigits = normalizeDniDigits(record.dni);
+  if (!dniDigits) return null;
+  const dniHash = await sha256HexClient(dniDigits);
+  if (!dniHash) return null;
+  try {
+    const snap = await getDoc(doc(db, 'subscriberKeyAssignments', dniHash));
+    if (!snap.exists()) return null;
+    const data = snap.data() as SubscriberKeyAssignmentDoc;
+    if (!data?.keychainId) return null;
+    return {
+      keychainId: data.keychainId,
+      maskedHint: data.maskedHint,
+      planType: data.planType
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchSubscribersFromFirestore(): Promise<{
   ok: boolean;
   subscribers: SubscriberData[];
@@ -671,7 +1078,8 @@ export async function fetchSubscribersFromFirestore(): Promise<{
 }
 
 export async function saveSubscriberToFirestore(
-  subscriber: SubscriberData
+  subscriber: SubscriberData,
+  prevSubscriber?: SubscriberData | null
 ): Promise<{ ok: boolean; error?: string }> {
   const payload = sanitizeSubscriberPayload(subscriber);
   const path = `subscribers/${payload.id}`;
@@ -680,6 +1088,7 @@ export async function saveSubscriberToFirestore(
   }
   try {
     await setDoc(doc(db, 'subscribers', payload.id), payload);
+    void syncSubscriberKeychainReservationToFirestore(payload, prevSubscriber);
     return { ok: true };
   } catch (error) {
     const rawMsg = error instanceof Error ? error.message : String(error);
@@ -693,7 +1102,8 @@ export async function saveSubscriberToFirestore(
 }
 
 export async function deleteSubscriberFromFirestore(
-  subscriberId: string
+  subscriberId: string,
+  prevSubscriber?: SubscriberData | null
 ): Promise<{ ok: boolean; error?: string }> {
   const cleanId = subscriberId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   const path = `subscribers/${cleanId}`;
@@ -702,6 +1112,7 @@ export async function deleteSubscriberFromFirestore(
   }
   try {
     await deleteDoc(doc(db, 'subscribers', cleanId));
+    void cleanupSubscriberKeychainReservationFromFirestore(prevSubscriber);
     return { ok: true };
   } catch (error) {
     const rawMsg = error instanceof Error ? error.message : String(error);

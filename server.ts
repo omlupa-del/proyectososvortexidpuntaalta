@@ -102,6 +102,8 @@ interface SystemConfigPayload {
   customDomain?: string;
   pharmacyAdOverride?: Record<string, unknown> | null;
   remisAdOverride?: Record<string, unknown> | null;
+  strictDeviceAccess?: boolean;
+  authorizedDeviceHashes?: string[];
   updatedAt?: string;
 }
 
