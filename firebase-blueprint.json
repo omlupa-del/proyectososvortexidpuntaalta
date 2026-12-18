@@ -131,11 +131,13 @@
     },
     "AdminPrivateSettings": {
       "title": "AdminPrivateSettings",
-      "description": "Strictly admin-only private settings including plaintext citizen activation code and authorized device labels for cross-device admin visibility",
+      "description": "Strictly admin-only private settings including plaintext citizen activation code, authorized device labels, and A4 batch printing cursor/history",
       "type": "object",
       "properties": {
         "activationCodePlain": { "type": "string", "maxLength": 24, "pattern": "^[A-Z0-9_\\- ]+$" },
         "authorizedDevices": { "type": "array" },
+        "nextBatchStartNumber": { "type": "number" },
+        "printedBatchHistory": { "type": "array" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["updatedAt"]

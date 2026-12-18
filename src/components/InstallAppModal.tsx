@@ -28,6 +28,7 @@ import { usePWAInstall } from '../utils/usePWAInstall';
 import { OfficialQrFrame } from './OfficialQrFrame';
 import { safeDownloadPng } from '../utils/safePngDownload';
 import { KeychainBatchSheetModal } from './KeychainBatchSheetModal';
+import { getLocalBatchPrintState } from '../utils/batchPrintHistory';
 
 const OFFICIAL_FUTURISTIC_QR_URL = '/assets/qr_vortex_id_futurista.png?v=43';
 const OFFICIAL_NETLIFY_URL = 'https://proyectososvortexid.netlify.app/';
@@ -67,6 +68,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   const [copiedAlias, setCopiedAlias] = useState<boolean>(false);
   const [systemConfig, setSystemConfig] = useState<SystemConfig>(getStoredSystemConfig());
   const [isBatchSheetOpen, setIsBatchSheetOpen] = useState<boolean>(false);
+  const [nextBatchStart, setNextBatchStart] = useState<number>(() => getLocalBatchPrintState().nextStartNumber);
 
   const isInIframe =
     typeof window !== 'undefined' &&
@@ -117,6 +119,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
       setInstallHint('');
       setDownloadNotice('');
       setDownloadedPreviewUrl('');
+      setNextBatchStart(getLocalBatchPrintState().nextStartNumber);
     }
   }, [isOpen, initialTab, isOperatorAdmin]);
 
@@ -788,7 +791,10 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
                       className="w-full py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-cyan-500/60 text-sky-900 dark:text-cyan-200 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95"
                     >
                       <Printer className="w-4 h-4 text-sky-700 dark:text-cyan-300" />
-                      <span>Armar Plancha A4 por lote (ej: 0001 al 0020)</span>
+                      <span>
+                        Armar Plancha A4 (próxima: #{String(nextBatchStart).padStart(4, '0')} al #
+                        {String(Math.min(999999, nextBatchStart + 19)).padStart(4, '0')})
+                      </span>
                     </button>
                   </div>
                 )}
@@ -1111,7 +1117,12 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
     <KeychainBatchSheetModal
       isOpen={isBatchSheetOpen}
       onClose={() => setIsBatchSheetOpen(false)}
-      suggestedStartNumber={/^\d{1,6}$/.test(cleanKey) ? Math.max(1, parseInt(cleanKey, 10)) : 1}
+      suggestedStartNumber={
+        /^\d{1,6}$/.test(cleanKey)
+          ? Math.max(nextBatchStart, parseInt(cleanKey, 10))
+          : nextBatchStart
+      }
+      onBatchStateChange={(state) => setNextBatchStart(state.nextStartNumber)}
     />
     </>
   );

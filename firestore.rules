@@ -184,9 +184,25 @@ service cloud.firestore {
         && entry.addedAt is string && entry.addedAt.size() > 0 && entry.addedAt.size() <= 64;
     }
 
+    function isValidPrintedBatchEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['id', 'from', 'to', 'count', 'density', 'printedAt'])
+        && entry.keys().hasOnly(['id', 'from', 'to', 'count', 'density', 'printedAt'])
+        && entry.id is string && entry.id.size() > 0 && entry.id.size() <= 64
+        && entry.from is number && entry.from >= 1 && entry.from <= 999999
+        && entry.to is number && entry.to >= entry.from && entry.to <= 999999
+        && entry.count is number && entry.count >= 1 && entry.count <= 24
+        && entry.density in ['compact_20', 'large_12']
+        && entry.printedAt is string && entry.printedAt.size() > 0 && entry.printedAt.size() <= 64;
+    }
+
     function isValidAdminPrivateSettings(data) {
       return data.keys().hasAll(['updatedAt'])
-        && data.keys().hasOnly(['activationCodePlain', 'authorizedDevices', 'updatedAt'])
+        && data.keys().hasOnly([
+          'activationCodePlain', 'authorizedDevices',
+          'nextBatchStartNumber', 'printedBatchHistory',
+          'updatedAt'
+        ])
         && (!('activationCodePlain' in data) || data.activationCodePlain == null || (
           data.activationCodePlain is string
           && data.activationCodePlain.size() >= 3
@@ -197,6 +213,16 @@ service cloud.firestore {
           data.authorizedDevices is list
           && data.authorizedDevices.size() <= 15
           && (data.authorizedDevices.size() == 0 || isValidAuthorizedDeviceEntry(data.authorizedDevices[0]))
+        ))
+        && (!('nextBatchStartNumber' in data) || data.nextBatchStartNumber == null || (
+          data.nextBatchStartNumber is number
+          && data.nextBatchStartNumber >= 1
+          && data.nextBatchStartNumber <= 999999
+        ))
+        && (!('printedBatchHistory' in data) || data.printedBatchHistory == null || (
+          data.printedBatchHistory is list
+          && data.printedBatchHistory.size() <= 25
+          && (data.printedBatchHistory.size() == 0 || isValidPrintedBatchEntry(data.printedBatchHistory[0]))
         ))
         && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
     }

@@ -1,23 +1,64 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Printer, Download, Share2, Grid, Sparkles, CheckCircle2 } from 'lucide-react';
+import {
+  X,
+  Printer,
+  Download,
+  Share2,
+  Grid,
+  Sparkles,
+  CheckCircle2,
+  RotateCcw,
+  History,
+  ArrowRight,
+  ChevronLeft
+} from 'lucide-react';
 import { generateCorrelativeUrl } from '../utils/medicalData';
 import { generateVortexQrDataUrl } from '../utils/vortexQrGenerator';
 import { safeDownloadPng } from '../utils/safePngDownload';
 import { playChirp } from '../utils/callHandler';
+import {
+  type BatchPrintState,
+  type PrintedBatchDensity,
+  type PrintedBatchEntry,
+  getLocalBatchPrintState,
+  mergeBatchPrintStates,
+  recordPrintedBatchLocal,
+  saveLocalBatchPrintState
+} from '../utils/batchPrintHistory';
+import {
+  fetchAdminPrivateSettingsFromFirestore,
+  saveAdminPrivateSettingsToFirestore
+} from '../firebase/firestoreService';
 
 interface KeychainBatchSheetModalProps {
   isOpen: boolean;
   onClose: () => void;
   suggestedStartNumber?: number;
   existingAssignedIds?: string[];
+  onBatchStateChange?: (state: BatchPrintState) => void;
 }
 
-type SheetDensity = 'compact_20' | 'large_12';
+type SheetDensity = PrintedBatchDensity;
 
 function formatCorrelativeNumber(num: number): string {
   const safe = Math.max(1, Math.min(999999, Math.floor(num)));
   return String(safe).padStart(4, '0');
+}
+
+function formatShortDateTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('es-AR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch {
+    return '';
+  }
 }
 
 function loadImageElement(src: string): Promise<HTMLImageElement | null> {
@@ -33,27 +74,77 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
   isOpen,
   onClose,
   suggestedStartNumber = 1,
-  existingAssignedIds = []
+  existingAssignedIds = [],
+  onBatchStateChange
 }) => {
-  const [startNum, setStartNum] = useState<number>(suggestedStartNumber);
+  const [printState, setPrintState] = useState<BatchPrintState>(() => getLocalBatchPrintState());
+  const [startNum, setStartNum] = useState<number>(Math.max(1, suggestedStartNumber || 1));
   const [density, setDensity] = useState<SheetDensity>('compact_20');
-  const [endNum, setEndNum] = useState<number>(suggestedStartNumber + 19);
+  const [endNum, setEndNum] = useState<number>(Math.max(1, suggestedStartNumber || 1) + 19);
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(true);
   const [generating, setGenerating] = useState<boolean>(false);
   const [progressText, setProgressText] = useState<string>('');
   const [sheetPreviewUrl, setSheetPreviewUrl] = useState<string>('');
   const [sheetFileName, setSheetFileName] = useState<string>('');
+  const [lastRenderedLabel, setLastRenderedLabel] = useState<string>('');
   const [notice, setNotice] = useState<string>('');
+  const [confirmResetHistory, setConfirmResetHistory] = useState<boolean>(false);
+
+  const maxPerSheet = density === 'compact_20' ? 20 : 12;
 
   useEffect(() => {
     if (!isOpen) return;
-    const base = Math.max(1, suggestedStartNumber || 1);
-    setStartNum(base);
-    setEndNum(base + (density === 'compact_20' ? 19 : 11));
+    let cancelled = false;
+    const local = getLocalBatchPrintState();
+    setPrintState(local);
+
+    const initialDensity: SheetDensity =
+      local.history[0]?.density === 'large_12' ? 'large_12' : 'compact_20';
+    const initialCount = initialDensity === 'compact_20' ? 20 : 12;
+    const initialStart = Math.min(
+      999999,
+      Math.max(1, local.nextStartNumber || 1, suggestedStartNumber || 1)
+    );
+
+    setDensity(initialDensity);
+    setStartNum(initialStart);
+    setEndNum(Math.min(999999, initialStart + initialCount - 1));
     setSheetPreviewUrl('');
+    setSheetFileName('');
+    setLastRenderedLabel('');
     setNotice('');
+    setConfirmResetHistory(false);
+
+    fetchAdminPrivateSettingsFromFirestore()
+      .then((remote) => {
+        if (cancelled || !remote) return;
+        const merged = mergeBatchPrintStates(getLocalBatchPrintState(), remote);
+        setPrintState(merged);
+        onBatchStateChange?.(merged);
+        const cloudStart = Math.min(
+          999999,
+          Math.max(1, merged.nextStartNumber || 1, suggestedStartNumber || 1)
+        );
+        if (cloudStart > initialStart) {
+          setStartNum(cloudStart);
+          setEndNum(Math.min(999999, cloudStart + initialCount - 1));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, suggestedStartNumber]);
 
-  const maxPerSheet = density === 'compact_20' ? 20 : 12;
+  const effectiveNextStart = useMemo(
+    () =>
+      Math.min(
+        999999,
+        Math.max(1, printState.nextStartNumber || 1, suggestedStartNumber || 1)
+      ),
+    [printState.nextStartNumber, suggestedStartNumber]
+  );
 
   const assignedSet = useMemo(() => {
     return new Set(
@@ -66,7 +157,7 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
   const batchIds = useMemo(() => {
     const from = Math.max(1, Math.floor(Number(startNum) || 1));
     const rawTo = Math.max(from, Math.floor(Number(endNum) || from));
-    const clampedTo = Math.min(from + maxPerSheet - 1, rawTo);
+    const clampedTo = Math.min(999999, from + maxPerSheet - 1, rawTo);
     const list: string[] = [];
     for (let n = from; n <= clampedTo; n++) {
       list.push(formatCorrelativeNumber(n));
@@ -81,21 +172,78 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
 
   if (!isOpen) return null;
 
-  const applyPreset = (from: number, targetDensity: SheetDensity) => {
+  const applyPreset = (from: number, targetDensity: SheetDensity, clearNotice = true) => {
     playChirp('click');
+    const safeFrom = Math.min(999999, Math.max(1, Math.floor(from)));
     const count = targetDensity === 'compact_20' ? 20 : 12;
     setDensity(targetDensity);
-    setStartNum(from);
-    setEndNum(from + count - 1);
-    setSheetPreviewUrl('');
-    setNotice('');
+    setStartNum(safeFrom);
+    setEndNum(Math.min(999999, safeFrom + count - 1));
+    if (clearNotice) {
+      setNotice('');
+    }
   };
 
-  const handleGenerateSheet = async (preferShare = false) => {
-    if (generating || batchIds.length === 0) return;
+  const handleResetSequence = () => {
+    playChirp('click');
+    const resetState = saveLocalBatchPrintState({
+      nextStartNumber: 1,
+      history: [],
+      updatedAt: new Date().toISOString()
+    });
+    setPrintState(resetState);
+    onBatchStateChange?.(resetState);
+    setStartNum(1);
+    setEndNum(density === 'compact_20' ? 20 : 12);
+    setConfirmResetHistory(false);
+    setNotice('Contador reiniciado al #0001. Podés empezar una nueva serie desde cero.');
+    saveAdminPrivateSettingsToFirestore({
+      nextBatchStartNumber: 1,
+      printedBatchHistory: [],
+      updatedAt: resetState.updatedAt
+    }).catch(() => {});
+  };
+
+  const handleGenerateSheet = async (
+    preferShare = false,
+    overrideBatch?: {
+      from: number;
+      to: number;
+      density: SheetDensity;
+      isReprint?: boolean;
+    }
+  ) => {
+    if (generating) return;
+
+    const targetDensity: SheetDensity = overrideBatch?.density ?? density;
+    const targetMaxPerSheet = targetDensity === 'compact_20' ? 20 : 12;
+    const targetFrom = Math.min(
+      999999,
+      Math.max(1, Math.floor(Number(overrideBatch?.from ?? startNum) || 1))
+    );
+    const rawTargetTo = Math.max(
+      targetFrom,
+      Math.floor(Number(overrideBatch?.to ?? endNum) || targetFrom)
+    );
+    const targetTo = Math.min(999999, targetFrom + targetMaxPerSheet - 1, rawTargetTo);
+
+    const idsToRender: string[] = [];
+    for (let n = targetFrom; n <= targetTo; n++) {
+      idsToRender.push(formatCorrelativeNumber(n));
+    }
+    if (idsToRender.length === 0) return;
+
+    if (overrideBatch) {
+      setDensity(targetDensity);
+      setStartNum(targetFrom);
+      setEndNum(targetTo);
+    }
+
     setGenerating(true);
     setNotice('');
-    setProgressText(`Generando ${batchIds.length} códigos QR HD…`);
+    setProgressText(
+      `${overrideBatch?.isReprint ? 'Reimprimiendo' : 'Generando'} ${idsToRender.length} códigos QR HD…`
+    );
     playChirp('click');
 
     try {
@@ -134,40 +282,48 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
       ctx.fillStyle = '#37c8ff';
       ctx.font = 'bold 24px sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('VORTEX ID · PUNTA ALTA · PLANCHA OFICIAL PARA IMPRESIÓN A4', marginX + 32, headerTop + 48);
+      ctx.fillText(
+        'VORTEX ID · PUNTA ALTA · PLANCHA OFICIAL PARA IMPRESIÓN A4',
+        marginX + 32,
+        headerTop + 48
+      );
 
-      const firstId = batchIds[0];
-      const lastId = batchIds[batchIds.length - 1];
+      const firstId = idsToRender[0];
+      const lastId = idsToRender[idsToRender.length - 1];
       ctx.fillStyle = '#ffffff';
       ctx.font = '900 38px sans-serif';
-      ctx.fillText(`Llaveros Correlativos #${firstId} al #${lastId} (${batchIds.length} unidades)`, marginX + 32, headerTop + 100);
+      ctx.fillText(
+        `Llaveros Correlativos #${firstId} al #${lastId} (${idsToRender.length} unidades)`,
+        marginX + 32,
+        headerTop + 100
+      );
 
       ctx.fillStyle = '#9db6dd';
       ctx.font = 'bold 20px monospace';
       ctx.textAlign = 'right';
       ctx.fillText(
-        density === 'compact_20' ? 'FORMATO 4×5 ESTÁNDAR' : 'FORMATO 3×4 GRANDE',
+        targetDensity === 'compact_20' ? 'FORMATO 4×5 ESTÁNDAR' : 'FORMATO 3×4 GRANDE',
         W - marginX - 32,
         headerTop + 98
       );
 
       // Grid layout
-      const cols = density === 'compact_20' ? 4 : 3;
-      const rows = density === 'compact_20' ? 5 : 4;
+      const cols = targetDensity === 'compact_20' ? 4 : 3;
+      const rows = targetDensity === 'compact_20' ? 5 : 4;
       const gridTop = headerTop + headerHeight + 36;
       const footerReserve = 66;
       const gridBottom = H - footerReserve;
-      const gapX = density === 'compact_20' ? 24 : 32;
-      const gapY = density === 'compact_20' ? 24 : 30;
+      const gapX = targetDensity === 'compact_20' ? 24 : 32;
+      const gapY = targetDensity === 'compact_20' ? 24 : 30;
 
       const cellW = Math.floor((W - marginX * 2 - gapX * (cols - 1)) / cols);
       const cellH = Math.floor((gridBottom - gridTop - gapY * (rows - 1)) / rows);
 
       // Generate QR images sequentially in small chunks so UI stays responsive
       const qrSize = Math.min(cellW - 44, cellH - 122);
-      for (let i = 0; i < batchIds.length; i++) {
-        const keyId = batchIds[i];
-        setProgressText(`Renderizando llavero #${keyId} (${i + 1}/${batchIds.length})…`);
+      for (let i = 0; i < idsToRender.length; i++) {
+        const keyId = idsToRender[i];
+        setProgressText(`Renderizando llavero #${keyId} (${i + 1}/${idsToRender.length})…`);
         const url = generateCorrelativeUrl(keyId);
         const qrDataUrl = await generateVortexQrDataUrl(url, {
           width: 340,
@@ -197,7 +353,7 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
         ctx.restore();
 
         // Top mini red/navy emergency header band inside each keychain card
-        const bandH = density === 'compact_20' ? 42 : 50;
+        const bandH = targetDensity === 'compact_20' ? 42 : 50;
         ctx.fillStyle = '#071430';
         ctx.beginPath();
         ctx.roundRect(x + 8, y + 8, cellW - 16, bandH, [12, 12, 6, 6]);
@@ -209,7 +365,7 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
         ctx.fill();
 
         ctx.fillStyle = '#ffffff';
-        ctx.font = `900 ${density === 'compact_20' ? 18 : 22}px sans-serif`;
+        ctx.font = `900 ${targetDensity === 'compact_20' ? 18 : 22}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.fillText('VORTEX ID · SOS', x + cellW / 2 + 6, y + 8 + bandH / 2 + 6);
 
@@ -221,15 +377,19 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
         }
 
         // Bottom ID Number Pill
-        const labelY = qrY + qrSize + (density === 'compact_20' ? 30 : 38);
+        const labelY = qrY + qrSize + (targetDensity === 'compact_20' ? 30 : 38);
         ctx.fillStyle = '#071430';
-        ctx.font = `900 ${density === 'compact_20' ? 30 : 38}px monospace`;
+        ctx.font = `900 ${targetDensity === 'compact_20' ? 30 : 38}px monospace`;
         ctx.textAlign = 'center';
         ctx.fillText(`#${keyId}`, x + cellW / 2, labelY);
 
         ctx.fillStyle = '#475569';
-        ctx.font = `bold ${density === 'compact_20' ? 13 : 15}px sans-serif`;
-        ctx.fillText('ESCANEAR ANTE EMERGENCIA', x + cellW / 2, labelY + (density === 'compact_20' ? 20 : 25));
+        ctx.font = `bold ${targetDensity === 'compact_20' ? 13 : 15}px sans-serif`;
+        ctx.fillText(
+          'ESCANEAR ANTE EMERGENCIA',
+          x + cellW / 2,
+          labelY + (targetDensity === 'compact_20' ? 20 : 25)
+        );
       }
 
       // Bottom A4 cut/print instructions
@@ -247,23 +407,62 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
       const result = await safeDownloadPng(canvas, fileName, {
         preferShare,
         shareTitle: `Plancha Llaveros Vortex ID #${firstId}-#${lastId}`,
-        shareText: `Plancha A4 lista para imprimir (${batchIds.length} llaveros)`
+        shareText: `Plancha A4 lista para imprimir (${idsToRender.length} llaveros)`
       });
 
       setSheetFileName(fileName);
+      setLastRenderedLabel(`#${firstId} al #${lastId} (${idsToRender.length} u.)`);
       if (result.previewUrl || result.blobUrl) {
         setSheetPreviewUrl(result.previewUrl || result.blobUrl);
       }
 
+      // Record this printed sheet in local & cloud history and auto-advance cursor
+      const updatedState = recordPrintedBatchLocal({
+        from: targetFrom,
+        to: targetTo,
+        density: targetDensity
+      });
+      setPrintState(updatedState);
+      onBatchStateChange?.(updatedState);
+
+      saveAdminPrivateSettingsToFirestore({
+        nextBatchStartNumber: updatedState.nextStartNumber,
+        printedBatchHistory: updatedState.history,
+        updatedAt: updatedState.updatedAt
+      }).catch(() => {});
+
+      const nextSuggestedStart = Math.min(
+        999999,
+        Math.max(updatedState.nextStartNumber, targetTo + 1)
+      );
+      const nextSuggestedEnd = Math.min(999999, nextSuggestedStart + targetMaxPerSheet - 1);
+      const wasOlderReprint =
+        Boolean(overrideBatch?.isReprint) || targetTo + 1 < updatedState.nextStartNumber;
+
+      if (autoAdvance && targetTo < 999999) {
+        setStartNum(nextSuggestedStart);
+        setEndNum(nextSuggestedEnd);
+      }
+
       if (result.ok) {
         playChirp('success');
+      }
+
+      const nextRangeLabel = `#${formatCorrelativeNumber(nextSuggestedStart)} al #${formatCorrelativeNumber(nextSuggestedEnd)}`;
+      const currentRangeLabel = `#${firstId} al #${lastId}`;
+
+      if (autoAdvance && targetTo < 999999) {
         setNotice(
-          result.isInIframe
-            ? `✔ Plancha A4 generada (#${firstId} al #${lastId}). Si la vista previa bloquea la descarga automática, tocá "Guardar PNG" debajo de la imagen.`
-            : `✔ Plancha A4 descargada (${fileName}) con ${batchIds.length} llaveros listos para imprimir.`
+          wasOlderReprint
+            ? `✔ Reimpresión lista (${currentRangeLabel}). Tu próxima hoja nueva sigue preparada en ${nextRangeLabel}.`
+            : `✔ Plancha ${currentRangeLabel} generada. El lote avanzó automáticamente a ${nextRangeLabel} para la siguiente hoja.`
         );
       } else {
-        setNotice('Plancha generada: mantené presionada la imagen o tocá "Guardar PNG ahora" abajo.');
+        setNotice(
+          result.isInIframe
+            ? `✔ Plancha A4 generada (${currentRangeLabel}). Tocá "Guardar PNG" debajo de la imagen para guardarla.`
+            : `✔ Plancha A4 descargada (${fileName}) con ${idsToRender.length} llaveros listos para imprimir.`
+        );
       }
     } catch {
       setNotice('Ocurrió un error al generar la plancha. Probá con un rango más corto.');
@@ -271,6 +470,22 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
       setGenerating(false);
       setProgressText('');
     }
+  };
+
+  const handleLoadHistoryEntry = (entry: PrintedBatchEntry) => {
+    playChirp('click');
+    setDensity(entry.density);
+    setStartNum(entry.from);
+    setEndNum(entry.to);
+    setNotice(
+      `Rango #${formatCorrelativeNumber(entry.from)} al #${formatCorrelativeNumber(entry.to)} cargado para editar o reimprimir.`
+    );
+  };
+
+  const handleStepBackward = () => {
+    const step = maxPerSheet;
+    const prevFrom = Math.max(1, startNum - step);
+    applyPreset(prevFrom, density);
   };
 
   const modalContent = (
@@ -292,7 +507,7 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
                 Plancha A4 de Llaveros QR por Lote
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                Generá una sola hoja lista para imprimir y recortar con códigos correlativos
+                Avanza automáticamente hoja por hoja y guarda historial para reimprimir en 1 clic
               </p>
             </div>
           </div>
@@ -313,14 +528,23 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
           </span>
           <button
             type="button"
-            onClick={() => applyPreset(Math.max(1, suggestedStartNumber), 'compact_20')}
+            onClick={() => applyPreset(effectiveNextStart, density)}
             className="px-2.5 py-1 rounded-lg bg-cyan-50 dark:bg-cyan-500/15 hover:bg-cyan-100 dark:hover:bg-cyan-500/25 border border-cyan-400/50 text-[11px] font-semibold text-cyan-800 dark:text-cyan-200 inline-flex items-center gap-1 transition"
           >
             <Sparkles className="w-3 h-3" />
             <span>
-              Siguientes 20 libres (#{formatCorrelativeNumber(suggestedStartNumber)} al #
-              {formatCorrelativeNumber(suggestedStartNumber + 19)})
+              Siguiente hoja (#{formatCorrelativeNumber(effectiveNextStart)} al #
+              {formatCorrelativeNumber(Math.min(999999, effectiveNextStart + maxPerSheet - 1))})
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={handleStepBackward}
+            disabled={startNum <= 1}
+            className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-[#080D18] hover:bg-slate-200 dark:hover:bg-[#131C30] border border-slate-200 dark:border-[#1C2A45] text-[11px] font-medium text-slate-700 dark:text-slate-300 inline-flex items-center gap-1 transition disabled:opacity-40"
+          >
+            <ChevronLeft className="w-3 h-3" />
+            <span>Anterior (-{maxPerSheet})</span>
           </button>
           <button
             type="button"
@@ -331,10 +555,10 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
           </button>
           <button
             type="button"
-            onClick={() => applyPreset(Math.max(1, suggestedStartNumber), 'large_12')}
+            onClick={() => applyPreset(effectiveNextStart, 'large_12')}
             className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#080D18] hover:bg-slate-200 dark:hover:bg-[#131C30] border border-slate-200 dark:border-[#1C2A45] text-[11px] font-medium text-slate-700 dark:text-slate-300 transition"
           >
-            12 grandes (#{formatCorrelativeNumber(suggestedStartNumber)}+)
+            12 grandes (#{formatCorrelativeNumber(effectiveNextStart)}+)
           </button>
         </div>
 
@@ -350,9 +574,9 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
               max={999999}
               value={startNum}
               onChange={(e) => {
-                const v = Math.max(1, Number(e.target.value) || 1);
+                const v = Math.min(999999, Math.max(1, Number(e.target.value) || 1));
                 setStartNum(v);
-                if (endNum < v) setEndNum(v + maxPerSheet - 1);
+                setEndNum(Math.min(999999, v + maxPerSheet - 1));
               }}
               className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-cyan-400"
             />
@@ -365,11 +589,11 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
             <input
               type="number"
               min={startNum}
-              max={startNum + maxPerSheet - 1}
+              max={Math.min(999999, startNum + maxPerSheet - 1)}
               value={endNum}
               onChange={(e) => {
                 const v = Math.max(startNum, Number(e.target.value) || startNum);
-                setEndNum(Math.min(startNum + maxPerSheet - 1, v));
+                setEndNum(Math.min(999999, startNum + maxPerSheet - 1, v));
               }}
               className="w-full py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-slate-900 dark:text-white focus:outline-none focus:border-cyan-400"
             />
@@ -384,7 +608,7 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
                 type="button"
                 onClick={() => {
                   setDensity('compact_20');
-                  setEndNum(Math.min(startNum + 19, Math.max(endNum, startNum + 19)));
+                  setEndNum(Math.min(999999, startNum + 19));
                 }}
                 className={`py-2 px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition ${
                   density === 'compact_20'
@@ -399,7 +623,7 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
                 type="button"
                 onClick={() => {
                   setDensity('large_12');
-                  setEndNum(Math.min(startNum + 11, endNum));
+                  setEndNum(Math.min(999999, startNum + 11));
                 }}
                 className={`py-2 px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition ${
                   density === 'large_12'
@@ -414,24 +638,45 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
           </div>
         </div>
 
-        {/* Summary chip */}
-        <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div>
-            <span className="text-slate-600 dark:text-slate-400">Se armarán </span>
-            <strong className="font-mono text-sky-700 dark:text-cyan-300">
-              {batchIds.length} llaveros
-            </strong>
-            <span className="text-slate-600 dark:text-slate-400">
-              {' '}
-              (del <strong className="font-mono">#{batchIds[0]}</strong> al{' '}
-              <strong className="font-mono">#{batchIds[batchIds.length - 1]}</strong>)
-            </span>
+        {/* Summary chip + auto-advance toggle */}
+        <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-slate-600 dark:text-slate-400">Hoja lista para generar: </span>
+              <strong className="font-mono text-sky-700 dark:text-cyan-300">
+                {batchIds.length} llaveros
+              </strong>
+              <span className="text-slate-600 dark:text-slate-400">
+                {' '}
+                (del <strong className="font-mono">#{batchIds[0]}</strong> al{' '}
+                <strong className="font-mono">#{batchIds[batchIds.length - 1]}</strong>)
+              </span>
+            </div>
+            {overlapCount > 0 && (
+              <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                Aviso: {overlapCount} ya están asignados en el padrón
+              </span>
+            )}
           </div>
-          {overlapCount > 0 && (
-            <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
-              Aviso: {overlapCount} ya están asignados en el padrón
+
+          <label className="flex items-center gap-2 cursor-pointer select-none pt-1 border-t border-slate-200/80 dark:border-[#1C2A45]">
+            <input
+              type="checkbox"
+              checked={autoAdvance}
+              onChange={(e) => setAutoAdvance(e.target.checked)}
+              className="rounded border-cyan-500 text-cyan-500 focus:ring-cyan-400"
+            />
+            <span className="text-[11px] text-slate-700 dark:text-slate-300 flex items-center gap-1 flex-wrap">
+              <span>Avanzar automáticamente a</span>
+              <strong className="font-mono text-sky-700 dark:text-cyan-300">
+                #{formatCorrelativeNumber(Math.min(999999, Number(batchIds[batchIds.length - 1]) + 1))} al #
+                {formatCorrelativeNumber(
+                  Math.min(999999, Number(batchIds[batchIds.length - 1]) + maxPerSheet)
+                )}
+              </strong>
+              <span>después de generar esta plancha</span>
             </span>
-          )}
+          </label>
         </div>
 
         {/* Actions */}
@@ -443,7 +688,11 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
             className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-md active:scale-95 transition disabled:opacity-60"
           >
             <Download className="w-4 h-4" />
-            <span>{generating ? progressText || 'Armando plancha…' : 'Descargar Plancha A4 (PNG HD)'}</span>
+            <span>
+              {generating
+                ? progressText || 'Armando plancha…'
+                : `Descargar Plancha #${batchIds[0]}–#${batchIds[batchIds.length - 1]}`}
+            </span>
           </button>
 
           <button
@@ -466,10 +715,15 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
 
         {sheetPreviewUrl && (
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#05080F] border border-cyan-400/50 space-y-2.5 text-center">
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="font-mono font-semibold text-sky-700 dark:text-cyan-300 truncate">
-                {sheetFileName}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="text-left min-w-0">
+                <span className="block text-[10px] uppercase tracking-wider font-bold text-emerald-600 dark:text-emerald-400">
+                  Plancha generada {lastRenderedLabel ? `· ${lastRenderedLabel}` : ''}
+                </span>
+                <span className="block font-mono font-semibold text-sky-700 dark:text-cyan-300 truncate">
+                  {sheetFileName}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => safeDownloadPng(sheetPreviewUrl, sheetFileName)}
@@ -479,7 +733,7 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
                 <span>Guardar PNG</span>
               </button>
             </div>
-            <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-200 dark:border-[#1C2A45] bg-white p-2 flex justify-center">
+            <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 dark:border-[#1C2A45] bg-white p-2 flex justify-center">
               <img
                 src={sheetPreviewUrl}
                 alt={sheetFileName}
@@ -488,6 +742,112 @@ export const KeychainBatchSheetModal: React.FC<KeychainBatchSheetModalProps> = (
             </div>
           </div>
         )}
+
+        {/* Printed Batch History & 1-click Reprint */}
+        <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080D18] border border-slate-200 dark:border-[#1C2A45] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+              <History className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+              <span>Planchas impresas / Reimprimir si falló la hoja</span>
+            </div>
+
+            {printState.history.length > 0 && !confirmResetHistory && (
+              <button
+                type="button"
+                onClick={() => setConfirmResetHistory(true)}
+                className="text-[11px] font-medium text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 underline"
+              >
+                Reiniciar contador
+              </button>
+            )}
+
+            {confirmResetHistory && (
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <span className="text-rose-600 dark:text-rose-400 font-semibold">¿Volver a #0001?</span>
+                <button
+                  type="button"
+                  onClick={handleResetSequence}
+                  className="px-2 py-0.5 rounded bg-rose-600 text-white font-bold"
+                >
+                  Sí, reiniciar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetHistory(false)}
+                  className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+              </div>
+            )}
+          </div>
+
+          {printState.history.length === 0 ? (
+            <p className="text-[11px] text-slate-600 dark:text-slate-400">
+              Todavía no generaste planchas desde este historial. Cuando descargues la primera (#0001 al #0020), pasará sola a #0021 y quedará guardada acá para reimprimir en 1 clic ante cualquier inconveniente.
+            </p>
+          ) : (
+            <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
+              {printState.history.map((entry) => {
+                const fromLabel = formatCorrelativeNumber(entry.from);
+                const toLabel = formatCorrelativeNumber(entry.to);
+                const when = formatShortDateTime(entry.printedAt);
+                return (
+                  <div
+                    key={entry.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono font-bold text-slate-900 dark:text-white">
+                          #{fromLabel} al #{toLabel}
+                        </span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-500/15 text-sky-700 dark:text-cyan-300 border border-cyan-400/40">
+                          {entry.count} u. · {entry.density === 'compact_20' ? '4×5' : '3×4'}
+                        </span>
+                        {when && (
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {when}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={generating}
+                        onClick={() => handleLoadHistoryEntry(entry)}
+                        className="px-2 py-1 rounded-md bg-slate-100 dark:bg-[#0B111E] hover:bg-slate-200 dark:hover:bg-[#131C30] border border-slate-200 dark:border-[#1C2A45] text-[11px] font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1 transition disabled:opacity-50"
+                        title="Cargar este rango en los campos"
+                      >
+                        <ArrowRight className="w-3 h-3" />
+                        <span>Cargar</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={generating}
+                        onClick={() =>
+                          handleGenerateSheet(false, {
+                            from: entry.from,
+                            to: entry.to,
+                            density: entry.density,
+                            isReprint: true
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-[11px] font-bold text-amber-800 dark:text-amber-300 inline-flex items-center gap-1 transition disabled:opacity-50"
+                        title={`Reimprimir plancha #${fromLabel} al #${toLabel}`}
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reimprimir</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

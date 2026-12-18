@@ -14,6 +14,10 @@ import { User } from 'firebase/auth';
 import { db, auth, handleFirestoreError, OperationType } from './firebase';
 import { MedicalRecord } from '../utils/medicalData';
 import type { AuthorizedDeviceEntry } from '../utils/adminDevices';
+import {
+  type PrintedBatchEntry,
+  sanitizePrintedBatchHistory
+} from '../utils/batchPrintHistory';
 
 export interface UserProfileData {
   userId: string;
@@ -535,6 +539,8 @@ export async function savePublicSystemSettingsToFirestore(
 export interface AdminPrivateSettings {
   activationCodePlain?: string;
   authorizedDevices?: AuthorizedDeviceEntry[];
+  nextBatchStartNumber?: number;
+  printedBatchHistory?: PrintedBatchEntry[];
   updatedAt: string;
 }
 
@@ -559,7 +565,7 @@ function sanitizeAuthorizedDevicesList(list?: unknown): AuthorizedDeviceEntry[] 
 }
 
 /**
- * Fetches admin-only private settings (plaintext activation code & authorized device list) from Firestore.
+ * Fetches admin-only private settings (plaintext activation code, authorized devices & batch print history) from Firestore.
  * Only succeeds when authenticated as Google Admin (omlupa@gmail.com).
  */
 export async function fetchAdminPrivateSettingsFromFirestore(): Promise<AdminPrivateSettings | null> {
@@ -574,9 +580,20 @@ export async function fetchAdminPrivateSettingsFromFirestore(): Promise<AdminPri
           ? data.activationCodePlain.trim().toUpperCase()
           : undefined;
       const devices = sanitizeAuthorizedDevicesList(data?.authorizedDevices);
+      const nextBatchNum =
+        typeof data?.nextBatchStartNumber === 'number' &&
+        Number.isFinite(data.nextBatchStartNumber) &&
+        data.nextBatchStartNumber >= 1
+          ? Math.min(999999, Math.floor(data.nextBatchStartNumber))
+          : undefined;
+      const batchHistory = Array.isArray(data?.printedBatchHistory)
+        ? sanitizePrintedBatchHistory(data.printedBatchHistory)
+        : undefined;
       return {
         activationCodePlain: cleanCode,
         authorizedDevices: devices,
+        nextBatchStartNumber: nextBatchNum,
+        printedBatchHistory: batchHistory,
         updatedAt: typeof data?.updatedAt === 'string' ? data.updatedAt : ''
       };
     }
@@ -587,7 +604,7 @@ export async function fetchAdminPrivateSettingsFromFirestore(): Promise<AdminPri
 }
 
 /**
- * Saves admin-only private settings (activation code and/or authorized devices list) to Firestore.
+ * Saves admin-only private settings (activation code, authorized devices, and batch print cursor/history) to Firestore.
  */
 export async function saveAdminPrivateSettingsToFirestore(
   settings: AdminPrivateSettings
@@ -624,9 +641,27 @@ export async function saveAdminPrivateSettingsToFirestore(
         ? sanitizeAuthorizedDevicesList(settings.authorizedDevices)
         : sanitizeAuthorizedDevicesList(existingData.authorizedDevices);
 
+    const rawNextBatch =
+      settings.nextBatchStartNumber !== undefined
+        ? settings.nextBatchStartNumber
+        : existingData.nextBatchStartNumber;
+    const nextBatchStartNumber =
+      typeof rawNextBatch === 'number' && Number.isFinite(rawNextBatch) && rawNextBatch >= 1
+        ? Math.min(999999, Math.floor(rawNextBatch))
+        : undefined;
+
+    const batchHistory =
+      settings.printedBatchHistory !== undefined
+        ? sanitizePrintedBatchHistory(settings.printedBatchHistory)
+        : Array.isArray(existingData.printedBatchHistory)
+          ? sanitizePrintedBatchHistory(existingData.printedBatchHistory)
+          : undefined;
+
     const payload = stripUndefinedFields({
       activationCodePlain: cleanCode && cleanCode.length >= 3 ? cleanCode : undefined,
       authorizedDevices: devices,
+      nextBatchStartNumber,
+      printedBatchHistory: batchHistory,
       updatedAt: String(settings.updatedAt || new Date().toISOString()).slice(0, 64)
     });
 
