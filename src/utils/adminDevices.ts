@@ -27,7 +27,7 @@ export function normalizeDeviceCode(raw?: string): string {
   return cleaned.slice(0, 32);
 }
 
-function generateRandomDeviceCode(): string {
+export function generateNewDeviceCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const bytes = new Uint8Array(8);
   if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
@@ -44,6 +44,19 @@ function generateRandomDeviceCode(): string {
   return `VX-${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
 }
 
+export function setLocalDeviceCode(code: string): string {
+  const normalized = normalizeDeviceCode(code);
+  if (!normalized || normalized.length < 6) return '';
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(LOCAL_DEVICE_CODE_KEY, normalized);
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return normalized;
+}
+
 export function getOrCreateLocalDeviceCode(): string {
   if (typeof window === 'undefined') return 'VX-0000-0000';
   try {
@@ -51,11 +64,11 @@ export function getOrCreateLocalDeviceCode(): string {
     if (existing && existing.length >= 6) {
       return existing;
     }
-    const created = generateRandomDeviceCode();
+    const created = generateNewDeviceCode();
     localStorage.setItem(LOCAL_DEVICE_CODE_KEY, created);
     return created;
   } catch {
-    return generateRandomDeviceCode();
+    return generateNewDeviceCode();
   }
 }
 

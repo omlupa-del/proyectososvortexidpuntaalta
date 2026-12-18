@@ -72,7 +72,12 @@ import {
   isDeviceAuthorizedInConfig,
   SystemConfig
 } from './utils/systemConfig';
-import { getCurrentDeviceHash } from './utils/adminDevices';
+import {
+  getCurrentDeviceHash,
+  hashDeviceCode,
+  normalizeDeviceCode,
+  setLocalDeviceCode
+} from './utils/adminDevices';
 import { MercadoPagoReturnFeedback } from './components/MembershipGateCard';
 import { subscribeToActiveCall, ActiveCall, closeActiveCall, playChirp } from './utils/callHandler';
 import {
@@ -175,9 +180,17 @@ export default function App() {
     }
   });
   const [systemConfig, setSystemConfig] = useState<SystemConfig>(getStoredSystemConfig());
+  const [systemConfigLoadedFromCloud, setSystemConfigLoadedFromCloud] = useState<boolean>(false);
   const [currentDeviceHash, setCurrentDeviceHash] = useState<string>('');
+  const [pendingDevicePassCode, setPendingDevicePassCode] = useState<string>('');
+  const [pendingUrlControlOpen, setPendingUrlControlOpen] = useState<boolean>(false);
   const [citizenPreviewMode, setCitizenPreviewMode] = useState<boolean>(false);
   const isDeviceAuthorized = isDeviceAuthorizedInConfig(systemConfig, currentDeviceHash);
+  const canOpenMissionControl =
+    systemConfig.strictDeviceAccess === false ||
+    isAdmin ||
+    isDeviceAuthorized ||
+    operatorSessionActive;
   const showOperatorHud = (isAdmin || operatorSessionActive) && !citizenPreviewMode;
 
   useEffect(() => {
@@ -199,6 +212,43 @@ export default function App() {
       } catch {}
     }
   }, [systemConfig.strictDeviceAccess, currentDeviceHash, isAdmin, isDeviceAuthorized, operatorSessionActive]);
+
+  useEffect(() => {
+    if (!pendingDevicePassCode) return;
+    let cancelled = false;
+    hashDeviceCode(pendingDevicePassCode)
+      .then((candidateHash) => {
+        if (cancelled) return;
+        if (candidateHash && isDeviceAuthorizedInConfig(systemConfig, candidateHash)) {
+          setLocalDeviceCode(pendingDevicePassCode);
+          setCurrentDeviceHash(candidateHash);
+          setPendingDevicePassCode('');
+          playChirp('success');
+          setIsSystemControlOpen(true);
+        } else if (systemConfigLoadedFromCloud) {
+          setPendingDevicePassCode('');
+        }
+      })
+      .catch(() => {
+        if (!cancelled && systemConfigLoadedFromCloud) setPendingDevicePassCode('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingDevicePassCode, systemConfig, systemConfigLoadedFromCloud]);
+
+  useEffect(() => {
+    if (!pendingUrlControlOpen) return;
+    if (canOpenMissionControl) {
+      setIsSystemControlOpen(true);
+      setPendingUrlControlOpen(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setPendingUrlControlOpen(false);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [pendingUrlControlOpen, canOpenMissionControl]);
   const [isPushModalOpen, setIsPushModalOpen] = useState<boolean>(false);
   const [isWelcomeModalOpen, setIsWelcomeModalOpen] = useState<boolean>(false);
   const [welcomeContext, setWelcomeContext] = useState<WelcomeContext>('default');
@@ -495,6 +545,18 @@ export default function App() {
     let installQueryTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const searchParams = new URLSearchParams(window.location.search);
+      const rawEquipoClave = searchParams.get('equipo_clave');
+      if (rawEquipoClave) {
+        const cleanPass = normalizeDeviceCode(rawEquipoClave);
+        searchParams.delete('equipo_clave');
+        const cleanQuery = searchParams.toString();
+        const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', cleanUrl);
+        if (cleanPass && cleanPass.length >= 6) {
+          setPendingDevicePassCode(cleanPass);
+        }
+      }
+
       if (searchParams.get('instalar') === '1' && !isStandaloneLaunch) {
         const ua = window.navigator.userAgent.toLowerCase();
         const isIosUa = /iphone|ipad|ipod/.test(ua);
@@ -660,6 +722,7 @@ export default function App() {
 
     fetchSystemConfig().then((cfg) => {
       setSystemConfig(cfg);
+      setSystemConfigLoadedFromCloud(true);
     });
 
     let lastConfigRefreshAt = Date.now();
@@ -870,7 +933,7 @@ export default function App() {
           urlParams.get('admin') === '1' ||
           window.location.hash === '#control';
         if (wantsControl) {
-          setIsSystemControlOpen(true);
+          setPendingUrlControlOpen(true);
           if (urlParams.has('cmd') || urlParams.has('admin')) {
             urlParams.delete('cmd');
             urlParams.delete('admin');
@@ -1374,8 +1437,8 @@ export default function App() {
         <>
           {/* Compact Top Command Bar */}
           <Header
-            onOpenCommand={() => setIsSystemControlOpen(true)}
-            showCommandButton={isAdmin || isDeviceAuthorized || operatorSessionActive}
+            onOpenCommand={canOpenMissionControl ? () => setIsSystemControlOpen(true) : undefined}
+            showCommandButton={canOpenMissionControl}
             onInstallApp={handleQuickInstallOrOpenModal}
             isInstallable={isInstallable}
             isInstalled={isInstalled}
@@ -2389,7 +2452,7 @@ export default function App() {
 
       {/* Centro de Control General del Sistema (Acceso exclusivo Operador) */}
       <SystemControlModal
-        isOpen={isSystemControlOpen}
+        isOpen={isSystemControlOpen && canOpenMissionControl}
         onClose={() => setIsSystemControlOpen(false)}
         onConfigSaved={(cfg) => setSystemConfig(cfg)}
         onUnlocked={() => {

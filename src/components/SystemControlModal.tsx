@@ -43,7 +43,8 @@ import {
   Monitor,
   ShieldAlert,
   Plus,
-  LogIn
+  LogIn,
+  Link2
 } from 'lucide-react';
 import { ColegioDutyImporterModal, ColegioEmailDraftInput } from './ColegioDutyImporterModal';
 import { MissionDutySchedulePanel } from './MissionDutySchedulePanel';
@@ -68,11 +69,13 @@ import {
   clearAdminSessionToken,
   isDeviceAuthorizedInConfig,
   syncAuthorizedDevicesFromCloud,
-  saveAuthorizedDevicesList
+  saveAuthorizedDevicesList,
+  getEffectiveOrigin
 } from '../utils/systemConfig';
 import {
   AuthorizedDeviceEntry,
   AdminDeviceType,
+  generateNewDeviceCode,
   getOrCreateLocalDeviceCode,
   getCurrentDeviceHash,
   detectLocalDeviceInfo,
@@ -266,6 +269,14 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   const [newDeviceCodeInput, setNewDeviceCodeInput] = useState<string>('');
   const [newDeviceLabelInput, setNewDeviceLabelInput] = useState<string>('');
   const [newDeviceTypeInput, setNewDeviceTypeInput] = useState<AdminDeviceType>('pc');
+  const [passDeviceLabelInput, setPassDeviceLabelInput] = useState<string>('');
+  const [passDeviceTypeInput, setPassDeviceTypeInput] = useState<AdminDeviceType>('pc');
+  const [generatedPassLink, setGeneratedPassLink] = useState<{
+    label: string;
+    code: string;
+    url: string;
+  } | null>(null);
+  const [copiedPassLink, setCopiedPassLink] = useState<boolean>(false);
   const [savingDevices, setSavingDevices] = useState<boolean>(false);
   const [deviceSectionFeedback, setDeviceSectionFeedback] = useState<{
     kind: 'ok' | 'warn' | 'err';
@@ -725,6 +736,45 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     playChirp('click');
     const remaining = authorizedDevices.filter((d) => d.hash !== hashToRemove);
     await persistDevicesUpdate(remaining, config.strictDeviceAccess !== false);
+  };
+
+  const handleGenerateDevicePassLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = passDeviceLabelInput.trim().slice(0, 80) || (passDeviceTypeInput === 'pc' ? 'PC Designada' : 'Celular Designado');
+    const code = generateNewDeviceCode();
+    const hash = await hashDeviceCode(code);
+    if (!hash) {
+      setDeviceSectionFeedback({ kind: 'err', text: 'No se pudo generar el pase seguro.' });
+      return;
+    }
+
+    const entry: AuthorizedDeviceEntry = {
+      code,
+      hash,
+      label,
+      deviceType: passDeviceTypeInput,
+      addedAt: new Date().toISOString()
+    };
+    const existingFiltered = authorizedDevices.filter((d) => d.hash !== hash);
+    const res = await persistDevicesUpdate(
+      [entry, ...existingFiltered],
+      config.strictDeviceAccess !== false
+    );
+
+    if (res) {
+      const baseUrl =
+        config.customDomain && config.customDomain.trim().startsWith('http')
+          ? config.customDomain.trim().replace(/\/+$/, '')
+          : typeof window !== 'undefined' &&
+              window.location.origin.startsWith('http') &&
+              !window.location.origin.includes('aistudio.google.com')
+            ? window.location.origin
+            : getEffectiveOrigin();
+      const url = `${baseUrl}/?equipo_clave=${encodeURIComponent(code)}`;
+      setGeneratedPassLink({ label, code, url });
+      setCopiedPassLink(false);
+      setPassDeviceLabelInput('');
+    }
   };
 
   const handleRefreshDeviceAuthCheck = async () => {
@@ -2399,7 +2449,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                     </div>
 
                     <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Solo tu celular, tu PC y las PCs que designes acá podrán ver e ingresar la clave de Control de Misión. Si cambiás de celular o de número, iniciá sesión con tu Google Admin (<strong>omlupa@gmail.com</strong>) en el nuevo teléfono para autorizarlo y quitar el anterior.
+                      En cualquier celular o PC que <strong>no</strong> esté autorizado, tocar 5 veces el logo <strong>no abrirá nada</strong> ni mostrará el acceso. Si cambiás de celular o de número, iniciá sesión arriba con tu Google Admin (<strong>omlupa@gmail.com</strong>) en el nuevo equipo para habilitarlo; y para otra PC sin abrir Gmail allá, generá un enlace de pase abajo.
                     </p>
 
                     {/* Current Device Card */}
@@ -2502,13 +2552,89 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                       )}
                     </div>
 
-                    {/* Add another PC or replacement phone by Device Code */}
+                    {/* 1-click Pass Link Generator for another PC without Gmail */}
+                    <form
+                      onSubmit={handleGenerateDevicePassLink}
+                      className="pt-3 border-t border-slate-200 dark:border-[#1C2A45] space-y-2.5"
+                    >
+                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                        <Link2 className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                        <span>Designar otra PC o celular con Enlace de Pase (sin abrir Gmail allá):</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_110px_auto] gap-2">
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={passDeviceLabelInput}
+                          onChange={(e) => setPassDeviceLabelInput(e.target.value)}
+                          placeholder="Nombre (ej: PC Mostrador o Notebook)"
+                          className="py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                        />
+                        <select
+                          value={passDeviceTypeInput}
+                          onChange={(e) => setPassDeviceTypeInput(e.target.value as AdminDeviceType)}
+                          className="py-2 px-2 rounded-lg bg-slate-50 dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                        >
+                          <option value="pc">PC</option>
+                          <option value="mobile">Celular</option>
+                        </select>
+                        <button
+                          type="submit"
+                          disabled={savingDevices}
+                          className="py-2 px-3.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition shrink-0 disabled:opacity-50"
+                        >
+                          <Link2 className="w-3.5 h-3.5" />
+                          <span>Crear enlace de pase</span>
+                        </button>
+                      </div>
+
+                      {generatedPassLink && (
+                        <div className="p-3 rounded-xl bg-cyan-50 dark:bg-cyan-950/40 border border-cyan-400/60 space-y-2 text-xs">
+                          <div className="font-semibold text-sky-900 dark:text-cyan-200">
+                            Pase listo para <strong>{generatedPassLink.label}</strong> ({generatedPassLink.code})
+                          </div>
+                          <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
+                            Abrí este enlace <strong>una sola vez</strong> en la PC o celular que querés designar para que queden habilitados los 5 toques y la clave PIN:
+                          </p>
+                          <div className="p-2 rounded-lg bg-white dark:bg-[#05080F] border border-slate-200 dark:border-[#1C2A45] font-mono text-[11px] text-slate-800 dark:text-cyan-200 break-all select-all">
+                            {generatedPassLink.url}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(generatedPassLink.url).then(() => {
+                                  setCopiedPassLink(true);
+                                  playChirp('click');
+                                  setTimeout(() => setCopiedPassLink(false), 2500);
+                                });
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[11px] inline-flex items-center gap-1.5 transition"
+                            >
+                              {copiedPassLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                              <span>{copiedPassLink ? 'Enlace copiado' : 'Copiar enlace'}</span>
+                            </button>
+                            <a
+                              href={`https://wa.me/?text=${encodeURIComponent(`Pase de acceso Vortex ID (${generatedPassLink.label}): ${generatedPassLink.url}`)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] inline-flex items-center gap-1.5 transition"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>Enviar por WhatsApp</span>
+                            </a>
+                          </div>
+                        </div>
+                      )}
+                    </form>
+
+                    {/* Optional manual Device Code entry */}
                     <form
                       onSubmit={handleAddDeviceByCode}
                       className="pt-3 border-t border-slate-200 dark:border-[#1C2A45] space-y-2.5"
                     >
-                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        Designar otra PC o celular por su Código de Equipo:
+                      <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        ¿Ya tenés un Código de Equipo manualmente? Pegalo acá:
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_110px_auto] gap-2">
                         <input
@@ -2538,7 +2664,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                         <button
                           type="submit"
                           disabled={savingDevices}
-                          className="py-2 px-3.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition shrink-0 disabled:opacity-50"
+                          className="py-2 px-3.5 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition shrink-0 disabled:opacity-50"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Autorizar</span>
