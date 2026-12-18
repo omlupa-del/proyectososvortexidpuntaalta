@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import confetti from 'canvas-confetti';
 import {
@@ -51,6 +51,7 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
   hasMedicalData = false
 }) => {
   const [isPlayingVoice, setIsPlayingVoice] = useState<boolean>(false);
+  const backdropRef = useRef<HTMLDivElement>(null);
 
   const effectiveContext: WelcomeContext =
     welcomeContext !== 'default'
@@ -70,7 +71,12 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
       return;
     }
 
-    // Ensure background ambient synthesizer never lingers from earlier sessions
+    // Always start scroll cleanly at top on mobile screens
+    if (backdropRef.current) {
+      backdropRef.current.scrollTop = 0;
+    }
+
+    // Ensure background ambient synthesizer never lingers
     welcomeMusic.stop();
 
     const fireCelebration = () => {
@@ -186,33 +192,28 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
 
   const modalNode = (
     <div
-      className="fixed inset-0 z-[150] flex items-start sm:items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 dark:bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto"
+      ref={backdropRef}
+      className="fixed inset-0 z-[200] overflow-y-auto bg-slate-950/80 dark:bg-black/88 backdrop-blur-sm px-3 pt-[max(16px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))] sm:py-8"
       role="dialog"
       aria-modal="true"
       aria-label="Bienvenida a Vortex ID Punta Alta"
     >
-      <div className="relative w-full max-w-lg max-h-[calc(100dvh-1.25rem)] overflow-y-auto bg-slate-50 dark:bg-[#060d20] border border-sky-300 dark:border-cyan-400/60 rounded-2xl p-4 sm:p-6 shadow-2xl my-auto text-slate-900 dark:text-white space-y-3.5 sm:space-y-4">
-        {/* Aerospace Corner Reticles */}
-        <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-3 h-3 border-t-2 border-l-2 border-sky-400 dark:border-cyan-400" />
-        <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0 w-3 h-3 border-t-2 border-r-2 border-sky-400 dark:border-cyan-400" />
-        <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 w-3 h-3 border-b-2 border-l-2 border-sky-400 dark:border-cyan-400" />
-        <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 w-3 h-3 border-b-2 border-r-2 border-sky-400 dark:border-cyan-400" />
-
+      <div className="relative mx-auto w-full max-w-lg bg-slate-50 dark:bg-[#060d20] border border-sky-300 dark:border-cyan-400/60 rounded-2xl p-4 sm:p-6 shadow-2xl text-slate-900 dark:text-white space-y-3.5 sm:space-y-4">
         {/* Top Header */}
-        <div className="flex items-start justify-between border-b border-slate-200 dark:border-[#183160] pb-2.5 sm:pb-3 gap-2">
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-[#183160] pb-2.5 sm:pb-3 gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white dark:bg-[#07142b] border border-sky-300 dark:border-cyan-400/70 overflow-hidden shrink-0 shadow-[0_0_16px_rgba(55,200,255,0.22)]">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white dark:bg-[#07142b] border border-sky-300 dark:border-cyan-400/70 overflow-hidden shrink-0 shadow-[0_0_16px_rgba(55,200,255,0.22)] isolate">
               <img
                 src="/assets/aistudio/image__2__7d12aee0.png"
                 alt="Escudo oficial Vortex ID"
-                className="w-full h-full object-contain translate-y-[7%] scale-[1.52]"
+                className="w-full h-full object-contain scale-125"
               />
             </div>
             <div className="min-w-0">
               <div className="text-[10px] sm:text-[11px] font-mono text-sky-700 dark:text-cyan-300 tracking-wider uppercase truncate">
                 {headerKicker}
               </div>
-              <h2 className="text-xl sm:text-[1.7rem] font-black font-heading tracking-wide text-slate-900 dark:text-white leading-tight truncate">
+              <h2 className="text-xl sm:text-[1.65rem] font-extrabold font-heading tracking-wide text-slate-900 dark:text-white leading-snug truncate">
                 VORTEX <span className="text-sky-700 dark:text-[#37c8ff]">ID</span> AUXILIO
               </h2>
             </div>
@@ -248,16 +249,16 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
         </div>
 
         {/* Special Gratitude Hero Banner with Official Vortex ID Emblem */}
-        <div className="relative p-3.5 sm:p-5 rounded-xl bg-gradient-to-br from-white dark:from-[#0a1c42] via-sky-50/70 dark:via-[#081533] to-slate-50 dark:to-[#0a182c] border border-sky-300 dark:border-cyan-400/45 text-center space-y-2 sm:space-y-2.5">
-          <div className="mx-auto w-20 h-20 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border-2 border-sky-300 dark:border-cyan-400/80 shadow-[0_0_24px_rgba(55,200,255,0.28)] bg-gradient-to-b from-white dark:from-[#0b2247] to-slate-50 dark:to-[#040c1f]">
+        <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-br from-white dark:from-[#0a1c42] via-sky-50/70 dark:via-[#081533] to-slate-50 dark:to-[#0a182c] border border-sky-300 dark:border-cyan-400/45 text-center space-y-2.5">
+          <div className="mx-auto w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-sky-300 dark:border-cyan-400/80 shadow-[0_0_24px_rgba(55,200,255,0.28)] bg-gradient-to-b from-white dark:from-[#0b2247] to-slate-50 dark:to-[#040c1f] isolate">
             <img
               src="/assets/aistudio/image__2__7d12aee0.png"
               alt="Logo oficial Vortex ID Punta Alta"
-              className="w-full h-full object-contain translate-y-[7%] scale-[1.52] drop-shadow-[0_0_16px_rgba(55,200,255,0.45)]"
+              className="w-full h-full object-contain scale-125"
             />
           </div>
 
-          <div className="inline-flex items-center justify-center gap-1.5 text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">
+          <div className="flex items-center justify-center gap-1.5 text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">
             <ShieldCheck className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 shrink-0" aria-hidden="true" />
             <span>
               {effectiveContext === 'data_saved'
@@ -268,7 +269,7 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
             </span>
           </div>
 
-          <h3 className="text-xl sm:text-3xl font-black font-heading tracking-wide text-slate-900 dark:text-white uppercase leading-tight break-words">
+          <h3 className="text-2xl sm:text-3xl font-extrabold font-heading tracking-wide text-slate-900 dark:text-white uppercase leading-snug py-0.5 break-words">
             {firstName ? `¡Gracias por elegirnos, ${firstName}!` : '¡Gracias por elegirnos!'}
           </h3>
 
