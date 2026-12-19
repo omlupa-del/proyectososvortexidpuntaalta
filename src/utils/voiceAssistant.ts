@@ -208,37 +208,48 @@ export function getBestSpanishVoice(): SpeechSynthesisVoice | null {
   const voices = cachedVoices.length > 0 ? cachedVoices : window.speechSynthesis.getVoices();
   if (!voices || voices.length === 0) return null;
 
-  const premiumKeywords = ['natural', 'neural', 'google', 'online', 'premium', 'sabina', 'helena', 'paulina', 'monica', 'jorge'];
   const spanishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
+  if (spanishVoices.length === 0) return null;
 
-  // Prioritize Argentine Spanish (es-AR)
-  const arVoice = spanishVoices.find((v) => v.lang.toLowerCase() === 'es-ar' || v.lang.toLowerCase() === 'es_ar');
-  if (arVoice) {
-    const premiumAr = spanishVoices.find((v) =>
-      (v.lang.toLowerCase() === 'es-ar' || v.lang.toLowerCase() === 'es_ar') &&
-      premiumKeywords.some((k) => v.name.toLowerCase().includes(k))
-    );
-    if (premiumAr) return premiumAr;
-    return arVoice;
-  }
+  const scoreVoice = (v: SpeechSynthesisVoice): number => {
+    const lang = v.lang.toLowerCase().replace('_', '-');
+    const name = v.name.toLowerCase();
+    let score = 0;
 
-  // Prioritize Premium/Neural Latin American Spanish
-  const premiumLatam = spanishVoices.find((v) =>
-    (v.lang.toLowerCase().includes('419') || v.lang.toLowerCase().includes('us') || v.lang.toLowerCase().includes('mx')) &&
-    premiumKeywords.some((k) => v.name.toLowerCase().includes(k))
-  );
-  if (premiumLatam) return premiumLatam;
+    // Locale preference: Argentine first, then Latin American neutral, then Spain
+    if (lang === 'es-ar') score += 45;
+    else if (lang === 'es-uy') score += 38;
+    else if (lang === 'es-419' || lang === 'es-us') score += 34;
+    else if (lang === 'es-mx' || lang === 'es-co' || lang === 'es-cl') score += 28;
+    else score += 16;
 
-  // Any premium Spanish voice
-  const premiumAnyEs = spanishVoices.find((v) =>
-    premiumKeywords.some((k) => v.name.toLowerCase().includes(k))
-  );
-  if (premiumAnyEs) return premiumAnyEs;
+    // Strongly prefer warm neural / natural / cloud voices over robotic local voices
+    if (name.includes('neural') || name.includes('natural')) score += 60;
+    else if (name.includes('wavenet') || name.includes('multilingual')) score += 50;
+    else if (name.includes('google')) score += 40;
+    else if (name.includes('online') || name.includes('enhanced') || name.includes('premium')) score += 35;
 
-  // First available Spanish voice
-  if (spanishVoices.length > 0) return spanishVoices[0];
+    // Known pleasant, warm Spanish voice names on Apple/Microsoft/Google
+    if (
+      /elena|tomas|paulina|monica|helena|sabina|sofia|valentina|camila|laura|lucia|isabela|salome|dalia|paloma|jorge/.test(
+        name
+      )
+    ) {
+      score += 18;
+    }
 
-  return null;
+    // Penalize legacy robotic synthesizers
+    if (name.includes('espeak') || name.includes('compact') || name.includes('eloquence')) {
+      score -= 40;
+    }
+
+    // Slightly prefer non-local neural voices when available
+    if (!v.localService) score += 8;
+
+    return score;
+  };
+
+  return [...spanishVoices].sort((a, b) => scoreVoice(b) - scoreVoice(a))[0] || null;
 }
 
 /**
@@ -557,6 +568,13 @@ export function sanitizeTextForSpeech(text: string): string {
     .replace(/["“”«»„‟‘’']/g, '')
     // Replace typographic separators with natural pauses
     .replace(/\s*[·•|]\s*/g, '. ')
+    // Phonetic pronunciation for brand & acronyms so Spanish TTS never says "Vortex idao" or slurs "cu erre"
+    .replace(/\bV[óo]rtex\s*I\.?\s*D\.?\b/gi, 'Vórtex ai dí')
+    .replace(/\bV[óo]rtex\b/gi, 'Vórtex')
+    .replace(/\bQ\.?\s*R\.?\b/gi, 'cú érre')
+    .replace(/\bS\.?\s*O\.?\s*S\.?\b/g, 'ese o ese')
+    .replace(/\bD\.?\s*N\.?\s*I\.?\b/gi, 'de ene i')
+    .replace(/\bSAME\b/g, 'same')
     // Normalize approximate numbers (~200 -> unas 200)
     .replace(/~\s*(\d+)/g, 'aproximadamente $1')
     // Spoken units & abbreviations

@@ -14,6 +14,7 @@ import {
   QrCode
 } from 'lucide-react';
 import {
+  buildWelcomeMessage,
   speakWelcomeGreeting,
   stopWelcomeGreeting,
   playWelcomeChime,
@@ -120,12 +121,13 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
         () => setIsPlayingVoice(true),
         () => setIsPlayingVoice(false),
         userName,
-        effectiveContext
+        effectiveContext,
+        { withChime: false }
       );
       if (!started) {
         setIsPlayingVoice(false);
       }
-    }, 220);
+    }, 620);
 
     return () => {
       clearTimeout(voiceTimer);
@@ -146,7 +148,8 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
         () => setIsPlayingVoice(true),
         () => setIsPlayingVoice(false),
         userName,
-        effectiveContext
+        effectiveContext,
+        { withChime: true }
       );
       setIsPlayingVoice(started);
     }
@@ -183,12 +186,7 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
       ? 'Escaneo verificado · Punta Alta'
       : 'Bienvenida oficial · Punta Alta';
 
-  const heroDescription =
-    effectiveContext === 'data_saved'
-      ? 'Tu ficha médica ya está guardada, protegida con clave y lista para consultarla en todo momento, incluso sin conexión a internet. Ya podés descargar tu credencial QR.'
-      : effectiveContext === 'installed'
-      ? 'Ya tenés Vortex ID instalado en tu dispositivo: llevás siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia, disponibles incluso sin conexión a internet.'
-      : 'Confiaste en Vortex ID para cuidar lo más valioso: tu vida y la de quienes más querés. Llevá siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia, disponibles en tu celular incluso sin conexión a internet.';
+  const heroDescription = buildWelcomeMessage(userName, effectiveContext);
 
   const modalNode = (
     <div
