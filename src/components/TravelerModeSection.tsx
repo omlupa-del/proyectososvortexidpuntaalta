@@ -51,6 +51,7 @@ import {
   LiveWeatherReport,
   WeatherTargetLocation
 } from '../utils/weatherService';
+import { LocalityAlertMap } from './LocalityAlertMap';
 
 const TRAVELER_STORAGE_KEY = 'vortex_traveler_mode_v1';
 const TRAVELER_CHECKLIST_KEY = 'vortex_traveler_checklist_v1';
@@ -911,87 +912,115 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
             {activeCoords && (loadingTravelerWeather || travelerWeather) && (
               <div
-                className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs ${
+                className={`rounded-2xl border-2 p-3 sm:p-4 ${
                   travelerWeather?.alertLevel === 'roja'
-                    ? 'bg-red-50 dark:bg-red-950/50 border-red-400 text-red-800 dark:text-red-200'
+                    ? 'bg-red-50/90 dark:bg-red-950/40 border-red-500 text-red-900 dark:text-red-100'
                     : travelerWeather?.alertLevel === 'naranja'
-                      ? 'bg-orange-50 dark:bg-orange-950/50 border-orange-400 text-orange-800 dark:text-orange-200'
+                      ? 'bg-orange-50/90 dark:bg-orange-950/40 border-orange-500 text-orange-900 dark:text-orange-100'
                       : travelerWeather?.alertLevel === 'amarilla'
-                        ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-400 text-amber-900 dark:text-amber-200'
-                        : 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-200'
+                        ? 'bg-amber-50/90 dark:bg-amber-950/35 border-yellow-500 text-amber-950 dark:text-amber-100'
+                        : 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-400 dark:border-emerald-500/60 text-emerald-950 dark:text-emerald-100'
                 }`}
               >
                 {loadingTravelerWeather && !travelerWeather ? (
-                  <span className="inline-flex items-center gap-1.5 font-semibold">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Consultando alerta SMN y clima en destino…
-                  </span>
+                  <div className="py-3 flex items-center justify-center gap-2 text-xs font-semibold">
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span>Consultando radar y alerta SMN en destino…</span>
+                  </div>
                 ) : travelerWeather ? (
-                  <>
-                    <span className="font-black">
-                      {travelerWeather.alertLevel === 'roja'
-                        ? '🔴 Alerta Roja SMN'
-                        : travelerWeather.alertLevel === 'naranja'
-                          ? '🟠 Alerta Naranja SMN'
-                          : travelerWeather.alertLevel === 'amarilla'
-                            ? '🟡 Alerta Amarilla SMN'
-                            : '🟢 Alerta Verde SMN'}
-                    </span>
-                    <span className="font-semibold">
-                      {travelerWeather.locationLabel || locationHeadline || 'Zona actual'}:{' '}
-                      {travelerWeather.temperature !== null ? `${travelerWeather.temperature}°C` : '—'} ·{' '}
-                      {travelerWeather.conditionText}
-                      {travelerWeather.windSpeed !== null ? ` · Viento ${travelerWeather.windSpeed} km/h` : ''}
-                    </span>
-                    {travelerWeather.smnOfficialStatus?.todayPeakLevel &&
-                      travelerWeather.smnOfficialStatus.todayPeakLevel !== travelerWeather.alertLevel && (
-                        <span className="text-[11px] font-black text-red-700 dark:text-red-300">
-                          Mapa SMN Hoy:{' '}
-                          {travelerWeather.smnOfficialStatus.todayPeakLevel === 'roja'
-                            ? '🔴 Roja'
-                            : travelerWeather.smnOfficialStatus.todayPeakLevel === 'naranja'
-                              ? '🟠 Naranja'
-                              : '🟡 Amarilla'}
-                        </span>
+                  <div className="grid grid-cols-1 md:grid-cols-[1fr_1.1fr] gap-3 sm:gap-4 items-center">
+                    <div className="flex flex-col items-center md:items-start text-center md:text-left gap-2">
+                      <span className="text-sm sm:text-base font-black tracking-tight">
+                        {travelerWeather.alertLevel === 'roja'
+                          ? 'Alerta Roja SMN'
+                          : travelerWeather.alertLevel === 'naranja'
+                            ? 'Alerta Naranja SMN'
+                            : travelerWeather.alertLevel === 'amarilla'
+                              ? 'Alerta Amarilla SMN'
+                              : 'Alerta Verde SMN'}
+                      </span>
+
+                      <p className="text-xs sm:text-sm font-bold leading-snug text-slate-800 dark:text-slate-100">
+                        {travelerWeather.locationLabel || locationHeadline || 'Zona actual'}
+                      </p>
+
+                      <p className="text-xs font-semibold leading-relaxed text-slate-700 dark:text-slate-200 tabular-nums">
+                        {travelerWeather.temperature !== null ? `${travelerWeather.temperature}°C` : '—'}
+                        {' · '}
+                        {travelerWeather.conditionText}
+                        {travelerWeather.windSpeed !== null ? ` · Viento ${travelerWeather.windSpeed} km/h` : ''}
+                        {travelerWeather.windGusts !== null ? ` (ráf. ${travelerWeather.windGusts})` : ''}
+                      </p>
+
+                      {travelerWeather.smnOfficialStatus?.todayPeakLevel &&
+                        travelerWeather.smnOfficialStatus.todayPeakLevel !== travelerWeather.alertLevel && (
+                          <p className="text-[11px] font-black text-red-700 dark:text-red-300">
+                            Mapa SMN Hoy:{' '}
+                            {travelerWeather.smnOfficialStatus.todayPeakLevel === 'roja'
+                              ? 'Roja'
+                              : travelerWeather.smnOfficialStatus.todayPeakLevel === 'naranja'
+                                ? 'Naranja'
+                                : 'Amarilla'}
+                          </p>
+                        )}
+
+                      {travelerWeather.smnOfficialStatus?.upcomingNote && (
+                        <p className="text-[11px] font-bold">
+                          {travelerWeather.smnOfficialStatus.upcomingNote}
+                        </p>
                       )}
-                    {travelerWeather.smnOfficialStatus?.upcomingNote && (
-                      <span className="text-[11px] font-bold">
-                        {travelerWeather.smnOfficialStatus.upcomingNote}
-                      </span>
-                    )}
-                    {travelerWeather.smnOfficialStatus?.matched && travelerWeather.smnOfficialStatus.headline && (
-                      <span className="text-[11px] font-bold underline decoration-dotted">
-                        {travelerWeather.smnOfficialStatus.headline}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      disabled={loadingTravelerWeather}
-                      onClick={() => {
-                        if (!activeCoords) return;
-                        playChirp('click');
-                        const labelStr = activePlace
-                          ? [activePlace.locality, activePlace.state].filter(Boolean).join(', ') || activePlace.displayLabel
-                          : undefined;
-                        setLoadingTravelerWeather(true);
-                        getLiveWeatherReport(true, {
-                          lat: activeCoords.lat,
-                          lng: activeCoords.lng,
-                          label: labelStr,
-                          locality: activePlace?.locality,
-                          province: activePlace?.state,
-                          source: manualOrigin ? 'traveler' : 'gps'
-                        })
-                          .then((res) => setTravelerWeather(res))
-                          .finally(() => setLoadingTravelerWeather(false));
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/75 dark:bg-black/30 border border-current/25 text-[11px] font-bold hover:opacity-85 disabled:opacity-50 transition"
-                      title="Recargar alerta oficial del SMN en vivo"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${loadingTravelerWeather ? 'animate-spin' : ''}`} />
-                      <span>Actualizar SMN</span>
-                    </button>
-                  </>
+
+                      {travelerWeather.smnOfficialStatus?.matched && travelerWeather.smnOfficialStatus.headline && (
+                        <p className="text-[11px] font-semibold underline decoration-dotted leading-snug">
+                          {travelerWeather.smnOfficialStatus.headline}
+                        </p>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={loadingTravelerWeather}
+                        onClick={() => {
+                          if (!activeCoords) return;
+                          playChirp('click');
+                          const labelStr = activePlace
+                            ? [activePlace.locality, activePlace.state].filter(Boolean).join(', ') || activePlace.displayLabel
+                            : undefined;
+                          setLoadingTravelerWeather(true);
+                          getLiveWeatherReport(true, {
+                            lat: activeCoords.lat,
+                            lng: activeCoords.lng,
+                            label: labelStr,
+                            locality: activePlace?.locality,
+                            province: activePlace?.state,
+                            source: manualOrigin ? 'traveler' : 'gps'
+                          })
+                            .then((res) => setTravelerWeather(res))
+                            .finally(() => setLoadingTravelerWeather(false));
+                        }}
+                        className="mt-1 min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/85 dark:bg-black/35 border border-current/25 text-xs font-bold hover:opacity-85 disabled:opacity-50 transition active:scale-95"
+                        title="Recargar radar y alerta oficial del SMN en vivo"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${loadingTravelerWeather ? 'animate-spin' : ''}`} />
+                        <span>Actualizar SMN</span>
+                      </button>
+                    </div>
+
+                    <LocalityAlertMap
+                      lat={travelerWeather.targetLat ?? activeCoords.lat}
+                      lon={travelerWeather.targetLon ?? activeCoords.lng}
+                      localityName={
+                        activePlace?.locality ||
+                        travelerWeather.locationLabel ||
+                        locationHeadline ||
+                        'Zona actual'
+                      }
+                      provinceName={activePlace?.state || travelerWeather.provinceLabel}
+                      alertLevel={travelerWeather.alertLevel}
+                      todayPeakLevel={travelerWeather.smnOfficialStatus?.todayPeakLevel ?? null}
+                      smnUrl={travelerWeather.smnUrl}
+                      isLive={travelerWeather.isLive}
+                    />
+                  </div>
                 ) : null}
               </div>
             )}

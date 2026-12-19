@@ -256,7 +256,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
     total: 0,
     overdue: 0
   });
-  const [localDeviceCode] = useState<string>(() => getOrCreateLocalDeviceCode());
+  const [localDeviceCode, setLocalDeviceCodeState] = useState<string>(() => getOrCreateLocalDeviceCode());
   const [localDeviceHash, setLocalDeviceHash] = useState<string>('');
   const localDeviceInfo = useMemo(() => detectLocalDeviceInfo(), []);
   const [authorizedDevices, setAuthorizedDevices] = useState<AuthorizedDeviceEntry[]>(() =>
@@ -285,10 +285,19 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   const mainViewportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    getCurrentDeviceHash()
-      .then((h) => setLocalDeviceHash(h))
-      .catch(() => {});
-  }, []);
+    const syncLocalDeviceIdentity = () => {
+      const latestCode = getOrCreateLocalDeviceCode();
+      setLocalDeviceCodeState(latestCode);
+      getCurrentDeviceHash()
+        .then((h) => setLocalDeviceHash(h))
+        .catch(() => {});
+    };
+    syncLocalDeviceIdentity();
+    window.addEventListener('vortex_device_code_updated', syncLocalDeviceIdentity);
+    return () => {
+      window.removeEventListener('vortex_device_code_updated', syncLocalDeviceIdentity);
+    };
+  }, [isOpen]);
 
   const handleSubscriberCountsChange = useCallback((total: number, overdue: number) => {
     setSubscriberCounts((prev) =>

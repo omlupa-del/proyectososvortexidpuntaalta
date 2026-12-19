@@ -34,6 +34,7 @@ import {
   isWithinPuntaAltaArea
 } from '../utils/geo';
 import { triggerDirectCall, playChirp } from '../utils/callHandler';
+import { LocalityAlertMap } from './LocalityAlertMap';
 
 interface WeatherAlertCardProps {
   deviceCoords?: Coordinates | null;
@@ -223,44 +224,47 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
               : 'border-emerald-400/80 dark:border-emerald-500/55 bg-gradient-to-b from-emerald-50/70 via-white to-white dark:from-[#06221b] dark:via-[#071738] dark:to-[#07122c] dark:shadow-emerald-950/40'
       } p-4 sm:p-6 text-slate-900 dark:text-white`}
     >
-      {/* Centered Header */}
-      <div className="relative flex flex-col items-center text-center gap-2">
-        <button
-          type="button"
-          onClick={handleManualRefresh}
-          disabled={refreshing}
-          className="sm:absolute sm:top-0 sm:right-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100/90 dark:bg-white/10 hover:bg-slate-200/80 dark:hover:bg-white/15 border border-slate-200 dark:border-white/15 text-sky-700 dark:text-cyan-300 hover:text-slate-950 dark:hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-50"
-          title="Actualizar datos en vivo ahora"
-          aria-label="Actualizar datos meteorológicos"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          <span>Actualizar</span>
-        </button>
+      {/* Hero Alert Header + Integrated Color-Coded Locality Map */}
+      <div className="max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-[1.02fr_1fr] gap-4 lg:gap-6 items-center">
+        <div className="relative flex flex-col items-center lg:items-start text-center lg:text-left gap-2">
+          <div className="w-full flex items-center justify-center lg:justify-between gap-2">
+            <div
+              className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 border-2 shadow-md ${
+                isRed
+                  ? 'bg-red-600 dark:bg-red-600 border-red-300 text-white'
+                  : isOrange
+                    ? 'bg-orange-500 dark:bg-orange-500 border-orange-200 text-slate-950'
+                    : isYellow
+                      ? 'bg-amber-400 dark:bg-amber-400 border-amber-200 text-slate-950'
+                      : 'bg-emerald-100 dark:bg-emerald-950/80 border-emerald-500 text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {isRed ? (
+                <Siren className="w-6 h-6 sm:w-7 sm:h-7 relative z-10" />
+              ) : isOrange ? (
+                <Flame className="w-6 h-6 sm:w-7 sm:h-7 relative z-10" />
+              ) : isYellow ? (
+                <AlertTriangle className="w-6 h-6 sm:w-7 sm:h-7 relative z-10" />
+              ) : (
+                <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7 relative z-10" />
+              )}
+            </div>
 
-        <div
-          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center shrink-0 border shadow-sm ${
-            isRed
-              ? 'bg-red-600 dark:bg-red-600 border-red-400 text-white'
-              : isOrange
-                ? 'bg-orange-500 dark:bg-orange-500 border-orange-300 text-slate-950'
-                : isYellow
-                  ? 'bg-amber-400 dark:bg-amber-400 border-amber-300 text-slate-950'
-                  : 'bg-emerald-100 dark:bg-emerald-950/80 border-emerald-500 text-emerald-700 dark:text-emerald-400'
-          }`}
-        >
-          {isRed ? (
-            <Siren className="w-5 h-5 sm:w-6 sm:h-6 relative z-10" />
-          ) : isOrange ? (
-            <Flame className="w-5 h-5 sm:w-6 sm:h-6 relative z-10" />
-          ) : isYellow ? (
-            <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6 relative z-10" />
-          ) : (
-            <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6 relative z-10" />
-          )}
-        </div>
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={refreshing}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100/90 dark:bg-white/10 hover:bg-slate-200/80 dark:hover:bg-white/15 border border-slate-200 dark:border-white/15 text-sky-700 dark:text-cyan-300 hover:text-slate-950 dark:hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+              title="Actualizar datos en vivo ahora"
+              aria-label="Actualizar datos meteorológicos"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Actualizar</span>
+            </button>
+          </div>
 
-        <div className="space-y-1 max-w-2xl">
-          <div className="flex items-center justify-center gap-2 flex-wrap">
+          <div className="space-y-1.5 w-full">
+            <div className="flex items-center justify-center lg:justify-start gap-2 flex-wrap">
             <h2 className="text-sm sm:text-base font-black uppercase tracking-wider text-sky-800 dark:text-cyan-300">
               Meteorología en Vivo · {displayPlace}
             </h2>
@@ -319,7 +323,7 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
           </div>
 
           {detectedTravelTarget && (
-            <div className="flex items-center justify-center pt-0.5">
+            <div className="flex items-center justify-center lg:justify-start pt-0.5">
               <button
                 type="button"
                 onClick={handleSwitchScope}
@@ -343,7 +347,7 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
               {currentReport.smnOfficialStatus.headline}
             </p>
           )}
-          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] font-semibold text-slate-600 dark:text-[#9db6dd]">
+          <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-2 gap-y-1 text-[11px] font-semibold text-slate-600 dark:text-[#9db6dd]">
             {hasVerifiedHomeGps && (
               <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-bold">
                 <MapPin className="w-3 h-3 shrink-0" />
@@ -377,7 +381,20 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
               </span>
             )}
           </div>
+          </div>
         </div>
+
+        <LocalityAlertMap
+          lat={currentReport.targetLat ?? activeTarget?.lat ?? null}
+          lon={currentReport.targetLon ?? activeTarget?.lng ?? null}
+          localityName={displayPlace}
+          provinceName={currentReport.provinceLabel || activeTarget?.province}
+          alertLevel={currentReport.alertLevel}
+          todayPeakLevel={currentReport.smnOfficialStatus?.todayPeakLevel ?? null}
+          smnUrl={currentReport.smnUrl}
+          isLive={currentReport.isLive}
+          onInspectDetails={handleToggleExpanded}
+        />
       </div>
 
       {/* Compact Mobile-First Centered 4-Tile Atmospheric Telemetry Grid */}

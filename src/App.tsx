@@ -225,6 +225,7 @@ export default function App() {
         if (candidateHash && isDeviceAuthorizedInConfig(systemConfig, candidateHash)) {
           setLocalDeviceCode(pendingDevicePassCode);
           setCurrentDeviceHash(candidateHash);
+          window.dispatchEvent(new CustomEvent('vortex_device_code_updated'));
           setPendingDevicePassCode('');
           playChirp('success');
           setIsSystemControlOpen(true);
