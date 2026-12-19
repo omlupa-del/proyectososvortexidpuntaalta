@@ -630,8 +630,10 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
   };
 
   const strictLockActive = config.strictDeviceAccess !== false;
+  const hasRegisteredDevices = (config.authorizedDeviceHashes?.length || 0) > 0;
   const isCurrentDeviceAuthorized = isDeviceAuthorizedInConfig(config, localDeviceHash);
-  const canAttemptPinUnlock = !strictLockActive || isAdmin || isCurrentDeviceAuthorized;
+  const canAttemptPinUnlock =
+    !strictLockActive || !hasRegisteredDevices || isAdmin || isCurrentDeviceAuthorized;
 
   const persistDevicesUpdate = async (
     nextDevices: AuthorizedDeviceEntry[],
@@ -1303,7 +1305,9 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                   </p>
                   <button
                     type="button"
-                    onClick={() => signInWithGoogle()}
+                    onClick={() => {
+                      signInWithGoogle().catch(() => {});
+                    }}
                     className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow flex items-center justify-center gap-2 transition active:scale-95"
                   >
                     <LogIn className="w-4 h-4" />
@@ -1438,7 +1442,9 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => signInWithGoogle()}
+                        onClick={() => {
+                          signInWithGoogle().catch(() => {});
+                        }}
                         className="px-3 py-1.5 rounded-md bg-white text-slate-950 font-semibold text-xs hover:bg-slate-200 transition shrink-0"
                       >
                         Verificar Google Admin
@@ -2029,7 +2035,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                   adminPin={verifiedAdminPin}
                   activationCodeInput={activationCodeInput}
                   isAdmin={isAdmin}
-                  onSignInGoogle={() => signInWithGoogle()}
+                  onSignInGoogle={() => signInWithGoogle().catch(() => {})}
                   onCountsChange={handleSubscriberCountsChange}
                 />
               )}
@@ -2131,7 +2137,9 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                           {!isAdmin && (
                             <button
                               type="button"
-                              onClick={() => signInWithGoogle()}
+                              onClick={() => {
+                                signInWithGoogle().catch(() => {});
+                              }}
                               className="px-2.5 py-1 rounded bg-white text-slate-950 font-bold text-[11px] border border-amber-400 hover:bg-slate-100 transition shrink-0"
                             >
                               Conectar Google Admin
@@ -2216,7 +2224,9 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                           </span>
                           <button
                             type="button"
-                            onClick={() => signInWithGoogle()}
+                            onClick={() => {
+                              signInWithGoogle().catch(() => {});
+                            }}
                             className="px-3 py-1.5 rounded-md bg-white text-slate-950 font-semibold text-xs hover:bg-slate-200 transition shrink-0"
                           >
                             Conectar Google Admin
@@ -2695,7 +2705,7 @@ export const SystemControlModal: React.FC<SystemControlModalProps> = ({
                   <MissionDutySchedulePanel
                     adminPin={verifiedAdminPin}
                     isAdmin={isAdmin}
-                    onSignInGoogle={() => signInWithGoogle()}
+                    onSignInGoogle={() => signInWithGoogle().catch(() => {})}
                     onOpenImporter={() => {
                       setUseDraftForImporter(false);
                       setIsDutyImporterOpen(true);

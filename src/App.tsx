@@ -186,8 +186,10 @@ export default function App() {
   const [pendingUrlControlOpen, setPendingUrlControlOpen] = useState<boolean>(false);
   const [citizenPreviewMode, setCitizenPreviewMode] = useState<boolean>(false);
   const isDeviceAuthorized = isDeviceAuthorizedInConfig(systemConfig, currentDeviceHash);
+  const hasAnyAuthorizedDevice = (systemConfig.authorizedDeviceHashes?.length || 0) > 0;
   const canOpenMissionControl =
     systemConfig.strictDeviceAccess === false ||
+    !hasAnyAuthorizedDevice ||
     isAdmin ||
     isDeviceAuthorized ||
     operatorSessionActive;
@@ -200,6 +202,7 @@ export default function App() {
   useEffect(() => {
     if (
       systemConfig.strictDeviceAccess !== false &&
+      hasAnyAuthorizedDevice &&
       currentDeviceHash &&
       !isAdmin &&
       !isDeviceAuthorized &&
@@ -211,7 +214,7 @@ export default function App() {
         sessionStorage.removeItem('vortex_operator_mode_v1');
       } catch {}
     }
-  }, [systemConfig.strictDeviceAccess, currentDeviceHash, isAdmin, isDeviceAuthorized, operatorSessionActive]);
+  }, [systemConfig.strictDeviceAccess, hasAnyAuthorizedDevice, currentDeviceHash, isAdmin, isDeviceAuthorized, operatorSessionActive]);
 
   useEffect(() => {
     if (!pendingDevicePassCode) return;
