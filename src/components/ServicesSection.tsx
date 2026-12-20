@@ -514,26 +514,28 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
     (editingTarget === 'pharmacy' ? defaultPharmacy.image : defaultRemis.image);
 
   return (
-    <div className="space-y-4 my-5">
+    <div className="space-y-5 my-6">
       {/* Section Header */}
-      <div className="flex flex-col items-center text-center gap-0.5 px-1">
-        <span className="text-xs sm:text-sm font-black font-heading uppercase tracking-[0.14em] text-sky-700 dark:text-[#8db4f0]">
-          Sponsors Esenciales · Punta Alta
-        </span>
-        <span className="text-[10px] font-mono text-sky-700 dark:text-cyan-400/80 uppercase tracking-wider">
-          Comercios Adheridos
+      <div className="flex flex-col items-center text-center gap-1 px-1">
+        <div className="flex items-center justify-center gap-3 w-full max-w-md">
+          <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-transparent via-amber-400/60 to-amber-400/80" />
+          <span className="text-xs sm:text-sm font-black font-heading uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300 whitespace-nowrap">
+            Sponsors Esenciales · Punta Alta
+          </span>
+          <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-l from-transparent via-amber-400/60 to-amber-400/80" />
+        </div>
+        <span className="text-[11px] text-slate-600 dark:text-[#9db6dd]">
+          Comercios adheridos que acompañan a nuestra comunidad
         </span>
       </div>
 
-      {/* 1. FARMACIA DESTACADA (Centered Professional Card) */}
+      {/* 1. FARMACIA DESTACADA (Flagship Luminous Showcase Card) */}
       <section
         id="salud"
-        className="relative rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] shadow-xl overflow-hidden transition-colors"
+        className="relative rounded-3xl bg-[#031413] border border-emerald-400/65 shadow-[0_14px_40px_rgba(16,185,129,0.22)] dark:shadow-[0_18px_48px_rgba(16,185,129,0.18)] overflow-hidden transition-all"
       >
-        {/* Top Accent Bar & Precision Corner Reticles */}
-        <div className="h-0.5 w-full bg-gradient-to-r from-emerald-400/80 via-[#37c8ff]/80 to-emerald-400/80" />
-        <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-sky-300 dark:border-cyan-400/70 rounded-tl-sm" />
-        <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-sky-300 dark:border-cyan-400/70 rounded-br-sm" />
+        {/* Top luminous emerald-cyan hairline */}
+        <div className="h-1 w-full bg-gradient-to-r from-emerald-400 via-cyan-300 to-emerald-400" />
 
         {showSponsorAdminTrigger && (
           <button
@@ -541,10 +543,10 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
             onClick={() => handleToggleSecretTrigger('pharmacy')}
             aria-label="Administrar publicidad farmacia"
             title="Administrar sponsor"
-            className={`absolute top-3 right-3 z-10 p-1.5 rounded-lg transition-all duration-200 ${
+            className={`absolute top-3.5 right-3.5 z-20 p-2 rounded-xl backdrop-blur-md transition-all duration-200 ${
               isAdAdminUnlocked && editingTarget === 'pharmacy'
-                ? 'bg-sky-100 dark:bg-cyan-500/20 border border-cyan-400/70 opacity-100 text-sky-700 dark:text-cyan-300'
-                : 'bg-transparent opacity-60 hover:opacity-100 focus:opacity-100 text-sky-700 dark:text-[#7ca4e8]'
+                ? 'bg-cyan-500/30 border border-cyan-300 text-cyan-100 opacity-100'
+                : 'bg-black/45 border border-white/25 text-white/85 opacity-80 hover:opacity-100 focus:opacity-100'
             }`}
           >
             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -555,89 +557,111 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
           </button>
         )}
 
-        <div className="p-4 sm:p-5 space-y-3 text-center">
-          {/* Centered Top Identity: Thumbnail + Business Identity */}
-          <div className="flex flex-col items-center text-center gap-2.5">
-            <a
-              href={activePharmacy.streetViewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-xl overflow-hidden border border-slate-300 dark:border-[#24478a] bg-black shrink-0 group shadow-sm"
-              title="Ver fachada en Google Maps"
-            >
-              <img
-                src={activePharmacy.image}
-                alt={`Fachada de ${activePharmacy.name} en ${activePharmacy.address}`}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-              />
-              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/70 dark:bg-black/80 border border-white/30 text-[9px] font-mono text-cyan-300 flex items-center gap-0.5">
-                <ExternalLink className="w-2.5 h-2.5" />
-                Maps
+        {/* Full-bleed Storefront Showcase Hero */}
+        <a
+          href={activePharmacy.streetViewUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="relative block w-full h-48 sm:h-56 overflow-hidden bg-gradient-to-br from-emerald-950 via-[#042422] to-[#031413] group"
+          title="Ver fachada en Google Maps"
+        >
+          <img
+            src={activePharmacy.image}
+            alt={`Fachada de ${activePharmacy.name} en ${activePharmacy.address}`}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-500"
+          />
+
+          {/* Subtle ambient light sweep sheen */}
+          <div
+            aria-hidden="true"
+            className="animate-sponsor-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-emerald-200/30 to-transparent"
+          />
+
+          {/* Measured contrast scrim blending into emerald-midnight surface */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-[#031413] via-[#031413]/45 to-[#031413]/15"
+          />
+
+          {/* Subtle corner Street View link affordance */}
+          <span className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/50 backdrop-blur-sm border border-white/25 text-[11px] font-semibold text-white">
+            <ExternalLink className="w-3 h-3 text-emerald-300 shrink-0" />
+            <span>Ver fachada</span>
+          </span>
+
+          {/* Crisp Business Identity overlay anchored to bottom */}
+          <div className="absolute inset-x-0 bottom-0 px-5 sm:px-6 pb-3.5 flex flex-col items-center text-center gap-1">
+            <div className="inline-flex items-center justify-center gap-1.5 text-emerald-300 text-xs font-semibold tracking-wide drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+              <Pill className="w-4 h-4 shrink-0" />
+              <span>Farmacia Destacada · Sponsor Oficial</span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold font-heading tracking-wide text-white leading-tight text-balance drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+              {activePharmacy.name}
+            </h2>
+          </div>
+        </a>
+
+        {/* Luminous Content Body */}
+        <div
+          className="px-5 sm:px-6 pt-2.5 pb-5 sm:pb-6 space-y-3.5 text-center"
+          style={{
+            background:
+              'radial-gradient(ellipse at 50% 0%, rgba(16,185,129,0.18) 0%, rgba(6,78,59,0.08) 46%, rgba(3,20,19,1) 100%)'
+          }}
+        >
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-cyan-200 leading-snug">
+              {activePharmacy.tagline}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-xs text-emerald-100/90">
+              <span className="inline-flex items-center gap-1 font-semibold text-white">
+                <MapPin className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <span>{activePharmacy.address}</span>
               </span>
-            </a>
-
-            <div className="min-w-0 max-w-xl mx-auto space-y-1">
-              <div className="inline-flex items-center justify-center gap-1.5 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold uppercase tracking-wider">
-                <Pill className="w-3.5 h-3.5 shrink-0" />
-                <span>Farmacia Destacada</span>
-              </div>
-
-              <h2 className="text-xl sm:text-2xl font-black font-heading tracking-wide text-slate-900 dark:text-white leading-tight text-balance">
-                {activePharmacy.name}
-              </h2>
-              <p className="text-xs text-sky-700 dark:text-[#37c8ff] font-semibold">
-                {activePharmacy.tagline}
-              </p>
-
-              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 pt-0.5 text-[11px] text-slate-700 dark:text-[#b4c8ea]">
-                <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white">
-                  <MapPin className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-400 shrink-0" />
-                  <span>{activePharmacy.address}</span>
+              {pharmacyDistKm != null && (
+                <span className="font-mono tabular-nums text-emerald-300 font-bold">
+                  · {formatPharmacyDistanceBadge(Math.round(pharmacyDistKm * 1000), { includeApprox: true })}
                 </span>
-                {pharmacyDistKm != null && (
-                  <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-bold">
-                    · {formatPharmacyDistanceBadge(Math.round(pharmacyDistKm * 1000), { includeApprox: true })}
-                  </span>
-                )}
-              </div>
+              )}
             </div>
           </div>
 
-          {/* Concise Description + Centered Highlights */}
-          <p className="text-xs text-slate-600 dark:text-[#9db6dd] leading-relaxed max-w-xl mx-auto line-clamp-2">
+          <p className="text-xs sm:text-sm text-slate-200/95 leading-relaxed max-w-xl mx-auto">
             {activePharmacy.description}
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-2 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] text-[11px] text-slate-600 dark:text-[#9db6dd] max-w-xl mx-auto">
-            <span className="inline-flex items-center gap-1 text-slate-900 dark:text-white font-mono tabular-nums font-bold">
-              <Phone className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
+          {/* Hairline Contact & Hours Strip */}
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-2.5 border-y border-emerald-400/20 text-xs text-emerald-100/90 max-w-xl mx-auto">
+            <span className="inline-flex items-center gap-1.5 text-white font-mono tabular-nums font-bold">
+              <Phone className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
               {activePharmacy.phone}
             </span>
-            <span className="text-slate-400 dark:text-[#35538f]" aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1">
-              <Clock className="w-3 h-3 text-sky-700 dark:text-cyan-400 shrink-0" />
+            <span className="text-emerald-400/60" aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
               <span>{activePharmacy.hours}</span>
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-[#8ba6d6]">
+          {/* Unboxed Trust Highlights */}
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-emerald-100/90">
             {activePharmacy.highlights.slice(0, 3).map((h, i) => (
-              <span key={i} className="inline-flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
+              <span key={i} className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>{h}</span>
               </span>
             ))}
           </div>
 
-          {/* Compact Action Bar with Redes Sociales Button */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-2 pt-0.5 max-w-2xl mx-auto">
+          {/* High-Conversion Action Bar */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-2 pt-1 max-w-2xl mx-auto">
             <button
               type="button"
               onClick={() => triggerDirectCall(activePharmacy.directDial || activePharmacy.phone, activePharmacy.name, 'pharmacy')}
-              className="sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
+              className="sm:flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-[0_6px_20px_rgba(16,185,129,0.32)] active:scale-[0.98] transition cursor-pointer"
             >
-              <Phone className="w-3.5 h-3.5" />
+              <Phone className="w-4 h-4 shrink-0" />
               <span>Llamar</span>
             </button>
 
@@ -646,9 +670,9 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 href={`https://wa.me/${activePharmacy.whatsapp}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-300 dark:border-emerald-500/70 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+                className="sm:flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/70 text-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
               >
-                <MessageSquare className="w-3.5 h-3.5" />
+                <MessageSquare className="w-4 h-4 shrink-0" />
                 <span>WhatsApp</span>
               </a>
             )}
@@ -658,9 +682,9 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               title="Abrir redes sociales de Farmacia Verón"
-              className="min-h-[42px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#101c42] hover:bg-sky-100 dark:hover:bg-[#192c66] border border-fuchsia-300 dark:border-fuchsia-400/55 text-fuchsia-800 dark:text-fuchsia-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+              className="min-h-[44px] py-2.5 px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-fuchsia-300/60 text-fuchsia-100 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
             >
-              <Share2 className="w-3.5 h-3.5 text-fuchsia-700 dark:text-fuchsia-300" />
+              <Share2 className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
               <span className="truncate">{activePharmacy.socialLabel || 'Redes Sociales'}</span>
             </a>
 
@@ -674,19 +698,19 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 }, coords)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                className="flex-1 min-h-[44px] py-2.5 px-3.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900/80 border border-cyan-400/60 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
               >
-                <Navigation className="w-3.5 h-3.5" />
+                <Navigation className="w-3.5 h-3.5 shrink-0" />
                 <span>Mapa</span>
               </a>
 
               <button
                 type="button"
                 onClick={handleSpeakVeron}
-                className={`min-h-[42px] min-w-[42px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 ${
+                className={`min-h-[44px] min-w-[44px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center transition active:scale-95 cursor-pointer ${
                   isSpeakingVeron
-                    ? 'bg-red-600 text-white border border-red-400'
-                    : 'bg-white dark:bg-[#08132c] hover:bg-sky-100 dark:hover:bg-[#10244d] border border-slate-300 dark:border-[#24478a] text-sky-700 dark:text-cyan-300 hover:text-slate-950 dark:hover:text-white'
+                    ? 'bg-red-600 text-white border border-red-300'
+                    : 'bg-white/10 hover:bg-white/20 border border-emerald-300/45 text-emerald-100'
                 }`}
                 aria-label={isSpeakingVeron ? 'Silenciar voz' : 'Escuchar dirección y teléfono'}
                 title={isSpeakingVeron ? 'Silenciar voz' : 'Escuchar dirección y teléfono'}
@@ -698,14 +722,12 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
         </div>
       </section>
 
-      {/* 2. REMIS CENTRO (Centered Professional Card) */}
+      {/* 2. REMIS CENTRO (Flagship Warm Gold Showcase Card) */}
       <section
         id="transporte"
-        className="relative rounded-2xl bg-slate-50 dark:bg-[#060d20] border border-slate-200 dark:border-[#1a3366] shadow-xl overflow-hidden transition-colors"
+        className="relative rounded-3xl bg-[#120d04] border border-amber-400/65 shadow-[0_14px_40px_rgba(245,158,11,0.18)] dark:shadow-[0_18px_48px_rgba(245,158,11,0.14)] overflow-hidden transition-all"
       >
-        <div className="h-0.5 w-full bg-gradient-to-r from-amber-400/80 via-orange-400/70 to-amber-400/80" />
-        <span aria-hidden="true" className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-amber-300 dark:border-amber-400/70 rounded-tl-sm" />
-        <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-amber-300 dark:border-amber-400/70 rounded-br-sm" />
+        <div className="h-1 w-full bg-gradient-to-r from-amber-400 via-yellow-200 to-amber-500" />
 
         {showSponsorAdminTrigger && (
           <button
@@ -713,10 +735,10 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
             onClick={() => handleToggleSecretTrigger('remis')}
             aria-label="Administrar publicidad remis"
             title="Administrar sponsor"
-            className={`absolute top-3 right-3 z-10 p-1.5 rounded-lg transition-all duration-200 ${
+            className={`absolute top-3.5 right-3.5 z-20 p-2 rounded-xl backdrop-blur-md transition-all duration-200 ${
               isAdAdminUnlocked && editingTarget === 'remis'
-                ? 'bg-amber-50 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-400/70 opacity-100 text-amber-700 dark:text-amber-300'
-                : 'bg-transparent opacity-60 hover:opacity-100 focus:opacity-100 text-amber-700 dark:text-amber-300/70'
+                ? 'bg-amber-500/30 border border-amber-300 text-amber-100 opacity-100'
+                : 'bg-black/45 border border-white/25 text-white/85 opacity-80 hover:opacity-100 focus:opacity-100'
             }`}
           >
             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -727,83 +749,102 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
           </button>
         )}
 
-        <div className="p-4 sm:p-5 space-y-3 text-center">
-          {/* Centered Top Identity */}
-          <div className="flex flex-col items-center text-center gap-2.5">
-            <a
-              href={activeRemis.streetViewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-xl overflow-hidden border border-amber-300 dark:border-amber-500/40 bg-black shrink-0 group shadow-sm"
-              title="Ver fachada en Google Maps"
-            >
-              <img
-                src={activeRemis.image}
-                alt={`Fachada de ${activeRemis.name} en ${activeRemis.address}`}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-              />
-              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/70 dark:bg-black/80 border border-white/30 text-[9px] font-mono text-amber-300 flex items-center gap-0.5">
-                <ExternalLink className="w-2.5 h-2.5" />
-                Maps
+        {/* Full-bleed Storefront Showcase Hero */}
+        <a
+          href={activeRemis.streetViewUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="relative block w-full h-44 sm:h-52 overflow-hidden bg-gradient-to-br from-amber-950 via-[#241806] to-[#120d04] group"
+          title="Ver fachada en Google Maps"
+        >
+          <img
+            src={activeRemis.image}
+            alt={`Fachada de ${activeRemis.name} en ${activeRemis.address}`}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-500"
+          />
+
+          {/* Subtle ambient light sweep sheen */}
+          <div
+            aria-hidden="true"
+            className="animate-sponsor-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-amber-200/25 to-transparent"
+            style={{ animationDelay: '3.6s' }}
+          />
+
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-[#120d04] via-[#120d04]/45 to-[#120d04]/15"
+          />
+
+          <span className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/50 backdrop-blur-sm border border-white/25 text-[11px] font-semibold text-white">
+            <ExternalLink className="w-3 h-3 text-amber-300 shrink-0" />
+            <span>Ver fachada</span>
+          </span>
+
+          <div className="absolute inset-x-0 bottom-0 px-5 sm:px-6 pb-3.5 flex flex-col items-center text-center gap-1">
+            <div className="inline-flex items-center justify-center gap-1.5 text-amber-300 text-xs font-semibold tracking-wide drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+              <Car className="w-4 h-4 shrink-0" />
+              <span>Remisería 24 Hs · Servicio Continuo</span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold font-heading tracking-wide text-white leading-tight text-balance drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+              {activeRemis.name}
+            </h2>
+          </div>
+        </a>
+
+        {/* Warm Gold Content Body */}
+        <div
+          className="px-5 sm:px-6 pt-2.5 pb-5 sm:pb-6 space-y-3.5 text-center"
+          style={{
+            background:
+              'radial-gradient(ellipse at 50% 0%, rgba(245,158,11,0.16) 0%, rgba(120,53,15,0.08) 46%, rgba(18,13,4,1) 100%)'
+          }}
+        >
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-amber-200 leading-snug">
+              {activeRemis.tagline}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-xs text-amber-100/90">
+              <span className="inline-flex items-center gap-1 font-semibold text-white">
+                <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>{activeRemis.address}</span>
               </span>
-            </a>
-
-            <div className="min-w-0 max-w-xl mx-auto space-y-1">
-              <div className="inline-flex items-center justify-center gap-1.5 text-amber-700 dark:text-amber-300 text-[11px] font-mono font-bold uppercase tracking-wider">
-                <Car className="w-3.5 h-3.5 shrink-0" />
-                <span>Remisería 24 Hs</span>
-              </div>
-
-              <h2 className="text-xl sm:text-2xl font-black font-heading tracking-wide text-slate-900 dark:text-white leading-tight text-balance">
-                {activeRemis.name}
-              </h2>
-              <p className="text-xs text-amber-700 dark:text-amber-300 font-semibold">
-                {activeRemis.tagline}
-              </p>
-
-              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 pt-0.5 text-[11px] text-slate-700 dark:text-[#b4c8ea]">
-                <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white">
-                  <MapPin className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-                  <span>{activeRemis.address}</span>
-                </span>
-              </div>
             </div>
           </div>
 
-          <p className="text-xs text-slate-600 dark:text-[#9db6dd] leading-relaxed max-w-xl mx-auto line-clamp-2">
+          <p className="text-xs sm:text-sm text-slate-200/95 leading-relaxed max-w-xl mx-auto">
             {activeRemis.description}
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-2 rounded-xl bg-white dark:bg-[#08132c] border border-slate-200 dark:border-[#162d59] text-[11px] text-slate-600 dark:text-[#9db6dd] max-w-xl mx-auto">
-            <span className="inline-flex items-center gap-1 text-slate-900 dark:text-white font-mono tabular-nums font-bold">
-              <Phone className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-2.5 border-y border-amber-400/20 text-xs text-amber-100/90 max-w-xl mx-auto">
+            <span className="inline-flex items-center gap-1.5 text-white font-mono tabular-nums font-bold">
+              <Phone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               {activeRemis.phone}
             </span>
-            <span className="text-slate-400 dark:text-[#35538f]" aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-200/90">
-              <Clock className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
+            <span className="text-amber-400/60" aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>{activeRemis.hours}</span>
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-[#8ba6d6]">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-amber-100/90">
             {activeRemis.highlights.slice(0, 3).map((h, i) => (
-              <span key={i} className="inline-flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
+              <span key={i} className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>{h}</span>
               </span>
             ))}
           </div>
 
-          {/* Compact Action Bar with Redes Sociales Button */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-2 pt-0.5 max-w-2xl mx-auto">
+          {/* High-Conversion Action Bar */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-2 pt-1 max-w-2xl mx-auto">
             <button
               type="button"
               onClick={() => triggerDirectCall(activeRemis.directDial || activeRemis.phone, activeRemis.name, 'service')}
-              className="sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
+              className="sm:flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-[0_6px_20px_rgba(245,158,11,0.3)] active:scale-[0.98] transition cursor-pointer"
             >
-              <Phone className="w-3.5 h-3.5" />
+              <Phone className="w-4 h-4 shrink-0" />
               <span>Pedir remis</span>
             </button>
 
@@ -812,9 +853,9 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 href={`https://wa.me/${activeRemis.whatsapp}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-300 dark:border-emerald-500/70 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+                className="sm:flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-950/90 hover:bg-amber-900 border border-amber-400/70 text-amber-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
               >
-                <MessageSquare className="w-3.5 h-3.5" />
+                <MessageSquare className="w-4 h-4 shrink-0" />
                 <span>WhatsApp</span>
               </a>
             )}
@@ -824,9 +865,9 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               title="Abrir redes sociales de Remis Centro 24 Hs"
-              className="min-h-[42px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#101c42] hover:bg-sky-100 dark:hover:bg-[#192c66] border border-fuchsia-300 dark:border-fuchsia-400/55 text-fuchsia-800 dark:text-fuchsia-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95"
+              className="min-h-[44px] py-2.5 px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-fuchsia-300/60 text-fuchsia-100 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
             >
-              <Share2 className="w-3.5 h-3.5 text-fuchsia-700 dark:text-fuchsia-300" />
+              <Share2 className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
               <span className="truncate">{activeRemis.socialLabel || 'Redes Sociales'}</span>
             </a>
 
@@ -839,9 +880,9 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
               }, coords)}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[42px] py-2 px-3 rounded-xl bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] hover:text-slate-950 dark:hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+              className="min-h-[44px] py-2.5 px-3.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900/80 border border-cyan-400/60 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
             >
-              <Navigation className="w-3.5 h-3.5" />
+              <Navigation className="w-3.5 h-3.5 shrink-0" />
               <span>Mapa</span>
             </a>
           </div>

@@ -65,7 +65,8 @@
   .animate-alert-ring,
   .animate-lighthouse-beam-right,
   .animate-lighthouse-beam-left,
-  .animate-lighthouse-core {
+  .animate-lighthouse-core,
+  .animate-sponsor-sheen {
     animation: none !important;
   }
 }
@@ -329,6 +330,29 @@
 
 .animate-lighthouse-core {
   animation: lighthouse-core-flare 7.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes sponsor-sheen-sweep {
+  0%, 62% {
+    opacity: 0;
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  72% {
+    opacity: 0.34;
+  }
+  84% {
+    opacity: 0;
+    transform: translateX(180%) skewX(-18deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(180%) skewX(-18deg);
+  }
+}
+
+.animate-sponsor-sheen {
+  animation: sponsor-sheen-sweep 7.2s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
