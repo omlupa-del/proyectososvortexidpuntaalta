@@ -345,8 +345,8 @@ export async function triggerPushNotification(params: {
 
         await reg.showNotification(alert.title, {
           body: alert.body,
-          icon: '/icon-192.png?v=36',
-          badge: '/icon-192.png?v=36',
+          icon: '/icon-192.png?v=37',
+          badge: '/icon-192.png?v=37',
           tag: alert.id,
           vibrate: vibration,
           data: { url: alert.dataUrl },
@@ -356,7 +356,7 @@ export async function triggerPushNotification(params: {
       } else {
         new Notification(alert.title, {
           body: alert.body,
-          icon: '/icon-192.png?v=36',
+          icon: '/icon-192.png?v=37',
           tag: alert.id
         });
         alert.deliveredNative = true;

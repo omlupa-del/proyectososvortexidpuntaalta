@@ -200,11 +200,11 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
         {/* Top Header */}
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-[#183160] pb-2.5 sm:pb-3 gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white dark:bg-[#07142b] border border-sky-300 dark:border-cyan-400/70 overflow-hidden shrink-0 shadow-[0_0_16px_rgba(55,200,255,0.22)] isolate">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#030917] border border-sky-300 dark:border-cyan-400/70 overflow-hidden shrink-0 shadow-[0_0_16px_rgba(55,200,255,0.22)] isolate">
               <img
-                src="/assets/aistudio/image__2__7d12aee0.png"
+                src="/assets/vortex_icon_santa_header.png?v=1"
                 alt="Escudo oficial Vortex ID"
-                className="w-full h-full object-contain scale-125"
+                className="w-full h-full object-contain scale-[1.06]"
               />
             </div>
             <div className="min-w-0">
@@ -248,11 +248,11 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
 
         {/* Special Gratitude Hero Banner with Official Vortex ID Emblem */}
         <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-br from-white dark:from-[#0a1c42] via-sky-50/70 dark:via-[#081533] to-slate-50 dark:to-[#0a182c] border border-sky-300 dark:border-cyan-400/45 text-center space-y-2.5">
-          <div className="mx-auto w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-sky-300 dark:border-cyan-400/80 shadow-[0_0_24px_rgba(55,200,255,0.28)] bg-gradient-to-b from-white dark:from-[#0b2247] to-slate-50 dark:to-[#040c1f] isolate">
+          <div className="mx-auto w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-sky-300 dark:border-cyan-400/80 shadow-[0_0_24px_rgba(55,200,255,0.28)] bg-[#030917] isolate">
             <img
-              src="/assets/aistudio/image__2__7d12aee0.png"
+              src="/assets/vortex_icon_santa_header.png?v=1"
               alt="Logo oficial Vortex ID Punta Alta"
-              className="w-full h-full object-contain scale-125"
+              className="w-full h-full object-contain scale-[1.04]"
             />
           </div>
 

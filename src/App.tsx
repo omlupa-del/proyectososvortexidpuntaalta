@@ -1407,11 +1407,11 @@ export default function App() {
         <>
           <div className="pt-3 pb-2.5 px-1 flex items-center justify-between gap-2 border-b border-slate-200 dark:border-[#162d59]/80 mb-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-[#061229] border border-sky-500/70 dark:border-cyan-400/70 overflow-hidden shrink-0 shadow-sm dark:shadow-[0_0_12px_rgba(55,200,255,0.2)]">
+              <div className="w-9 h-9 rounded-lg bg-[#030917] border border-sky-500/70 dark:border-cyan-400/70 overflow-hidden shrink-0 shadow-sm dark:shadow-[0_0_12px_rgba(55,200,255,0.2)]">
                 <img
-                  src="/assets/aistudio/image__2__7d12aee0.png"
+                  src="/assets/vortex_icon_santa_header.png?v=1"
                   alt="Logo Vortex ID"
-                  className="w-full h-full object-contain translate-y-[7%] scale-[1.52]"
+                  className="w-full h-full object-contain scale-[1.08]"
                 />
               </div>
               <div className="min-w-0 leading-none">

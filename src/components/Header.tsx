@@ -43,13 +43,13 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={handleEmblemTap}
-          className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg border border-sky-500/60 dark:border-cyan-400/70 bg-slate-900 dark:bg-[#061229] overflow-hidden shrink-0 shadow-sm dark:shadow-[0_0_12px_rgba(55,200,255,0.2)] active:scale-95 transition-transform touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-sky-500/60 dark:border-cyan-400/70 bg-[#030917] overflow-hidden shrink-0 shadow-sm dark:shadow-[0_0_12px_rgba(55,200,255,0.2)] active:scale-95 transition-transform touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
           aria-label="Vortex ID Punta Alta"
         >
           <img
-            src="/assets/aistudio/image__2__7d12aee0.png"
+            src="/assets/vortex_icon_santa_header.png?v=1"
             alt="Logo Vortex ID"
-            className="w-full h-full object-contain translate-y-[7%] scale-[1.52] pointer-events-none"
+            className="w-full h-full object-contain scale-[1.08] pointer-events-none"
           />
         </button>
         <div className="flex items-baseline gap-2 min-w-0">

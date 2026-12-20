@@ -13,15 +13,15 @@ export const VortexEmblem: React.FC<VortexEmblemProps> = ({
 }) => {
   return (
     <div
-      className={`relative overflow-hidden bg-[#061224] ring-1 ring-slate-300/70 dark:ring-cyan-400/20 shrink-0 select-none ${className}`}
+      className={`relative overflow-hidden bg-[#030917] ring-1 ring-slate-300/70 dark:ring-cyan-400/20 shrink-0 select-none ${className}`}
     >
       <img
-        src="/assets/aistudio/image__2__7d12aee0.png"
+        src="/assets/vortex_icon_santa_header.png?v=1"
         alt={alt}
         className={
           variant === 'shield'
-            ? 'w-full h-full object-contain translate-y-[7%] scale-[1.52] pointer-events-none block'
-            : 'w-full h-full object-contain translate-y-[6%] scale-[1.4] pointer-events-none block'
+            ? 'w-full h-full object-contain scale-[1.08] pointer-events-none block'
+            : 'w-full h-full object-contain scale-[1.04] pointer-events-none block'
         }
       />
     </div>

@@ -7,17 +7,18 @@
  * 4. Web Push Notifications for Critical Alerts
  */
 
-const SW_VERSION = 'v93';
+const SW_VERSION = 'v94';
 const STATIC_CACHE_NAME = `vortexid-static-${SW_VERSION}`;
 const EMERGENCY_CACHE_NAME = `vortexid-emergency-offline-${SW_VERSION}`;
 
 const PRECACHE_STATIC_ASSETS = [
   '/',
   '/index.html',
-  '/manifest.json?v=36',
-  '/icon-192.png?v=36',
-  '/icon-512.png?v=36',
-  '/apple-touch-icon.png?v=36',
+  '/manifest.json?v=37',
+  '/icon-192.png?v=37',
+  '/icon-512.png?v=37',
+  '/apple-touch-icon.png?v=37',
+  '/assets/vortex_icon_santa_header.png?v=1',
   '/assets/aistudio/image__2__7d12aee0.png',
   '/assets/qr_vortex_id_futurista.png?v=43'
 ];
@@ -469,8 +470,8 @@ self.addEventListener('push', (event) => {
   let data = {
     title: '🚨 Alerta Vortex ID · Punta Alta',
     body: 'Aviso urgente de emergencia o farmacias de turno.',
-    icon: '/icon-192.png?v=36',
-    badge: '/icon-192.png?v=36',
+    icon: '/icon-192.png?v=37',
+    badge: '/icon-192.png?v=37',
     tag: 'vortex-alert-' + Date.now(),
     data: { url: '/' },
     type: 'general'
@@ -493,8 +494,8 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || '/icon-192.png?v=36',
-    badge: data.badge || '/icon-192.png?v=36',
+    icon: data.icon || '/icon-192.png?v=37',
+    badge: data.badge || '/icon-192.png?v=37',
     vibrate: vibrationPattern,
     tag: data.tag || 'vortex-push',
     renotify: true,
