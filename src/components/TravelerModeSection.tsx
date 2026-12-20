@@ -732,31 +732,40 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
           : 'bg-slate-50 dark:bg-[#060d20] border-slate-200 dark:border-[#1a3366] hover:border-sky-500 dark:hover:border-cyan-400/60'
       }`}
     >
-      {/* Centered Header / Toggle Bar */}
-      <div className="px-4 py-3.5 flex flex-col items-center text-center gap-2.5">
-        <button
-          type="button"
-          onClick={handleToggleTravelerMode}
-          className="flex flex-col items-center text-center gap-1.5 w-full focus:outline-none"
-        >
-          <div
-            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-              isExpanded
-                ? 'bg-sky-100 dark:bg-cyan-500/20 border-cyan-400 text-sky-700 dark:text-cyan-300'
-                : 'bg-white dark:bg-[#0a1a3d] border-slate-300 dark:border-[#25498a] text-sky-700 dark:text-cyan-300'
-            }`}
+      {/* Featured Illustrated Header / Toggle Banner */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-[#071936] via-[#0b264e] to-[#040c1f]">
+        <img
+          src="/assets/modo_viajero_banner.jpg?v=1"
+          alt="Vehículo en ruta costera al atardecer representando el Modo Viajero de Vortex ID"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-[center_60%] opacity-90 select-none pointer-events-none"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-[#040a1a]/95 via-[#061229]/70 to-[#061229]/30"
+        />
+
+        <div className="relative z-10 px-5 sm:px-7 py-6 sm:py-8 min-h-[210px] sm:min-h-[235px] flex flex-col items-center justify-end text-center gap-3">
+          <button
+            type="button"
+            onClick={handleToggleTravelerMode}
+            className="flex flex-col items-center text-center gap-1.5 w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 rounded-xl"
           >
-            <Compass className="w-5 h-5" aria-hidden="true" />
-          </div>
-          <div className="min-w-0 max-w-xl">
-            <h2 className="text-sm sm:text-base font-black font-heading tracking-wide text-slate-900 dark:text-white text-balance">
-              MODO VIAJERO · ASISTENCIA EN TODO EL PAÍS
+            <div className="flex items-center justify-center gap-1.5 text-xs font-semibold tracking-wide text-amber-300 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+              <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Rutas y ciudades de toda Argentina</span>
+            </div>
+
+            <h2 className="text-xl sm:text-2xl md:text-[1.75rem] font-extrabold font-heading tracking-wide text-white text-balance leading-tight drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+              Modo Viajero · Asistencia en todo el país
             </h2>
-            <p className="text-[11px] sm:text-xs text-slate-600 dark:text-[#9db6dd] mt-0.5 leading-snug">
-              Funciona con tu GPS real donde estés para mostrarte guardias médicas, farmacias, comisarías y combustible reales a tu alrededor en cualquier ciudad o ruta del país
+
+            <p className="text-xs sm:text-sm text-slate-100 leading-relaxed max-w-xl drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+              Guardias médicas, farmacias, comisarías y combustible con tu GPS real donde estés.
             </p>
+
             {(isOutsidePuntaAlta || isExpanded) && (
-              <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 mt-1">
+              <p className="text-xs font-bold text-emerald-300 mt-0.5 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
                 {manualOrigin
                   ? isConsultingRemoteCity
                     ? `Tu GPS real está en ${realGpsPlaceLabel} · Consultando servicios en ${locationHeadline || manualOrigin.place.displayLabel} (a ~${remoteGapKm} km)`
@@ -765,25 +774,25 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     ? `GPS real activo en: ${locationHeadline}`
                     : isOutsidePuntaAlta
                       ? 'En viaje · GPS real activo en todo el país'
-                      : 'Cobertura nacional en rutas, ciudades y localidades según tu GPS'}
+                      : 'Cobertura nacional según tu GPS'}
               </p>
             )}
-          </div>
-        </button>
+          </button>
 
-        <button
-          type="button"
-          onClick={handleToggleTravelerMode}
-          className={`min-h-[44px] px-5 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 ${
-            isExpanded
-              ? 'bg-sky-50 dark:bg-[#0b1f50] hover:bg-sky-100 dark:hover:bg-[#143078] border border-sky-300 dark:border-cyan-400/60 text-sky-800 dark:text-cyan-200'
-              : 'bg-sky-100 dark:bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/60 text-sky-800 dark:text-cyan-200'
-          }`}
-          aria-expanded={isExpanded}
-        >
-          <span>{isExpanded ? 'Ocultar' : 'Activar Modo Viajero'}</span>
-          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-        </button>
+          <button
+            type="button"
+            onClick={handleToggleTravelerMode}
+            className={`min-h-[48px] px-6 py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${
+              isExpanded
+                ? 'bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-cyan-300/75 text-white shadow-md'
+                : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-[0_6px_24px_rgba(55,200,255,0.32)]'
+            }`}
+            aria-expanded={isExpanded}
+          >
+            <span>{isExpanded ? 'Ocultar Modo Viajero' : 'Activar Modo Viajero'}</span>
+            {isExpanded ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+          </button>
+        </div>
       </div>
 
       {/* Expanded Traveler Workspace */}
