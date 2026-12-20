@@ -80,6 +80,8 @@ interface MedicalIdModalProps {
   onRecordUpdated?: (updated: MedicalRecord) => void;
   onOpenQrModal?: () => void;
   onStartRegistration?: () => void;
+  initialFocusTarget?: 'contactos' | null;
+  onFocusTargetConsumed?: () => void;
 }
 
 export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
@@ -92,7 +94,9 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
   onRequestCoords,
   onRecordUpdated,
   onOpenQrModal,
-  onStartRegistration
+  onStartRegistration,
+  initialFocusTarget = null,
+  onFocusTargetConsumed
 }) => {
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [showPinInput, setShowPinInput] = useState<boolean>(false);
@@ -128,6 +132,40 @@ export const MedicalIdModal: React.FC<MedicalIdModalProps> = ({
     window.addEventListener('vortex_large_text_changed', syncLargeText);
     return () => window.removeEventListener('vortex_large_text_changed', syncLargeText);
   }, []);
+
+  const [pendingFocusTarget, setPendingFocusTarget] = useState<'contactos' | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setPendingFocusTarget(null);
+      return;
+    }
+    if (initialFocusTarget === 'contactos') {
+      setPendingFocusTarget('contactos');
+      const stored = getStoredPinHash();
+      if (!stored) {
+        setIsEditing(true);
+        setShowPinInput(false);
+      } else if (!isEditing) {
+        setShowPinInput(true);
+      }
+      onFocusTargetConsumed?.();
+    }
+  }, [isOpen, initialFocusTarget, isEditing, onFocusTargetConsumed]);
+
+  useEffect(() => {
+    if (!isOpen || !isEditing || pendingFocusTarget !== 'contactos') return;
+    const timer = setTimeout(() => {
+      const target = document.getElementById('modal-field-contactos');
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const phoneInput = target.querySelector<HTMLInputElement>('input[type="tel"]');
+        phoneInput?.focus();
+      }
+      setPendingFocusTarget(null);
+    }, 160);
+    return () => clearTimeout(timer);
+  }, [isOpen, isEditing, pendingFocusTarget]);
 
   const toggleLargeTextMode = () => {
     playChirp('click');

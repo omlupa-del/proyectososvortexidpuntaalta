@@ -41,6 +41,7 @@ import {
 import {
   MedicalRecord,
   buildSosMessage,
+  hasMedicalData,
   hasCompletePersonalFicha,
   getMissingCoreFichaFields
 } from '../utils/medicalData';
@@ -108,6 +109,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
     };
   }, []);
 
+  const hasBasicFichaData = hasMedicalData(medicalRecord);
   const isFichaComplete = hasCompletePersonalFicha(medicalRecord);
   const missingFichaFields = getMissingCoreFichaFields(medicalRecord);
 
@@ -894,7 +896,9 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
           ) : (
             <div className="max-w-md mx-auto flex flex-col items-center text-center gap-2 py-1">
               <p className="text-xs text-slate-700 dark:text-slate-200">
-                Completá tu Ficha Médica para activar tus contactos personales de auxilio y avisos por WhatsApp.
+                {hasBasicFichaData
+                  ? 'Agregá al menos un contacto de emergencia en tu Ficha Médica para activar los avisos por WhatsApp.'
+                  : 'Completá tu Ficha Médica (tus datos y contactos) para activar tus avisos de auxilio por WhatsApp.'}
               </p>
               {onOpenMedicalForm && (
                 <button
@@ -903,7 +907,7 @@ export const EmergencyCallGrid: React.FC<EmergencyCallGridProps> = ({
                   className="min-h-[44px] py-2 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap"
                 >
                   <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Cargar mis contactos</span>
+                  <span>{hasBasicFichaData ? 'Cargar mis contactos' : 'Completar ficha y contactos'}</span>
                 </button>
               )}
             </div>

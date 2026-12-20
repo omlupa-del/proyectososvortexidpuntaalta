@@ -125,6 +125,7 @@ export default function App() {
   const [isFromLink, setIsFromLink] = useState<boolean>(false);
   const [showFullPortal, setShowFullPortal] = useState<boolean>(false);
   const [isSosModalOpen, setIsSosModalOpen] = useState<boolean>(false);
+  const [sosModalFocusTarget, setSosModalFocusTarget] = useState<'contactos' | null>(null);
   const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
   const [isKeychainModalOpen, setIsKeychainModalOpen] = useState<boolean>(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(false);
@@ -1351,8 +1352,13 @@ export default function App() {
   const openMedicalRegistration = () => {
     setIsRegistrationOpen(true);
     setTimeout(() => {
-      document.getElementById('ficha-medica')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 100);
+      const section = document.getElementById('ficha-medica');
+      if (section) {
+        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        const firstInput = section.querySelector<HTMLInputElement>('#ficha-field-nombre input');
+        firstInput?.focus();
+      }
+    }, 120);
   };
 
   const handleRecordUpdated = (updatedRecord: MedicalRecord) => {
@@ -1925,6 +1931,7 @@ export default function App() {
           if (!hasData) {
             openMedicalRegistration();
           } else {
+            setSosModalFocusTarget('contactos');
             setIsSosModalOpen(true);
           }
         }}
@@ -2340,6 +2347,7 @@ export default function App() {
         onClose={() => {
           setIsSosModalOpen(false);
           setIsDemoPreviewOpen(false);
+          setSosModalFocusTarget(null);
         }}
         record={isDemoPreviewOpen ? getFreshSampleDemoRecord() : medicalRecord}
         coords={emergencyCoords}
@@ -2348,6 +2356,8 @@ export default function App() {
         onRequestCoords={requestGeolocation}
         onRecordUpdated={isDemoPreviewOpen ? undefined : handleRecordUpdated}
         onOpenQrModal={isDemoPreviewOpen ? undefined : () => setIsQrModalOpen(true)}
+        initialFocusTarget={isDemoPreviewOpen ? null : sosModalFocusTarget}
+        onFocusTargetConsumed={() => setSosModalFocusTarget(null)}
         onStartRegistration={() => {
           setIsSosModalOpen(false);
           setIsDemoPreviewOpen(false);
