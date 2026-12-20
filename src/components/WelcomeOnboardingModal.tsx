@@ -23,6 +23,12 @@ import {
 import { welcomeMusic } from '../utils/welcomeMusic';
 import { playChirp } from '../utils/callHandler';
 import { SystemConfig, formatCurrency } from '../utils/systemConfig';
+import {
+  HOLIDAY_SEASON_ACTIVE,
+  HOLIDAY_GREETING_TITLE,
+  HOLIDAY_GREETING_MESSAGE,
+  HOLIDAY_BANNER_URL
+} from '../utils/holidayTheme';
 
 interface WelcomeOnboardingModalProps {
   isOpen: boolean;
@@ -279,6 +285,30 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
             Tu información vital siempre disponible · Funciona sin conexión
           </p>
         </div>
+
+        {/* Seasonal Holiday Greeting Card (Easily turned off via HOLIDAY_SEASON_ACTIVE) */}
+        {HOLIDAY_SEASON_ACTIVE && (
+          <div className="relative overflow-hidden rounded-xl border border-amber-400/70 dark:border-amber-300/60 bg-[#060d20] shadow-md">
+            <img
+              src={HOLIDAY_BANNER_URL}
+              alt="Felices Fiestas · Vortex ID Punta Alta"
+              referrerPolicy="no-referrer"
+              className="w-full h-36 sm:h-40 object-cover object-center opacity-95 block"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-[#040a1a]/92 via-[#060d20]/58 to-[#060d20]/25"
+            />
+            <div className="absolute inset-0 flex flex-col items-center justify-end text-center px-4 py-3.5 sm:py-4 space-y-1">
+              <p className="text-lg sm:text-xl font-extrabold font-heading tracking-wide text-amber-300 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] leading-tight">
+                {HOLIDAY_GREETING_TITLE}
+              </p>
+              <p className="text-[11px] sm:text-xs text-slate-100 leading-snug max-w-sm drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+                {HOLIDAY_GREETING_MESSAGE}
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* 3-Step Protection Matrix */}
         <div className="space-y-2">

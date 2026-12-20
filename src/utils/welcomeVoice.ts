@@ -6,6 +6,7 @@
 
 import { welcomeMusic } from './welcomeMusic';
 import { getBestSpanishVoice, sanitizeTextForSpeech } from './voiceAssistant';
+import { HOLIDAY_SEASON_ACTIVE, HOLIDAY_VOICE_WISH } from './holidayTheme';
 
 export type WelcomeContext = 'default' | 'scan' | 'installed' | 'data_saved';
 
@@ -19,19 +20,21 @@ export function buildWelcomeMessage(
   const cleanName = (userName || '').trim().split(/\s+/)[0];
   const greeting = cleanName ? `¡Hola, ${cleanName}!` : '¡Hola!';
 
+  const holidaySuffix = HOLIDAY_SEASON_ACTIVE ? ` ${HOLIDAY_VOICE_WISH}` : '';
+
   if (context === 'data_saved') {
-    return `${greeting} Qué excelente noticia. Tu ficha médica en Vortex ID ya quedó guardada, protegida y lista para acompañarte en todo momento, incluso sin conexión a internet. Ya podés descargar tu credencial QR y llevar tu respaldo siempre con vos. ¡Gracias de corazón por confiar en nosotros!`;
+    return `${greeting} Qué excelente noticia. Tu ficha médica en Vortex ID ya quedó guardada, protegida y lista para acompañarte en todo momento, incluso sin conexión a internet. Ya podés descargar tu credencial QR y llevar tu respaldo siempre con vos. ¡Gracias de corazón por confiar en nosotros!${holidaySuffix}`;
   }
 
   if (context === 'installed') {
-    return `${greeting} Gracias por descargar Vortex ID y sumarte a nuestra comunidad. Qué bueno tenerte acá. Desde ahora llevás siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia, disponibles incluso sin conexión a internet. Y cuando tengas señal, tenés a mano las farmacias de turno en Punta Alta. ¡Estamos para cuidarte!`;
+    return `${greeting} Gracias por descargar Vortex ID y sumarte a nuestra comunidad. Qué bueno tenerte acá. Desde ahora llevás siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia, disponibles incluso sin conexión a internet. Y cuando tengas señal, tenés a mano las farmacias de turno en Punta Alta. ¡Estamos para cuidarte!${holidaySuffix}`;
   }
 
   if (cleanName) {
-    return `${greeting} Qué alegría darte la bienvenida a Vortex ID. Gracias de corazón por elegirnos y confiar en nosotros para cuidar lo más valioso: tu vida y la de quienes más querés. A partir de hoy llevás siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia, disponibles incluso sin conexión a internet. Y cuando tengas señal, tenés a mano las farmacias de turno en Punta Alta. ¡Gracias por ser parte de nuestra comunidad!`;
+    return `${greeting} Qué alegría darte la bienvenida a Vortex ID. Gracias de corazón por elegirnos y confiar en nosotros para cuidar lo más valioso: tu vida y la de quienes más querés. A partir de hoy llevás siempre con vos tu ficha médica, tu credencial QR y tus contactos de emergencia, disponibles incluso sin conexión a internet. Y cuando tengas señal, tenés a mano las farmacias de turno en Punta Alta. ¡Gracias por ser parte de nuestra comunidad!${holidaySuffix}`;
   }
 
-  return WELCOME_MESSAGE_TEXT;
+  return `${WELCOME_MESSAGE_TEXT}${holidaySuffix}`;
 }
 
 /**

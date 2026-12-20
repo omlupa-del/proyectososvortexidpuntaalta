@@ -7,7 +7,7 @@
  * 4. Web Push Notifications for Critical Alerts
  */
 
-const SW_VERSION = 'v94';
+const SW_VERSION = 'v95';
 const STATIC_CACHE_NAME = `vortexid-static-${SW_VERSION}`;
 const EMERGENCY_CACHE_NAME = `vortexid-emergency-offline-${SW_VERSION}`;
 
@@ -19,6 +19,7 @@ const PRECACHE_STATIC_ASSETS = [
   '/icon-512.png?v=37',
   '/apple-touch-icon.png?v=37',
   '/assets/vortex_icon_santa_header.png?v=1',
+  '/assets/vortex_fiestas_banner.jpg?v=1',
   '/assets/aistudio/image__2__7d12aee0.png',
   '/assets/qr_vortex_id_futurista.png?v=43'
 ];
