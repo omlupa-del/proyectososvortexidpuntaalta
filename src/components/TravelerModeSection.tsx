@@ -753,20 +753,63 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
           : 'bg-slate-50 dark:bg-[#060d20] border-slate-200 dark:border-[#1a3366] hover:border-sky-500 dark:hover:border-cyan-400/60'
       }`}
     >
-      {/* Featured Illustrated Header / Toggle Banner (Sharp unobstructed vehicle art + crisp high-contrast panel) */}
+      {/* Featured Illustrated Header / Toggle Banner (Sharp 16:9 coastal SUV + animated rotating lighthouse) */}
       <div className="bg-[#060d20]">
         <button
           type="button"
           onClick={handleToggleTravelerMode}
           aria-label={isExpanded ? 'Ocultar Modo Viajero' : 'Activar Modo Viajero'}
-          className="relative block w-full h-44 sm:h-52 md:h-56 overflow-hidden bg-gradient-to-br from-[#071936] via-[#0b264e] to-[#040c1f] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300 cursor-pointer"
+          className="relative block w-full aspect-[16/9] overflow-hidden bg-gradient-to-br from-[#071936] via-[#0b264e] to-[#040c1f] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300 cursor-pointer"
         >
           <img
-            src="/assets/modo_viajero_banner.jpg?v=2"
-            alt="Vehículo en ruta costera al atardecer representando el Modo Viajero de Vortex ID"
+            src="/assets/modo_viajero_banner.jpg?v=3"
+            alt="Vehículo en ruta costera al atardecer con un faro encendido guiando el camino"
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-[center_64%] select-none pointer-events-none"
+            className="w-full h-full object-cover select-none pointer-events-none"
           />
+
+          {/* Live Rotating Golden Lighthouse Beams (anchored to exact lantern room coordinates: 53.10%, 16.70%) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute inset-0 overflow-hidden"
+          >
+            {/* Rightward beam sweeping across the twilight ocean */}
+            <div
+              className="animate-lighthouse-beam-right absolute left-[53.10%] top-[16.70%] w-[52%] h-[28%]"
+              style={{
+                background:
+                  'conic-gradient(from 80deg at 0% 50%, rgba(254,243,199,0) 0deg, rgba(253,224,71,0.38) 8deg, rgba(254,249,195,0.68) 10deg, rgba(253,224,71,0.32) 12deg, rgba(254,243,199,0) 20deg)',
+                filter: 'blur(2.5px)',
+                mixBlendMode: 'screen',
+                maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.65) 45%, rgba(0,0,0,0) 100%)',
+                WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.65) 45%, rgba(0,0,0,0) 100%)'
+              }}
+            />
+
+            {/* Leftward opposing beam sweeping across the coastal hills */}
+            <div
+              className="animate-lighthouse-beam-left absolute left-[53.10%] top-[16.70%] w-[52%] h-[28%]"
+              style={{
+                background:
+                  'conic-gradient(from 80deg at 0% 50%, rgba(254,243,199,0) 0deg, rgba(253,224,71,0.34) 8deg, rgba(254,249,195,0.58) 10deg, rgba(253,224,71,0.28) 12deg, rgba(254,243,199,0) 20deg)',
+                filter: 'blur(2.5px)',
+                mixBlendMode: 'screen',
+                maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.65) 45%, rgba(0,0,0,0) 100%)',
+                WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.65) 45%, rgba(0,0,0,0) 100%)'
+              }}
+            />
+
+            {/* Warm golden Fresnel lantern core flare */}
+            <div
+              className="animate-lighthouse-core absolute left-[53.10%] top-[16.70%] w-[11%] aspect-square rounded-full"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(255,252,225,0.95) 0%, rgba(253,224,71,0.62) 24%, rgba(251,191,36,0.22) 52%, rgba(251,191,36,0) 76%)',
+                mixBlendMode: 'screen'
+              }}
+            />
+          </div>
+
           <div
             aria-hidden="true"
             className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060d20] to-transparent pointer-events-none"

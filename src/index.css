@@ -62,7 +62,10 @@
   .animate-qr-sheen,
   .animate-qr-scanline,
   .animate-radar-sweep,
-  .animate-alert-ring {
+  .animate-alert-ring,
+  .animate-lighthouse-beam-right,
+  .animate-lighthouse-beam-left,
+  .animate-lighthouse-core {
     animation: none !important;
   }
 }
@@ -220,6 +223,112 @@
 
 .animate-alert-ring {
   animation: alert-ring-expand 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes lighthouse-beam-sweep-r {
+  0% {
+    opacity: 0.92;
+    transform: translateY(-50%) scaleX(1.04) rotate(-5deg);
+  }
+  20% {
+    opacity: 0.62;
+    transform: translateY(-50%) scaleX(0.45) rotate(-1deg);
+  }
+  26% {
+    opacity: 0.14;
+    transform: translateY(-50%) scaleX(0.06) rotate(0deg);
+  }
+  50% {
+    opacity: 0;
+    transform: translateY(-50%) scaleX(0.04) rotate(0deg);
+  }
+  74% {
+    opacity: 0.12;
+    transform: translateY(-50%) scaleX(0.06) rotate(2deg);
+  }
+  82% {
+    opacity: 0.58;
+    transform: translateY(-50%) scaleX(0.55) rotate(-3deg);
+  }
+  100% {
+    opacity: 0.92;
+    transform: translateY(-50%) scaleX(1.04) rotate(-5deg);
+  }
+}
+
+@keyframes lighthouse-beam-sweep-l {
+  0% {
+    opacity: 0.84;
+    transform: translateY(-50%) scaleX(-0.98) rotate(5deg);
+  }
+  20% {
+    opacity: 0.52;
+    transform: translateY(-50%) scaleX(-0.42) rotate(1deg);
+  }
+  26% {
+    opacity: 0.1;
+    transform: translateY(-50%) scaleX(-0.06) rotate(0deg);
+  }
+  50% {
+    opacity: 0;
+    transform: translateY(-50%) scaleX(-0.04) rotate(0deg);
+  }
+  74% {
+    opacity: 0.12;
+    transform: translateY(-50%) scaleX(-0.06) rotate(-2deg);
+  }
+  82% {
+    opacity: 0.5;
+    transform: translateY(-50%) scaleX(-0.5) rotate(3deg);
+  }
+  100% {
+    opacity: 0.84;
+    transform: translateY(-50%) scaleX(-0.98) rotate(5deg);
+  }
+}
+
+@keyframes lighthouse-core-flare {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.42);
+  }
+  32% {
+    opacity: 0.74;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+  50% {
+    opacity: 0.62;
+    transform: translate(-50%, -50%) scale(0.88);
+  }
+  75% {
+    opacity: 0.96;
+    transform: translate(-50%, -50%) scale(1.36);
+  }
+  82% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+}
+
+.animate-lighthouse-beam-right {
+  transform-origin: 0% 50%;
+  animation: lighthouse-beam-sweep-r 7.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-lighthouse-beam-left {
+  transform-origin: 0% 50%;
+  animation: lighthouse-beam-sweep-l 7.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-lighthouse-core {
+  animation: lighthouse-core-flare 7.8s ease-in-out infinite;
   will-change: transform, opacity;
 }
 

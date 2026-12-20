@@ -1,6 +1,7 @@
 import React from 'react';
 import { HeartPulse, Volume2, VolumeX, MapPin, Phone } from 'lucide-react';
 import { triggerDirectCall } from '../utils/callHandler';
+import { HOLIDAY_SEASON_ACTIVE, HOLIDAY_SOS_BG_URL } from '../utils/holidayTheme';
 
 interface SosBannerProps {
   onOpenSos: () => void;
@@ -34,33 +35,56 @@ export const SosBanner: React.FC<SosBannerProps> = ({
             ? `Abrir Ficha de Emergencia SOS de ${name}`
             : 'Abrir Ficha de Emergencia SOS para cargar tus datos'
         }
-        className="w-full relative group overflow-hidden rounded-2xl py-5 px-4 sm:py-6 sm:px-6 bg-gradient-to-b from-[#d81d30] via-[#b81224] to-[#870a18] text-white shadow-xl shadow-red-950/60 border border-red-300/70 active:scale-[0.99] transition-transform duration-150 animate-sos-pulse focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        className={`w-full relative group overflow-hidden rounded-2xl py-5 px-4 sm:py-6 sm:px-6 bg-gradient-to-b from-[#d81d30] via-[#b81224] to-[#870a18] text-white shadow-xl shadow-red-950/60 border active:scale-[0.99] transition-transform duration-150 animate-sos-pulse focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+          HOLIDAY_SEASON_ACTIVE ? 'border-amber-200/75' : 'border-red-300/70'
+        }`}
       >
-        {/* NASA Telemetry Corner Reticles */}
-        <span aria-hidden="true" className="pointer-events-none absolute top-2 left-2 w-3.5 h-3.5 border-t-2 border-l-2 border-white/85" />
-        <span aria-hidden="true" className="pointer-events-none absolute top-2 right-2 w-3.5 h-3.5 border-t-2 border-r-2 border-white/85" />
-        <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 w-3.5 h-3.5 border-b-2 border-l-2 border-white/85" />
-        <span aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2 w-3.5 h-3.5 border-b-2 border-r-2 border-white/85" />
+        {/* Subtle Seasonal Holiday Edge Backdrop (Controlled by HOLIDAY_SEASON_ACTIVE) */}
+        {HOLIDAY_SEASON_ACTIVE && (
+          <>
+            <img
+              src={HOLIDAY_SOS_BG_URL}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center opacity-90"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(155,14,28,0.48)_0%,rgba(120,10,22,0.18)_60%,transparent_100%)]"
+            />
+          </>
+        )}
 
-        <div className="flex flex-col items-center justify-center text-center gap-2">
-          <span className="text-[11px] font-mono font-semibold tracking-[0.18em] uppercase text-red-100/90">
+        {/* NASA Telemetry Corner Reticles (hidden during holiday sprig framing to avoid visual clash) */}
+        {!HOLIDAY_SEASON_ACTIVE && (
+          <>
+            <span aria-hidden="true" className="pointer-events-none absolute top-2 left-2 w-3.5 h-3.5 border-t-2 border-l-2 border-white/85" />
+            <span aria-hidden="true" className="pointer-events-none absolute top-2 right-2 w-3.5 h-3.5 border-t-2 border-r-2 border-white/85" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 w-3.5 h-3.5 border-b-2 border-l-2 border-white/85" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2 w-3.5 h-3.5 border-b-2 border-r-2 border-white/85" />
+          </>
+        )}
+
+        <div className="relative z-10 flex flex-col items-center justify-center text-center gap-2">
+          <span className="text-[11px] font-mono font-semibold tracking-[0.18em] uppercase text-red-50/95 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
             Prioridad 01 · Auxilio Médico
           </span>
 
           <div className="flex items-center justify-center gap-2 sm:gap-3 w-full">
-            <HeartPulse className="w-6 h-6 sm:w-8 sm:h-8 text-white shrink-0" aria-hidden="true" />
-            <span className="text-[1.45rem] min-[380px]:text-[1.7rem] sm:text-4xl font-black font-heading tracking-[0.06em] uppercase leading-none drop-shadow whitespace-nowrap">
+            <HeartPulse className="w-6 h-6 sm:w-8 sm:h-8 text-white shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]" aria-hidden="true" />
+            <span className="text-[1.45rem] min-[380px]:text-[1.7rem] sm:text-4xl font-black font-heading tracking-[0.06em] uppercase leading-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)] whitespace-nowrap">
               FICHA DE EMERGENCIA
             </span>
           </div>
 
           <div className="flex items-center justify-center">
-            <span className="px-5 py-0.5 rounded-lg bg-black/30 border border-white/60 text-2xl sm:text-3xl font-black font-heading tracking-[0.28em] text-white leading-tight">
+            <span className="px-5 py-0.5 rounded-lg bg-black/35 border border-white/70 text-2xl sm:text-3xl font-black font-heading tracking-[0.28em] text-white leading-tight shadow-md">
               SOS
             </span>
           </div>
 
-          <p className="text-xs sm:text-sm font-medium text-white/95 max-w-md leading-snug">
+          <p className="text-xs sm:text-sm font-semibold text-white max-w-md leading-snug drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
             {hasMedicalData && name
               ? `Titular: ${name} · Tocá para ver y avisar`
               : 'Ficha médica vacía · Tocá para cargar tu foto y datos de auxilio'}

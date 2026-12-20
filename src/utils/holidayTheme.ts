@@ -10,3 +10,4 @@ export const HOLIDAY_GREETING_MESSAGE =
   'Desde Vortex ID · Punta Alta te deseamos una muy Feliz Navidad y un próspero Año Nuevo, lleno de salud, paz y encuentro junto a quienes más querés.';
 export const HOLIDAY_VOICE_WISH = `${HOLIDAY_GREETING_TITLE} ${HOLIDAY_GREETING_MESSAGE.replace(/\s*·\s*/g, ', ')}`;
 export const HOLIDAY_BANNER_URL = '/assets/vortex_fiestas_banner.jpg?v=1';
+export const HOLIDAY_SOS_BG_URL = '/assets/sos_fiestas_bg.jpg?v=1';
