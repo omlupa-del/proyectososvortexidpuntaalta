@@ -280,6 +280,19 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     return item.distMeters;
   };
 
+  // Reset manual destination automatically when user clears the input and refreshes real GPS anywhere in the app
+  useEffect(() => {
+    const handleRealGpsUpdated = () => {
+      if (!customCityQuery.trim()) {
+        setManualOrigin(null);
+        setCitySearchError('');
+        onTravelerWeatherTargetChange?.(null);
+      }
+    };
+    window.addEventListener('vortex_real_gps_updated', handleRealGpsUpdated);
+    return () => window.removeEventListener('vortex_real_gps_updated', handleRealGpsUpdated);
+  }, [customCityQuery, onTravelerWeatherTargetChange]);
+
   // Resolve city/province for coarse hint so desktop/indoor users can optionally use it in 1 click
   useEffect(() => {
     if (!isExpanded || !coarseHintCoords || accurateDeviceCoords || manualOrigin) {
@@ -631,6 +644,13 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     setManualOrigin(null);
     setCustomCityQuery('');
     setCitySearchError('');
+    onTravelerWeatherTargetChange?.(null);
+    if (!accurateDeviceCoords) {
+      setTravelerWeather(null);
+      setNearbyServices([]);
+      setOverviewServices(EMPTY_OVERVIEW);
+      setOverviewDone(false);
+    }
   };
 
   const handleSelectCategory = (catId: TravelerServiceCategory) => {
@@ -911,7 +931,10 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                   type="button"
                   onClick={() => {
                     playChirp('click');
-                    if (manualOrigin) setManualOrigin(null);
+                    setManualOrigin(null);
+                    setCustomCityQuery('');
+                    setCitySearchError('');
+                    onTravelerWeatherTargetChange?.(null);
                     onRequestCoords();
                   }}
                   className="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-[#0a1f55] hover:bg-sky-100 dark:hover:bg-[#122e7a] border border-[#37c8ff]/60 text-sky-700 dark:text-[#37c8ff] text-xs font-bold flex items-center gap-1 transition"
@@ -1051,17 +1074,15 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                   placeholder="Consultar otra localidad o ruta (ej: Bahía Blanca o Villa Carlos Paz, Córdoba)"
                   className="min-h-[44px] w-full py-1.5 pl-8 pr-11 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-400 focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 />
-                {customCityQuery && (
+                {(customCityQuery || manualOrigin) && (
                   <button
                     type="button"
                     onClick={() => {
-                      playChirp('click');
-                      setCustomCityQuery('');
-                      setCitySearchError('');
+                      handleClearManualOrigin();
                       cityInputRef.current?.focus();
                     }}
-                    aria-label="Borrar localidad escrita"
-                    title="Borrar para buscar otra localidad"
+                    aria-label="Borrar localidad y volver a mi GPS"
+                    title="Borrar localidad y volver a tu GPS real"
                     className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition active:scale-95 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
