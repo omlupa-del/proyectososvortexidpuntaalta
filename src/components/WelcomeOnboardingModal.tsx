@@ -192,7 +192,7 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
       ? 'Escaneo verificado · Punta Alta'
       : 'Bienvenida oficial · Punta Alta';
 
-  const heroDescription = buildWelcomeMessage(userName, effectiveContext);
+  const heroDescription = buildWelcomeMessage(userName, effectiveContext, { includeHoliday: false });
 
   const modalNode = (
     <div

@@ -203,13 +203,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     accurateDeviceCoords && !isWithinPuntaAltaArea(accurateDeviceCoords)
   );
 
-  const [manualEnabled, setManualEnabled] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(TRAVELER_STORAGE_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [manualEnabled, setManualEnabled] = useState<boolean>(false);
   const [dismissedAutoExpand, setDismissedAutoExpand] = useState<boolean>(false);
   const [customCityQuery, setCustomCityQuery] = useState<string>('');
   const [manualOrigin, setManualOrigin] = useState<{
@@ -227,7 +221,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   const [isLoadingOverview, setIsLoadingOverview] = useState<boolean>(false);
   const [overviewDone, setOverviewDone] = useState<boolean>(false);
 
-  const [selectedCategory, setSelectedCategory] = useState<TravelerServiceCategory | null>('hospital');
+  const [selectedCategory, setSelectedCategory] = useState<TravelerServiceCategory | null>(null);
+  const [showTravelerCaps, setShowTravelerCaps] = useState<boolean>(false);
   const [nearbyServices, setNearbyServices] = useState<NearbyServiceResult[]>([]);
   const [isSearchingServices, setIsSearchingServices] = useState<boolean>(false);
   const [serviceSearchDone, setServiceSearchDone] = useState<boolean>(false);
@@ -1290,10 +1285,29 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                             )}
                             {caps.length > 0 && (
                               <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-[#1b3675]">
-                                <span className="text-[11px] font-extrabold uppercase tracking-wide text-sky-800 dark:text-cyan-300 block">
-                                  Salas Médicas / CAPS (dependen del Hospital Eva Perón) · {caps.length}
-                                </span>
-                                <div className="space-y-1.5">{caps.map(renderServiceRow)}</div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playChirp('click');
+                                    setShowTravelerCaps((prev) => !prev);
+                                  }}
+                                  aria-expanded={showTravelerCaps}
+                                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-sky-50 dark:bg-[#0a1c42] hover:bg-sky-100 dark:hover:bg-[#10285a] border border-sky-300/80 dark:border-cyan-500/40 text-sky-900 dark:text-cyan-200 text-[11px] font-extrabold uppercase tracking-wide flex items-center justify-between gap-2 transition"
+                                >
+                                  <span>
+                                    {showTravelerCaps
+                                      ? `Ocultar Salas Médicas / CAPS (${caps.length})`
+                                      : `Ver Salas Médicas / CAPS (${caps.length}) · Red Eva Perón`}
+                                  </span>
+                                  {showTravelerCaps ? (
+                                    <ChevronUp className="w-4 h-4 shrink-0" />
+                                  ) : (
+                                    <ChevronDown className="w-4 h-4 shrink-0" />
+                                  )}
+                                </button>
+                                {showTravelerCaps && (
+                                  <div className="space-y-1.5 pt-1">{caps.map(renderServiceRow)}</div>
+                                )}
                               </div>
                             )}
                           </>

@@ -15,12 +15,15 @@ export const WELCOME_MESSAGE_TEXT =
 
 export function buildWelcomeMessage(
   userName?: string,
-  context: WelcomeContext = 'default'
+  context: WelcomeContext = 'default',
+  options?: { includeHoliday?: boolean }
 ): string {
   const cleanName = (userName || '').trim().split(/\s+/)[0];
   const greeting = cleanName ? `¡Hola, ${cleanName}!` : '¡Hola!';
 
-  const holidaySuffix = HOLIDAY_SEASON_ACTIVE ? ` ${HOLIDAY_VOICE_WISH}` : '';
+  const includeHoliday = options?.includeHoliday !== false;
+  const holidaySuffix =
+    HOLIDAY_SEASON_ACTIVE && includeHoliday ? ` ${HOLIDAY_VOICE_WISH}` : '';
 
   if (context === 'data_saved') {
     return `${greeting} Qué excelente noticia. Tu ficha médica en Vortex ID ya quedó guardada, protegida y lista para acompañarte en todo momento, incluso sin conexión a internet. Ya podés descargar tu credencial QR y llevar tu respaldo siempre con vos. ¡Gracias de corazón por confiar en nosotros!${holidaySuffix}`;
