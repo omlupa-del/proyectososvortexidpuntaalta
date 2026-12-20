@@ -1359,7 +1359,55 @@ export async function geocodeAnyCityOrPlace(
   query: string
 ): Promise<{ coords: Coordinates; place: ResolvedPlaceInfo } | null> {
   const clean = (query || '').trim();
-  if (!clean || typeof fetch === 'undefined') return null;
+  if (!clean) return null;
+
+  // Explicit resolution for Islas Malvinas (OSM/Photon assigns fk instead of ar, causing wrong hits in Rosario)
+  const norm = clean
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.,;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (
+    !/\d/.test(norm) &&
+    !/\bmalvinas argentinas\b/.test(norm) &&
+    !/\b(rosario|santa fe|cordoba|buenos aires|bahia blanca|punta alta|mar del plata|mendoza|salta|neuquen|bariloche|tucuman|la plata|caba|capital federal|corrientes|misiones|chaco|chubut|rio negro|santa cruz)\b/.test(norm)
+  ) {
+    const stripped = norm.replace(/\b(argentina|tierra del fuego|atlantico sur|provincia|archipielago)\b/g, '').replace(/\s+/g, ' ').trim();
+    if (
+      stripped === 'islas malvinas' ||
+      stripped === 'malvinas' ||
+      stripped === 'puerto argentino' ||
+      stripped === 'puerto argentino islas malvinas' ||
+      stripped === 'islas malvinas puerto argentino' ||
+      stripped === 'isla soledad' ||
+      stripped === 'gran malvina'
+    ) {
+      const isGranMalvina = stripped === 'gran malvina';
+      const locality = isGranMalvina ? 'Gran Malvina · Islas Malvinas' : 'Puerto Argentino · Islas Malvinas';
+      const state = 'Tierra del Fuego, Antártida e Islas del Atlántico Sur';
+      const displayLabel = `${locality}, Tierra del Fuego`;
+      return {
+        coords: {
+          lat: isGranMalvina ? -51.78 : -51.6939,
+          lng: isGranMalvina ? -60.15 : -57.857,
+          source: 'manual',
+          timestamp: Date.now(),
+          label: locality
+        },
+        place: {
+          displayLabel,
+          searchLocality: 'Islas Malvinas, Argentina',
+          locality,
+          state,
+          road: ''
+        }
+      };
+    }
+  }
+
+  if (typeof fetch === 'undefined') return null;
 
   // 1. Backend Nominatim proxy first
   if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {

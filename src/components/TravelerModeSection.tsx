@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Compass,
   MapPin,
@@ -212,6 +212,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   } | null>(null);
   const [isLocatingCity, setIsLocatingCity] = useState<boolean>(false);
   const [citySearchError, setCitySearchError] = useState<string>('');
+  const cityInputRef = useRef<HTMLInputElement>(null);
 
   const [resolvedPlace, setResolvedPlace] = useState<ResolvedPlaceInfo | null>(null);
   const [coarseResolvedPlace, setCoarseResolvedPlace] = useState<ResolvedPlaceInfo | null>(null);
@@ -546,7 +547,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     }
 
     const localityToSearch = intent.category ? intent.remainingLocality : q;
-    const isOtherNamedCity = /\b(bahia blanca|monte hermoso|pehuen|cordoba|mar del plata|rosario|mendoza|salta|neuquen|bariloche|tandil|necochea|tres arroyos|caba|capital federal)\b/i.test(
+    const isOtherNamedCity = /\b(bahia blanca|monte hermoso|pehuen|cordoba|mar del plata|rosario|mendoza|salta|neuquen|bariloche|tandil|necochea|tres arroyos|caba|capital federal|malvinas|puerto argentino)\b/i.test(
       localityToSearch
     );
     const cleanedStreetCandidate = localityToSearch
@@ -732,40 +733,47 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
           : 'bg-slate-50 dark:bg-[#060d20] border-slate-200 dark:border-[#1a3366] hover:border-sky-500 dark:hover:border-cyan-400/60'
       }`}
     >
-      {/* Featured Illustrated Header / Toggle Banner */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-[#071936] via-[#0b264e] to-[#040c1f]">
-        <img
-          src="/assets/modo_viajero_banner.jpg?v=1"
-          alt="Vehículo en ruta costera al atardecer representando el Modo Viajero de Vortex ID"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-[center_60%] opacity-90 select-none pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-[#040a1a]/95 via-[#061229]/70 to-[#061229]/30"
-        />
+      {/* Featured Illustrated Header / Toggle Banner (Sharp unobstructed vehicle art + crisp high-contrast panel) */}
+      <div className="bg-[#060d20]">
+        <button
+          type="button"
+          onClick={handleToggleTravelerMode}
+          aria-label={isExpanded ? 'Ocultar Modo Viajero' : 'Activar Modo Viajero'}
+          className="relative block w-full h-44 sm:h-52 md:h-56 overflow-hidden bg-gradient-to-br from-[#071936] via-[#0b264e] to-[#040c1f] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300 cursor-pointer"
+        >
+          <img
+            src="/assets/modo_viajero_banner.jpg?v=2"
+            alt="Vehículo en ruta costera al atardecer representando el Modo Viajero de Vortex ID"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-[center_64%] select-none pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060d20] to-transparent pointer-events-none"
+          />
+        </button>
 
-        <div className="relative z-10 px-5 sm:px-7 py-6 sm:py-8 min-h-[210px] sm:min-h-[235px] flex flex-col items-center justify-end text-center gap-3">
+        <div className="px-5 sm:px-7 pt-3 pb-5 sm:pb-6 flex flex-col items-center text-center gap-2.5 bg-[#060d20]">
           <button
             type="button"
             onClick={handleToggleTravelerMode}
             className="flex flex-col items-center text-center gap-1.5 w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 rounded-xl"
           >
-            <div className="flex items-center justify-center gap-1.5 text-xs font-semibold tracking-wide text-amber-300 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+            <div className="flex items-center justify-center gap-1.5 text-xs font-semibold tracking-wide text-amber-300">
               <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Rutas y ciudades de toda Argentina</span>
             </div>
 
-            <h2 className="text-xl sm:text-2xl md:text-[1.75rem] font-extrabold font-heading tracking-wide text-white text-balance leading-tight drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+            <h2 className="text-xl sm:text-2xl md:text-[1.75rem] font-extrabold font-heading tracking-wide text-white text-balance leading-tight">
               Modo Viajero · Asistencia en todo el país
             </h2>
 
-            <p className="text-xs sm:text-sm text-slate-100 leading-relaxed max-w-xl drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed max-w-xl">
               Guardias médicas, farmacias, comisarías y combustible con tu GPS real donde estés.
             </p>
 
             {(isOutsidePuntaAlta || isExpanded) && (
-              <p className="text-xs font-bold text-emerald-300 mt-0.5 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+              <p className="text-xs font-bold text-emerald-300 mt-0.5">
                 {manualOrigin
                   ? isConsultingRemoteCity
                     ? `Tu GPS real está en ${realGpsPlaceLabel} · Consultando servicios en ${locationHeadline || manualOrigin.place.displayLabel} (a ~${remoteGapKm} km)`
@@ -782,10 +790,10 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
           <button
             type="button"
             onClick={handleToggleTravelerMode}
-            className={`min-h-[48px] px-6 py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`mt-1 min-h-[48px] px-6 py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${
               isExpanded
-                ? 'bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-cyan-300/75 text-white shadow-md'
-                : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-[0_6px_24px_rgba(55,200,255,0.32)]'
+                ? 'bg-white/15 hover:bg-white/25 border border-cyan-300/75 text-white shadow-md'
+                : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-[0_6px_24px_rgba(55,200,255,0.28)]'
             }`}
             aria-expanded={isExpanded}
           >
@@ -1031,8 +1039,9 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
             <form onSubmit={handleManualCitySubmit} className="flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
-                <MapPin className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <MapPin className="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
+                  ref={cityInputRef}
                   type="text"
                   value={customCityQuery}
                   onChange={(e) => {
@@ -1040,8 +1049,24 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     if (citySearchError) setCitySearchError('');
                   }}
                   placeholder="Consultar otra localidad o ruta (ej: Bahía Blanca o Villa Carlos Paz, Córdoba)"
-                  className="min-h-[44px] w-full py-1.5 pl-8 pr-3 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-400 focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
+                  className="min-h-[44px] w-full py-1.5 pl-8 pr-11 rounded-lg bg-white dark:bg-[#071330] border border-slate-300 dark:border-[#1e4594] text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-400 focus:outline-none focus:border-sky-500 dark:focus:border-cyan-400"
                 />
+                {customCityQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playChirp('click');
+                      setCustomCityQuery('');
+                      setCitySearchError('');
+                      cityInputRef.current?.focus();
+                    }}
+                    aria-label="Borrar localidad escrita"
+                    title="Borrar para buscar otra localidad"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition active:scale-95 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
               <button
                 type="submit"

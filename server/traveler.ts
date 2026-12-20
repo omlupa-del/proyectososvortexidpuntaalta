@@ -94,13 +94,68 @@ export async function resolveTravelerPlace(lat: number, lng: number): Promise<Tr
   return null;
 }
 
+function resolveMalvinasPlace(q: string): {
+  success: true;
+  coords: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
+  place: TravelerPlacePayload;
+} | null {
+  const norm = q
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.,;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Do not intercept street addresses with numbers, "Malvinas Argentinas" (GBA), or queries naming another city/province
+  if (/\d/.test(norm) || /\bmalvinas argentinas\b/.test(norm)) return null;
+  if (/\b(rosario|santa fe|cordoba|buenos aires|bahia blanca|punta alta|mar del plata|mendoza|salta|neuquen|bariloche|tucuman|la plata|caba|capital federal|corrientes|misiones|chaco|chubut|rio negro|santa cruz)\b/.test(norm)) {
+    return null;
+  }
+
+  const stripped = norm.replace(/\b(argentina|tierra del fuego|atlantico sur|provincia|archipielago)\b/g, '').replace(/\s+/g, ' ').trim();
+  const isMalvinas =
+    stripped === 'islas malvinas' ||
+    stripped === 'malvinas' ||
+    stripped === 'puerto argentino' ||
+    stripped === 'puerto argentino islas malvinas' ||
+    stripped === 'islas malvinas puerto argentino' ||
+    stripped === 'isla soledad' ||
+    stripped === 'gran malvina';
+
+  if (!isMalvinas) return null;
+
+  const isGranMalvina = stripped === 'gran malvina';
+  const coords = isGranMalvina
+    ? { lat: -51.78, lng: -60.15, source: 'manual' as const, timestamp: Date.now(), label: 'Gran Malvina · Islas Malvinas' }
+    : { lat: -51.6939, lng: -57.857, source: 'manual' as const, timestamp: Date.now(), label: 'Puerto Argentino · Islas Malvinas' };
+
+  const locality = isGranMalvina ? 'Gran Malvina · Islas Malvinas' : 'Puerto Argentino · Islas Malvinas';
+  const state = 'Tierra del Fuego, Antártida e Islas del Atlántico Sur';
+  const displayLabel = `${locality}, Tierra del Fuego`;
+  return {
+    success: true,
+    coords,
+    place: {
+      displayLabel,
+      searchLocality: 'Islas Malvinas, Argentina',
+      locality,
+      state,
+      road: ''
+    }
+  };
+}
+
 export async function searchTravelerPlace(q: string): Promise<{
   success: boolean;
   coords?: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
   place?: TravelerPlacePayload;
   error?: string;
 }> {
-  const cacheKey = `place:v2:${q.toLowerCase()}`;
+  const malvinasHit = resolveMalvinasPlace(q);
+  if (malvinasHit) return malvinasHit;
+
+  const cacheKey = `place:v3:${q.toLowerCase()}`;
   const cached = getCache<{
     success: boolean;
     coords?: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
