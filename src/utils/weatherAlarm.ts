@@ -1,13 +1,21 @@
 /**
  * Offline-ready Web Audio API weather alert siren & alarm synthesizer
- * calibrated to Argentina SMN alert severity (Amarilla, Naranja, Roja).
- * Zero external audio files required — works reliably even offline.
+ * plus local phone notification delivery calibrated to Argentina SMN alert severity
+ * (Amarilla, Naranja, Roja). Zero external audio files required.
  */
+
+import {
+  getPushPermissionState,
+  requestPushPermission,
+  triggerPushNotification
+} from './pushNotifications';
 
 export type WeatherAlarmLevel = 'amarilla' | 'naranja' | 'roja';
 
 const ALARM_ENABLED_KEY = 'vortex_weather_alarm_enabled_v1';
-const ALARM_PLAYED_SESSION_KEY = 'vortex_weather_alarm_played_v1';
+const ALARM_PLAYED_SESSION_KEY = 'vortex_weather_alarm_played_keys_v1';
+const NOTICE_SENT_SESSION_KEY = 'vortex_weather_notice_sent_keys_v1';
+export const WEATHER_ALARM_PREF_EVENT = 'vortex_weather_alarm_pref_changed';
 
 let activeCtx: AudioContext | null = null;
 let activeStopTimer: ReturnType<typeof setTimeout> | null = null;
@@ -22,10 +30,30 @@ function getAudioContextClass(): typeof AudioContext | null {
   );
 }
 
+function readSessionKeySet(storageKey: string): Set<string> {
+  try {
+    const raw = sessionStorage.getItem(storageKey);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((v) => typeof v === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function addSessionKey(storageKey: string, key: string): void {
+  try {
+    const set = readSessionKeySet(storageKey);
+    set.add(key);
+    sessionStorage.setItem(storageKey, JSON.stringify(Array.from(set).slice(-30)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function isWeatherAlarmEnabled(): boolean {
   try {
     const raw = localStorage.getItem(ALARM_ENABLED_KEY);
-    // Enabled by default so subscribers receive audible warnings during active alerts
     return raw === null ? true : raw === '1';
   } catch {
     return true;
@@ -35,25 +63,28 @@ export function isWeatherAlarmEnabled(): boolean {
 export function setWeatherAlarmEnabled(enabled: boolean): void {
   try {
     localStorage.setItem(ALARM_ENABLED_KEY, enabled ? '1' : '0');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(WEATHER_ALARM_PREF_EVENT, { detail: enabled }));
+    }
   } catch {
     // ignore storage errors
   }
 }
 
 export function hasPlayedWeatherAlarmForKey(key: string): boolean {
-  try {
-    return sessionStorage.getItem(ALARM_PLAYED_SESSION_KEY) === key;
-  } catch {
-    return false;
-  }
+  return readSessionKeySet(ALARM_PLAYED_SESSION_KEY).has(key);
 }
 
 export function markWeatherAlarmPlayedForKey(key: string): void {
-  try {
-    sessionStorage.setItem(ALARM_PLAYED_SESSION_KEY, key);
-  } catch {
-    // ignore storage errors
-  }
+  addSessionKey(ALARM_PLAYED_SESSION_KEY, key);
+}
+
+export function hasSentWeatherNoticeForKey(key: string): boolean {
+  return readSessionKeySet(NOTICE_SENT_SESSION_KEY).has(key);
+}
+
+export function markWeatherNoticeSentForKey(key: string): void {
+  addSessionKey(NOTICE_SENT_SESSION_KEY, key);
 }
 
 export function stopWeatherAlarm(): void {
@@ -120,7 +151,6 @@ export function playWeatherAlarm(
     let totalDurationSec = 1.6;
 
     if (level === 'amarilla') {
-      // Calm, unmistakable 2-chime caution tone (520 -> 660 Hz)
       totalDurationSec = 1.6;
       const bursts = [0, 0.72];
       bursts.forEach((offset) => {
@@ -143,7 +173,6 @@ export function playWeatherAlarm(
       masterGain.gain.setValueAtTime(0.9, now);
       triggerVibration([180, 120, 180]);
     } else if (level === 'naranja') {
-      // Urgent 3-pulse alternating dual-tone siren (640 <-> 920 Hz)
       totalDurationSec = 2.75;
       const pulses = [0, 0.88, 1.76];
       pulses.forEach((offset) => {
@@ -167,14 +196,12 @@ export function playWeatherAlarm(
       masterGain.gain.setValueAtTime(0.95, now);
       triggerVibration([280, 120, 280, 120, 280]);
     } else {
-      // Alerta Roja: sweeping Civil Defense emergency siren (3 distinct cycles)
       totalDurationSec = 4.05;
       const oscMain = ctx.createOscillator();
       const oscHarmonic = ctx.createOscillator();
       oscMain.type = 'sawtooth';
       oscHarmonic.type = 'triangle';
 
-      // Soft lowpass filter keeps siren piercing & clear without harsh digital clipping
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(1650, now);
@@ -239,7 +266,6 @@ export function playWeatherAlarm(
         stopWeatherAlarm();
         callbacks?.onEnd?.();
       });
-    // Return false immediately only if we couldn't verify running state synchronously
     return false;
   }
 
@@ -266,4 +292,59 @@ export function getWeatherAlarmLabel(level: WeatherAlarmLevel): string {
     case 'roja':
       return 'Sirena de emergencia (Alerta Roja)';
   }
+}
+
+/**
+ * Send a real local notification/message to the subscriber's own phone
+ * via the existing Service Worker push pipeline (localOnly: true).
+ */
+export async function sendWeatherPhoneNotification(params: {
+  level: WeatherAlarmLevel;
+  locationLabel: string;
+  alertTitle?: string;
+  alertDetail?: string;
+  isTraveler?: boolean;
+  askPermissionIfNeeded?: boolean;
+}): Promise<{
+  deliveredNative: boolean;
+  permissionState: 'granted' | 'denied' | 'default' | 'unsupported';
+}> {
+  let permissionState = getPushPermissionState();
+
+  if (permissionState === 'default' && params.askPermissionIfNeeded) {
+    const granted = await requestPushPermission();
+    permissionState = granted ? 'granted' : getPushPermissionState();
+  }
+
+  const levelPrefix =
+    params.level === 'roja'
+      ? 'ALERTA ROJA'
+      : params.level === 'naranja'
+        ? 'ALERTA NARANJA'
+        : 'ALERTA AMARILLA';
+
+  const modeTag = params.isTraveler ? ' · Modo Viajero' : '';
+  const title = `${levelPrefix} · ${params.locationLabel}${modeTag}`;
+  const cleanDetail = (params.alertDetail || params.alertTitle || '').trim();
+  const body = cleanDetail
+    ? `${cleanDetail.slice(0, 175)}${cleanDetail.length > 175 ? '…' : ''}`
+    : `Vortex ID detectó ${levelPrefix.toLowerCase()} en ${params.locationLabel}. Revisá el radar y medidas preventivas.`;
+
+  if (permissionState !== 'granted') {
+    return { deliveredNative: false, permissionState };
+  }
+
+  const alert = await triggerPushNotification({
+    type: params.level === 'roja' ? 'emergency' : 'weather',
+    title,
+    body,
+    dataUrl: params.isTraveler ? '/#modo-viajero' : '/',
+    urgent: params.level === 'roja' || params.level === 'naranja',
+    localOnly: true
+  });
+
+  return {
+    deliveredNative: Boolean(alert.deliveredNative),
+    permissionState
+  };
 }

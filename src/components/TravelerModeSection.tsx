@@ -52,6 +52,8 @@ import {
   WeatherTargetLocation
 } from '../utils/weatherService';
 import { LocalityAlertMap } from './LocalityAlertMap';
+import { WeatherAlarmStrip } from './WeatherAlarmStrip';
+import { WeatherAlarmLevel } from '../utils/weatherAlarm';
 
 const TRAVELER_STORAGE_KEY = 'vortex_traveler_mode_v1';
 const TRAVELER_CHECKLIST_KEY = 'vortex_traveler_checklist_v1';
@@ -1100,6 +1102,25 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     />
                   </div>
                 ) : null}
+
+                {travelerWeather && travelerWeather.alertLevel !== 'verde' && (
+                  <WeatherAlarmStrip
+                    level={travelerWeather.alertLevel as WeatherAlarmLevel}
+                    locationLabel={
+                      activePlace?.locality ||
+                      travelerWeather.locationLabel ||
+                      locationHeadline ||
+                      'Zona actual'
+                    }
+                    alertTitle={travelerWeather.alertTitle}
+                    alertDetail={
+                      travelerWeather.smnOfficialStatus?.headline || travelerWeather.alertDetail
+                    }
+                    isLive={travelerWeather.isLive}
+                    isTraveler={true}
+                    scopeKey="traveler-mode"
+                  />
+                )}
               </div>
             )}
 

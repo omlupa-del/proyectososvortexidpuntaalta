@@ -39,15 +39,14 @@ import {
 } from '../utils/geo';
 import { triggerDirectCall, playChirp } from '../utils/callHandler';
 import { LocalityAlertMap } from './LocalityAlertMap';
+import { WeatherAlarmStrip } from './WeatherAlarmStrip';
 import {
+  WEATHER_ALARM_PREF_EVENT,
   WeatherAlarmLevel,
   isWeatherAlarmEnabled,
   setWeatherAlarmEnabled,
-  hasPlayedWeatherAlarmForKey,
-  markWeatherAlarmPlayedForKey,
   playWeatherAlarm,
-  stopWeatherAlarm,
-  getWeatherAlarmLabel
+  stopWeatherAlarm
 } from '../utils/weatherAlarm';
 
 interface WeatherAlertCardProps {
@@ -68,7 +67,6 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
   const [preferHomePuntaAlta, setPreferHomePuntaAlta] = useState<boolean>(false);
   const [alarmEnabled, setAlarmEnabled] = useState<boolean>(() => isWeatherAlarmEnabled());
   const [alarmPlayingLevel, setAlarmPlayingLevel] = useState<WeatherAlarmLevel | null>(null);
-  const [alarmNeedsTap, setAlarmNeedsTap] = useState<boolean>(false);
 
   const accurateOutsideCoords =
     deviceCoords &&
@@ -153,64 +151,21 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
     setPreferHomePuntaAlta((prev) => !prev);
   };
 
-  // Stop any active siren on unmount
+  // Stop any active siren on unmount and keep mute state synced with Modo Viajero
   useEffect(() => {
+    const onPrefChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<boolean>).detail;
+      if (typeof detail === 'boolean') {
+        setAlarmEnabled(detail);
+        if (!detail) setAlarmPlayingLevel(null);
+      }
+    };
+    window.addEventListener(WEATHER_ALARM_PREF_EVENT, onPrefChange);
     return () => {
+      window.removeEventListener(WEATHER_ALARM_PREF_EVENT, onPrefChange);
       stopWeatherAlarm();
     };
   }, []);
-
-  // Automatically sound the alarm once per session when an active Yellow/Orange/Red alert is loaded
-  useEffect(() => {
-    if (!report || !report.isLive) return;
-    const lvl = report.alertLevel;
-    if (lvl === 'verde') {
-      setAlarmNeedsTap(false);
-      return;
-    }
-    if (!alarmEnabled) {
-      setAlarmNeedsTap(false);
-      return;
-    }
-
-    const alertKey = `${report.locationLabel || 'punta-alta'}|${lvl}`;
-    if (hasPlayedWeatherAlarmForKey(alertKey)) return;
-
-    const started = playWeatherAlarm(lvl, {
-      onStart: () => {
-        setAlarmPlayingLevel(lvl);
-        setAlarmNeedsTap(false);
-        markWeatherAlarmPlayedForKey(alertKey);
-      },
-      onEnd: () => {
-        setAlarmPlayingLevel(null);
-      }
-    });
-
-    if (!started) {
-      setAlarmNeedsTap(true);
-      // Try again seamlessly on the subscriber's very first tap anywhere on screen
-      const unlockOnGesture = () => {
-        if (!isWeatherAlarmEnabled() || hasPlayedWeatherAlarmForKey(alertKey)) {
-          window.removeEventListener('pointerdown', unlockOnGesture);
-          return;
-        }
-        playWeatherAlarm(lvl, {
-          onStart: () => {
-            setAlarmPlayingLevel(lvl);
-            setAlarmNeedsTap(false);
-            markWeatherAlarmPlayedForKey(alertKey);
-          },
-          onEnd: () => setAlarmPlayingLevel(null)
-        });
-        window.removeEventListener('pointerdown', unlockOnGesture);
-      };
-      window.addEventListener('pointerdown', unlockOnGesture, { once: true, passive: true });
-      return () => {
-        window.removeEventListener('pointerdown', unlockOnGesture);
-      };
-    }
-  }, [report?.alertLevel, report?.locationLabel, report?.isLive, alarmEnabled]);
 
   const handleToggleAlarmEnabled = () => {
     const next = !alarmEnabled;
@@ -219,7 +174,6 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
     if (!next) {
       stopWeatherAlarm();
       setAlarmPlayingLevel(null);
-      setAlarmNeedsTap(false);
     } else {
       playChirp('click');
     }
@@ -231,14 +185,8 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
       setAlarmPlayingLevel(null);
       return;
     }
-    setAlarmNeedsTap(false);
     playWeatherAlarm(level, {
-      onStart: () => {
-        setAlarmPlayingLevel(level);
-        if (report?.isLive && report.alertLevel === level) {
-          markWeatherAlarmPlayedForKey(`${report.locationLabel || 'punta-alta'}|${level}`);
-        }
-      },
+      onStart: () => setAlarmPlayingLevel(level),
       onEnd: () => setAlarmPlayingLevel(null)
     });
   };
@@ -504,92 +452,18 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
         />
       </div>
 
-      {/* Active Alert Acoustic Alarm / Siren Control Bar (shown only during Amarilla, Naranja, or Roja alerts) */}
+      {/* Active Alert Acoustic Alarm, Siren & Phone Notification Strip (Amarilla, Naranja, Roja) */}
       {!isGreen && (
-        <div
-          className={`mt-4 max-w-4xl mx-auto rounded-2xl border-2 p-3 sm:p-3.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 shadow-sm ${
-            isRed
-              ? 'bg-red-600/15 dark:bg-red-950/75 border-red-500 text-red-950 dark:text-red-50'
-              : isOrange
-                ? 'bg-orange-500/15 dark:bg-orange-950/70 border-orange-500 text-orange-950 dark:text-orange-50'
-                : 'bg-yellow-400/20 dark:bg-yellow-950/65 border-yellow-500 text-amber-950 dark:text-yellow-50'
-          }`}
-        >
-          <div className="flex items-center gap-2.5 text-center sm:text-left">
-            <span
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                isRed
-                  ? 'bg-red-600 text-white'
-                  : isOrange
-                    ? 'bg-orange-500 text-slate-950'
-                    : 'bg-yellow-400 text-slate-950'
-              } ${alarmPlayingLevel || alarmNeedsTap ? 'animate-pulse' : ''}`}
-            >
-              <Siren className="w-5 h-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-black leading-tight">
-                {alarmPlayingLevel
-                  ? `Sonando ${getWeatherAlarmLabel(alarmPlayingLevel)}`
-                  : alarmNeedsTap && alarmEnabled
-                    ? `Tocá para escuchar ${getWeatherAlarmLabel(currentReport.alertLevel as WeatherAlarmLevel)}`
-                    : getWeatherAlarmLabel(currentReport.alertLevel as WeatherAlarmLevel)}
-              </p>
-              <p className="text-[11px] opacity-85 leading-snug">
-                {alarmEnabled
-                  ? 'Aviso automático con sirena y vibración ante alertas activas.'
-                  : 'Alarma sonora silenciada. Activala para recibir avisos audibles.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-center">
-            <button
-              type="button"
-              onClick={() => handlePlayOrStopAlarm(currentReport.alertLevel as WeatherAlarmLevel)}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition active:scale-95 cursor-pointer whitespace-nowrap ${
-                alarmPlayingLevel
-                  ? 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-950'
-                  : isRed
-                    ? 'bg-red-600 hover:bg-red-500 text-white'
-                    : isOrange
-                      ? 'bg-orange-500 hover:bg-orange-400 text-slate-950'
-                      : 'bg-yellow-400 hover:bg-yellow-300 text-slate-950'
-              }`}
-            >
-              {alarmPlayingLevel ? (
-                <>
-                  <VolumeX className="w-4 h-4 shrink-0" />
-                  <span>Detener alarma</span>
-                </>
-              ) : (
-                <>
-                  <Volume2 className="w-4 h-4 shrink-0" />
-                  <span>{isRed ? 'Activar sirena' : 'Escuchar alarma'}</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleAlarmEnabled}
-              aria-pressed={alarmEnabled}
-              className="min-h-[44px] px-3 py-2 rounded-xl bg-white/80 dark:bg-black/40 hover:bg-white dark:hover:bg-black/60 border border-current/25 text-xs font-bold inline-flex items-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap"
-              title={alarmEnabled ? 'Silenciar alarmas automáticas de clima' : 'Activar alarmas automáticas de clima'}
-            >
-              {alarmEnabled ? (
-                <>
-                  <Bell className="w-3.5 h-3.5 shrink-0" />
-                  <span>Auto: Sí</span>
-                </>
-              ) : (
-                <>
-                  <BellOff className="w-3.5 h-3.5 shrink-0" />
-                  <span>Auto: No</span>
-                </>
-              )}
-            </button>
-          </div>
+        <div className="max-w-4xl mx-auto">
+          <WeatherAlarmStrip
+            level={currentReport.alertLevel as WeatherAlarmLevel}
+            locationLabel={displayPlace}
+            alertTitle={currentReport.alertTitle}
+            alertDetail={currentReport.smnOfficialStatus?.headline || currentReport.alertDetail}
+            isLive={currentReport.isLive}
+            isTraveler={isTravelingView}
+            scopeKey="home-weather"
+          />
         </div>
       )}
 
