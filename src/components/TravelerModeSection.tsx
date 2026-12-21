@@ -1025,13 +1025,22 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                   <div className="grid grid-cols-1 md:grid-cols-[1fr_1.1fr] gap-3 sm:gap-4 items-center">
                     <div className="flex flex-col items-center md:items-start text-center md:text-left gap-2">
                       <span className="text-sm sm:text-base font-black tracking-tight">
-                        {travelerWeather.alertLevel === 'roja'
-                          ? 'Alerta Roja SMN'
-                          : travelerWeather.alertLevel === 'naranja'
-                            ? 'Alerta Naranja SMN'
-                            : travelerWeather.alertLevel === 'amarilla'
-                              ? 'Alerta Amarilla SMN'
-                              : 'Alerta Verde SMN'}
+                        {(() => {
+                          const isOfficialSmnMatch = Boolean(
+                            travelerWeather.smnOfficialStatus?.matched &&
+                              travelerWeather.smnOfficialStatus.level === travelerWeather.alertLevel
+                          );
+                          if (travelerWeather.alertLevel === 'roja') {
+                            return isOfficialSmnMatch ? 'Alerta Roja SMN' : 'Aviso Local · Nivel Rojo';
+                          }
+                          if (travelerWeather.alertLevel === 'naranja') {
+                            return isOfficialSmnMatch ? 'Alerta Naranja SMN' : 'Aviso Local · Nivel Naranja';
+                          }
+                          if (travelerWeather.alertLevel === 'amarilla') {
+                            return isOfficialSmnMatch ? 'Alerta Amarilla SMN' : 'Aviso Local · Nivel Amarillo';
+                          }
+                          return 'Alerta Verde SMN';
+                        })()}
                       </span>
 
                       <p className="text-xs sm:text-sm font-bold leading-snug text-slate-800 dark:text-slate-100">
@@ -1045,6 +1054,14 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                         {travelerWeather.windSpeed !== null ? ` · Viento ${travelerWeather.windSpeed} km/h` : ''}
                         {travelerWeather.windGusts !== null ? ` (ráf. ${travelerWeather.windGusts})` : ''}
                       </p>
+
+                      {travelerWeather.alertLevel !== 'verde' &&
+                        travelerWeather.smnOfficialStatus?.feedReachable &&
+                        !travelerWeather.smnOfficialStatus?.matched && (
+                          <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 leading-snug">
+                            Mapa oficial SMN: Verde (aviso preventivo por sensor/calor local)
+                          </p>
+                        )}
 
                       {travelerWeather.smnOfficialStatus?.todayPeakLevel &&
                         travelerWeather.smnOfficialStatus.todayPeakLevel !== travelerWeather.alertLevel && (

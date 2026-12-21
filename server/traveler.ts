@@ -146,6 +146,95 @@ function resolveMalvinasPlace(q: string): {
   };
 }
 
+const ARG_PROVINCE_CAPITALS: Record<
+  string,
+  { locality: string; state: string; lat: number; lng: number }
+> = {
+  formosa: { locality: 'Formosa', state: 'Formosa', lat: -26.1849, lng: -58.1731 },
+  misiones: { locality: 'Posadas', state: 'Misiones', lat: -27.3671, lng: -55.8961 },
+  chaco: { locality: 'Resistencia', state: 'Chaco', lat: -27.4514, lng: -58.9867 },
+  corrientes: { locality: 'Corrientes', state: 'Corrientes', lat: -27.4692, lng: -58.8306 },
+  salta: { locality: 'Salta', state: 'Salta', lat: -24.7821, lng: -65.4232 },
+  jujuy: { locality: 'San Salvador de Jujuy', state: 'Jujuy', lat: -24.1858, lng: -65.2995 },
+  tucuman: { locality: 'San Miguel de Tucumán', state: 'Tucumán', lat: -26.8083, lng: -65.2176 },
+  'santiago del estero': {
+    locality: 'Santiago del Estero',
+    state: 'Santiago del Estero',
+    lat: -27.7834,
+    lng: -64.2642
+  },
+  catamarca: {
+    locality: 'San Fernando del Valle de Catamarca',
+    state: 'Catamarca',
+    lat: -28.4696,
+    lng: -65.7852
+  },
+  'la rioja': { locality: 'La Rioja', state: 'La Rioja', lat: -29.4135, lng: -66.8565 },
+  'san juan': { locality: 'San Juan', state: 'San Juan', lat: -31.5375, lng: -68.5364 },
+  mendoza: { locality: 'Mendoza', state: 'Mendoza', lat: -32.8895, lng: -68.8458 },
+  'san luis': { locality: 'San Luis', state: 'San Luis', lat: -33.3017, lng: -66.3378 },
+  cordoba: { locality: 'Córdoba', state: 'Córdoba', lat: -31.4201, lng: -64.1888 },
+  'santa fe': { locality: 'Santa Fe', state: 'Santa Fe', lat: -31.6333, lng: -60.7 },
+  'entre rios': { locality: 'Paraná', state: 'Entre Ríos', lat: -31.7333, lng: -60.5333 },
+  'la pampa': { locality: 'Santa Rosa', state: 'La Pampa', lat: -36.6167, lng: -64.2833 },
+  neuquen: { locality: 'Neuquén', state: 'Neuquén', lat: -38.9516, lng: -68.0591 },
+  'rio negro': { locality: 'Viedma', state: 'Río Negro', lat: -40.8135, lng: -62.9967 },
+  chubut: { locality: 'Rawson', state: 'Chubut', lat: -43.3002, lng: -65.1023 },
+  'santa cruz': { locality: 'Río Gallegos', state: 'Santa Cruz', lat: -51.6226, lng: -69.2181 },
+  'tierra del fuego': {
+    locality: 'Ushuaia',
+    state: 'Tierra del Fuego, Antártida e Islas del Atlántico Sur',
+    lat: -54.8019,
+    lng: -68.303
+  },
+  'buenos aires': { locality: 'La Plata', state: 'Buenos Aires', lat: -34.9205, lng: -57.9536 }
+};
+
+function resolveArgentinaProvinceCapital(q: string): {
+  success: true;
+  coords: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
+  place: TravelerPlacePayload;
+} | null {
+  const norm = q
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.,;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (/\d/.test(norm)) return null;
+  if (/\b(caba|ciudad autonoma|ciudad de buenos aires|capital federal)\b/.test(norm)) return null;
+
+  const cleaned = norm
+    .replace(/^(provincia de |pcia de |pcia )/i, '')
+    .replace(/\bargentina\b$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const match = ARG_PROVINCE_CAPITALS[cleaned];
+  if (!match) return null;
+
+  const displayLabel = `${match.locality}, ${match.state}`;
+  return {
+    success: true,
+    coords: {
+      lat: match.lat,
+      lng: match.lng,
+      source: 'manual',
+      timestamp: Date.now(),
+      label: displayLabel
+    },
+    place: {
+      displayLabel,
+      searchLocality: `${match.locality}, ${match.state}, Argentina`,
+      locality: match.locality,
+      state: match.state,
+      road: ''
+    }
+  };
+}
+
 export async function searchTravelerPlace(q: string): Promise<{
   success: boolean;
   coords?: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
@@ -155,7 +244,10 @@ export async function searchTravelerPlace(q: string): Promise<{
   const malvinasHit = resolveMalvinasPlace(q);
   if (malvinasHit) return malvinasHit;
 
-  const cacheKey = `place:v3:${q.toLowerCase()}`;
+  const capitalHit = resolveArgentinaProvinceCapital(q);
+  if (capitalHit) return capitalHit;
+
+  const cacheKey = `place:v4:${q.toLowerCase()}`;
   const cached = getCache<{
     success: boolean;
     coords?: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
