@@ -271,10 +271,11 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     (accurateDeviceCoords && isWithinPuntaAltaArea(accurateDeviceCoords) ? 'Punta Alta' : 'tu ubicación actual');
 
   const getRealDistanceMeters = (item: NearbyServiceResult): number => {
-    if (accurateDeviceCoords) {
+    const refCoords = manualOrigin?.coords || accurateDeviceCoords;
+    if (refCoords) {
       return calculateHaversineDistanceMeters(
-        accurateDeviceCoords.lat,
-        accurateDeviceCoords.lng,
+        refCoords.lat,
+        refCoords.lng,
         item.lat,
         item.lng
       );
@@ -838,10 +839,17 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
             </p>
 
             {(isOutsidePuntaAlta || isExpanded) && (
-              <p className="text-xs font-bold text-emerald-300 mt-0.5">
+              <p className="text-xs sm:text-sm font-bold text-emerald-300 mt-1 leading-snug">
                 {manualOrigin
                   ? isConsultingRemoteCity
-                    ? `Tu GPS real está en ${realGpsPlaceLabel} · Consultando servicios en ${locationHeadline || manualOrigin.place.displayLabel} (a ~${remoteGapKm} km)`
+                    ? (
+                      <>
+                        Tu GPS real está en {realGpsPlaceLabel} · Consultando {locationHeadline || manualOrigin.place.displayLabel}{' '}
+                        <span className="text-amber-300 font-black whitespace-nowrap">
+                          (a ~{remoteGapKm} km)
+                        </span>
+                      </>
+                    )
                     : `Ubicación ingresada: ${locationHeadline || manualOrigin.place.displayLabel}`
                   : locationHeadline
                     ? `GPS real activo en: ${locationHeadline}`
@@ -930,19 +938,25 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
               </div>
 
               {isConsultingRemoteCity && manualOrigin && (
-                <div className="w-full p-2.5 rounded-xl bg-sky-50 dark:bg-[#081a42] border border-sky-300 dark:border-cyan-500/40 text-sky-950 dark:text-cyan-100 text-[11px] leading-snug flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
-                  <div>
-                    <strong className="font-black block">
-                      Tu GPS real sigue en {realGpsPlaceLabel} (a ~{remoteGapKm} km de {manualOrigin.place.locality || manualOrigin.place.displayLabel})
+                <div className="w-full p-3.5 sm:p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border-2 border-amber-400 dark:border-amber-400/80 text-amber-950 dark:text-amber-50 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+                  <div className="space-y-1">
+                    <strong className="text-sm sm:text-base font-black leading-snug block text-amber-950 dark:text-amber-100">
+                      Distancia total desde {realGpsPlaceLabel}:{' '}
+                      <span className="text-amber-700 dark:text-amber-300 tabular-nums whitespace-nowrap">
+                        ~{remoteGapKm} km
+                      </span>{' '}
+                      hasta {manualOrigin.place.locality || manualOrigin.place.displayLabel}
                     </strong>
-                    <span>
-                      Los servicios listados abajo son reales de {manualOrigin.place.locality || 'esa ciudad'}, pero las distancias y rutas en Google Maps se calculan desde tu GPS físico en {realGpsPlaceLabel}.
+                    <span className="text-xs sm:text-sm text-amber-900 dark:text-amber-50/90 leading-relaxed block">
+                      Abajo ves la distancia desde el centro de{' '}
+                      <strong>{manualOrigin.place.locality || manualOrigin.place.displayLabel}</strong> para comparar fácil. Al tocar{' '}
+                      <strong>Ir</strong>, Google Maps traza la ruta desde tu GPS real.
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={handleClearManualOrigin}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shrink-0 transition active:scale-95"
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-black shrink-0 shadow-sm transition active:scale-95 cursor-pointer"
                   >
                     Buscar cerca de mi GPS
                   </button>
@@ -1244,7 +1258,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                             {topHit.distMeters > 5000 && topHit.locality ? ` (${topHit.locality})` : ''} ·{' '}
                             <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-bold">
                               {formatPharmacyDistanceBadge(topDistMeters)}
-                              {!accurateDeviceCoords && manualOrigin ? ' (sin GPS)' : ''}
+                              {manualOrigin ? ' del centro' : ''}
                             </span>
                           </span>
                         ) : (
@@ -1348,11 +1362,9 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                                 </span>
                                 <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
                                   {formatPharmacyDistanceBadge(realMeters)}
-                                  {isConsultingRemoteCity
-                                    ? ' de tu GPS real'
-                                    : !accurateDeviceCoords && manualOrigin
-                                      ? ` del centro (${activePlace?.locality || 'fijado'})`
-                                      : ''}
+                                  {manualOrigin
+                                    ? ` del centro (${activePlace?.locality || 'destino'})`
+                                    : ''}
                                 </span>
                               </div>
                               <p className="text-[11px] text-slate-600 dark:text-[#9db6dd] truncate mt-0.5">
