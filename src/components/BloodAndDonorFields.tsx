@@ -19,7 +19,8 @@ import {
   Phone,
   ChevronDown,
   ChevronUp,
-  Smartphone
+  Smartphone,
+  Camera
 } from 'lucide-react';
 import { MedicalRecord } from '../utils/medicalData';
 import { compressDocumentCertificate } from '../utils/imageCompressor';
@@ -141,7 +142,9 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
   showRequiredErrors = false
 }) => {
   const bloodInputRef = useRef<HTMLInputElement | null>(null);
+  const bloodCameraInputRef = useRef<HTMLInputElement | null>(null);
   const donorInputRef = useRef<HTMLInputElement | null>(null);
+  const donorCameraInputRef = useRef<HTMLInputElement | null>(null);
   const [bloodUploading, setBloodUploading] = useState(false);
   const [donorUploading, setDonorUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -353,20 +356,42 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                 e.currentTarget.value = '';
               }}
             />
-            <div className="flex items-center gap-2">
+            <input
+              ref={bloodCameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                handleUploadCertificate(e.target.files?.[0], 'sangreCertificado', setBloodUploading);
+                e.currentTarget.value = '';
+              }}
+            />
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <button
+                type="button"
+                disabled={bloodUploading}
+                onClick={() => bloodCameraInputRef.current?.click()}
+                className="flex-1 min-w-[125px] min-h-[40px] py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60 border bg-cyan-600 hover:bg-cyan-500 border-cyan-400/70 text-white shadow-sm cursor-pointer"
+                title="Abrir cámara trasera para fotografiar el comprobante"
+              >
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+                <span>{bloodUploading ? 'Procesando...' : 'Sacar foto'}</span>
+              </button>
+
               <button
                 type="button"
                 disabled={bloodUploading}
                 onClick={() => bloodInputRef.current?.click()}
-                className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60 border bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] border-sky-300 dark:border-cyan-400/50 text-sky-900 dark:text-cyan-100"
+                className="flex-1 min-w-[135px] min-h-[40px] py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60 border bg-sky-50 dark:bg-[#0a235c] hover:bg-sky-100 dark:hover:bg-[#12368a] border-sky-300 dark:border-cyan-400/50 text-sky-900 dark:text-cyan-100 cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {bloodUploading
-                    ? 'Procesando imagen...'
+                    ? 'Procesando...'
                     : formData.sangreCertificado
-                      ? 'Cambiar comprobante cargado'
-                      : 'Adjuntar foto de estudio (opcional)'}
+                      ? 'Cambiar archivo'
+                      : 'Subir archivo'}
                 </span>
               </button>
 
@@ -374,7 +399,7 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                 <button
                   type="button"
                   onClick={() => onChange('sangreCertificado', '')}
-                  className="p-2 rounded-xl bg-red-50 dark:bg-red-950/70 hover:bg-red-100 dark:hover:bg-red-900 border border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-300 transition"
+                  className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-red-50 dark:bg-red-950/70 hover:bg-red-100 dark:hover:bg-red-900 border border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-300 transition flex items-center justify-center shrink-0 cursor-pointer"
                   title="Quitar constancia sanguínea"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -655,20 +680,42 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                     e.currentTarget.value = '';
                   }}
                 />
-                <div className="flex items-center gap-2">
+                <input
+                  ref={donorCameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleUploadCertificate(e.target.files?.[0], 'donanteCertificado', setDonorUploading);
+                    e.currentTarget.value = '';
+                  }}
+                />
+                <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                  <button
+                    type="button"
+                    disabled={donorUploading}
+                    onClick={() => donorCameraInputRef.current?.click()}
+                    className="flex-1 min-w-[125px] min-h-[40px] py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60 border bg-emerald-600 hover:bg-emerald-500 border-emerald-400/70 text-white shadow-sm cursor-pointer"
+                    title="Abrir cámara trasera para fotografiar la constancia INCUCAI"
+                  >
+                    <Camera className="w-3.5 h-3.5 shrink-0" />
+                    <span>{donorUploading ? 'Procesando...' : 'Sacar foto'}</span>
+                  </button>
+
                   <button
                     type="button"
                     disabled={donorUploading}
                     onClick={() => donorInputRef.current?.click()}
-                    className="flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60 border bg-emerald-700 dark:bg-emerald-800/80 hover:bg-emerald-600 dark:hover:bg-emerald-700 border-emerald-500 dark:border-emerald-400/70 text-white"
+                    className="flex-1 min-w-[135px] min-h-[40px] py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-60 border bg-emerald-50 dark:bg-emerald-900/70 hover:bg-emerald-100 dark:hover:bg-emerald-800 border-emerald-400 dark:border-emerald-400/70 text-emerald-900 dark:text-emerald-50 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       {donorUploading
-                        ? 'Procesando imagen...'
+                        ? 'Procesando...'
                         : formData.donanteCertificado
-                          ? 'Cambiar constancia INCUCAI'
-                          : 'Subir constancia INCUCAI (opcional)'}
+                          ? 'Cambiar archivo'
+                          : 'Subir archivo'}
                     </span>
                   </button>
 
@@ -676,7 +723,7 @@ export const BloodAndDonorFields: React.FC<BloodAndDonorFieldsProps> = ({
                     <button
                       type="button"
                       onClick={() => onChange('donanteCertificado', '')}
-                      className="p-2 rounded-xl bg-red-50 dark:bg-red-950/70 hover:bg-red-100 dark:hover:bg-red-900 border border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-300 transition"
+                      className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-red-50 dark:bg-red-950/70 hover:bg-red-100 dark:hover:bg-red-900 border border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-300 transition flex items-center justify-center shrink-0 cursor-pointer"
                       title="Quitar constancia INCUCAI"
                     >
                       <Trash2 className="w-4 h-4" />
