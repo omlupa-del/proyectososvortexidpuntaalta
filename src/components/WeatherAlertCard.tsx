@@ -3,7 +3,7 @@
  * Isolated UI card for live weather & SMN alerts across Punta Alta and any
  * traveling location in Argentina. Do NOT modify during unrelated changes.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Wind,
   AlertTriangle,
@@ -99,20 +99,32 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
     }
   }, [travelerTarget?.lat, travelerTarget?.lng, travelerTarget?.label]);
 
+  const requestIdRef = useRef(0);
+  const prevTargetKeyRef = useRef<string>(targetKey);
+
   const loadData = async (force = false) => {
+    const reqId = ++requestIdRef.current;
     if (force) setRefreshing(true);
     try {
       const data = await getLiveWeatherReport(force, activeTarget);
+      if (reqId !== requestIdRef.current) return;
       setReport(data);
     } catch {
       // ignore
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
   useEffect(() => {
+    if (prevTargetKeyRef.current !== targetKey) {
+      prevTargetKeyRef.current = targetKey;
+      setReport(null);
+      setLoading(true);
+    }
     loadData(false);
 
     const handleCustomUpdate = () => {
@@ -453,7 +465,7 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
       </div>
 
       {/* Active Alert Acoustic Alarm, Siren & Phone Notification Strip (Amarilla, Naranja, Roja) */}
-      {!isGreen && (
+      {!loading && report && !isGreen && (
         <div className="max-w-4xl mx-auto">
           <WeatherAlarmStrip
             key={`${displayPlace}|${currentReport.alertLevel}`}

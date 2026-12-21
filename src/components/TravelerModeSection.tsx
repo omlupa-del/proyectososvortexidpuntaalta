@@ -1155,6 +1155,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                       travelerWeather.smnOfficialStatus?.matched &&
                         travelerWeather.smnOfficialStatus.level === travelerWeather.alertLevel
                     )}
+                    disableAutoTrigger={Boolean(manualOrigin)}
                     scopeKey="traveler-mode"
                   />
                 )}

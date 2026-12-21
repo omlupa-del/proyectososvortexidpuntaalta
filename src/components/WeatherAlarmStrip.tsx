@@ -25,6 +25,7 @@ interface WeatherAlarmStripProps {
   isLive?: boolean;
   isTraveler?: boolean;
   isOfficialSmn?: boolean;
+  disableAutoTrigger?: boolean;
   scopeKey: string;
 }
 
@@ -45,7 +46,8 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
   alertDetail,
   isLive = true,
   isTraveler = false,
-  isOfficialSmn = true
+  isOfficialSmn = true,
+  disableAutoTrigger = false
 }) => {
   const [alarmEnabled, setAlarmEnabled] = useState<boolean>(() => isWeatherAlarmEnabled());
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -79,7 +81,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
   // Never register a queued global pointerdown listener (that caused Punta Alta's Naranja siren
   // to ambush the user when tapping into Modo Viajero or switching to an Amarilla city).
   useEffect(() => {
-    if (!isLive || !isOfficialSmn || !alarmEnabled) {
+    if (!isLive || !isOfficialSmn || !alarmEnabled || disableAutoTrigger) {
       setNeedsTap(false);
       return;
     }
@@ -113,7 +115,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
     if (!started) {
       setNeedsTap(true);
     }
-  }, [alertKey, locationLabel, level, isLive, isOfficialSmn, alarmEnabled, alertTitle, alertDetail, isTraveler]);
+  }, [alertKey, locationLabel, level, isLive, isOfficialSmn, disableAutoTrigger, alarmEnabled, alertTitle, alertDetail, isTraveler]);
 
   useEffect(() => {
     if (!noticeFeedback) return;
@@ -210,11 +212,13 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
                   : getWeatherAlarmLabel(level)}
             </p>
             <p className="text-[11px] opacity-85 leading-snug">
-              {!isOfficialSmn
-                ? 'Aviso preventivo local (sin alerta oficial SMN vigente). No suena automático.'
-                : alarmEnabled
-                  ? 'Sirena, vibración y aviso al celular ante alertas oficiales SMN.'
-                  : 'Alarma automática silenciada. Podés activarla cuando quieras.'}
+              {disableAutoTrigger
+                ? 'Consulta manual: tocá los botones si querés escuchar el tono o enviarte el aviso.'
+                : !isOfficialSmn
+                  ? 'Aviso preventivo local (sin alerta oficial SMN vigente). No suena automático.'
+                  : alarmEnabled
+                    ? 'Sirena, vibración y aviso al celular ante alertas oficiales SMN.'
+                    : 'Alarma automática silenciada. Podés activarla cuando quieras.'}
             </p>
           </div>
         </div>
