@@ -401,6 +401,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     if (!isExpanded) return;
 
     let active = true;
+    setTravelerWeather(null);
     setLoadingTravelerWeather(true);
     getLiveWeatherReport(false, target)
       .then((res) => {
@@ -1134,7 +1135,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                   </div>
                 ) : null}
 
-                {travelerWeather && travelerWeather.alertLevel !== 'verde' && (
+                {travelerWeather && !loadingTravelerWeather && travelerWeather.alertLevel !== 'verde' && (
                   <WeatherAlarmStrip
                     level={travelerWeather.alertLevel as WeatherAlarmLevel}
                     locationLabel={
@@ -1149,6 +1150,10 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     }
                     isLive={travelerWeather.isLive}
                     isTraveler={true}
+                    isOfficialSmn={Boolean(
+                      travelerWeather.smnOfficialStatus?.matched &&
+                        travelerWeather.smnOfficialStatus.level === travelerWeather.alertLevel
+                    )}
                     scopeKey="traveler-mode"
                   />
                 )}

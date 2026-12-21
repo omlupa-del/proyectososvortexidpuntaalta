@@ -24,7 +24,18 @@ interface WeatherAlarmStripProps {
   alertDetail?: string;
   isLive?: boolean;
   isTraveler?: boolean;
+  isOfficialSmn?: boolean;
   scopeKey: string;
+}
+
+function normalizeLocationKey(label: string): string {
+  const firstPart = (label || '').split(',')[0].split('·')[0];
+  return firstPart
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 }
 
 export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
@@ -34,7 +45,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
   alertDetail,
   isLive = true,
   isTraveler = false,
-  scopeKey
+  isOfficialSmn = true
 }) => {
   const [alarmEnabled, setAlarmEnabled] = useState<boolean>(() => isWeatherAlarmEnabled());
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -44,6 +55,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
 
   const isRed = level === 'roja';
   const isOrange = level === 'naranja';
+  const alertKey = `${normalizeLocationKey(locationLabel) || 'zona'}|${level}`;
 
   // Sync mute/unmute preference between WeatherAlertCard and TravelerModeSection
   useEffect(() => {
@@ -63,15 +75,17 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
     };
   }, []);
 
-  // Auto-trigger acoustic alarm + optional local phone notification once per alert key
+  // Auto-trigger acoustic alarm + optional local phone notification once per city+level
+  // Only auto-fires for official SMN CAP alerts so local heat advisories never cause alarm fatigue
   useEffect(() => {
-    if (!isLive) return;
+    if (!isLive || !isOfficialSmn) {
+      setNeedsTap(false);
+      return;
+    }
     if (!alarmEnabled) {
       setNeedsTap(false);
       return;
     }
-
-    const alertKey = `${scopeKey}|${locationLabel}|${level}`;
 
     // Deliver local phone notification automatically once per session if permission is already granted
     if (getPushPermissionState() === 'granted' && !hasSentWeatherNoticeForKey(alertKey)) {
@@ -119,7 +133,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
         window.removeEventListener('pointerdown', unlockOnGesture);
       };
     }
-  }, [scopeKey, locationLabel, level, isLive, alarmEnabled, alertTitle, alertDetail, isTraveler]);
+  }, [alertKey, locationLabel, level, isLive, isOfficialSmn, alarmEnabled, alertTitle, alertDetail, isTraveler]);
 
   useEffect(() => {
     if (!noticeFeedback) return;
@@ -150,7 +164,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
     playWeatherAlarm(level, {
       onStart: () => {
         setIsPlaying(true);
-        markWeatherAlarmPlayedForKey(`${scopeKey}|${locationLabel}|${level}`);
+        markWeatherAlarmPlayedForKey(alertKey);
       },
       onEnd: () => setIsPlaying(false)
     });
@@ -170,7 +184,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
         askPermissionIfNeeded: true
       });
       if (res.deliveredNative) {
-        markWeatherNoticeSentForKey(`${scopeKey}|${locationLabel}|${level}`);
+        markWeatherNoticeSentForKey(alertKey);
         setNoticeFeedback('Aviso enviado a tu celular');
       } else if (res.permissionState === 'denied') {
         setNoticeFeedback('Habilitá notificaciones en ajustes del navegador');
@@ -216,9 +230,11 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
                   : getWeatherAlarmLabel(level)}
             </p>
             <p className="text-[11px] opacity-85 leading-snug">
-              {alarmEnabled
-                ? 'Sirena, vibración y aviso al celular ante alertas activas.'
-                : 'Alarma automática silenciada. Podés activarla cuando quieras.'}
+              {!isOfficialSmn
+                ? 'Aviso preventivo local (sin alerta oficial SMN vigente). No suena automático.'
+                : alarmEnabled
+                  ? 'Sirena, vibración y aviso al celular ante alertas oficiales SMN.'
+                  : 'Alarma automática silenciada. Podés activarla cuando quieras.'}
             </p>
           </div>
         </div>
