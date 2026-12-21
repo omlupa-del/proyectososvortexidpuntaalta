@@ -1137,6 +1137,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
                 {travelerWeather && !loadingTravelerWeather && travelerWeather.alertLevel !== 'verde' && (
                   <WeatherAlarmStrip
+                    key={`${activeCoords.lat.toFixed(2)},${activeCoords.lng.toFixed(2)}|${travelerWeather.alertLevel}`}
                     level={travelerWeather.alertLevel as WeatherAlarmLevel}
                     locationLabel={
                       activePlace?.locality ||

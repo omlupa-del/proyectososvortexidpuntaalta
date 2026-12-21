@@ -13,13 +13,18 @@ import {
 export type WeatherAlarmLevel = 'amarilla' | 'naranja' | 'roja';
 
 const ALARM_ENABLED_KEY = 'vortex_weather_alarm_enabled_v1';
-const ALARM_PLAYED_SESSION_KEY = 'vortex_weather_alarm_played_keys_v1';
-const NOTICE_SENT_SESSION_KEY = 'vortex_weather_notice_sent_keys_v1';
+const ALARM_PLAYED_KEY = 'vortex_weather_alarm_ts_v2';
+const NOTICE_SENT_KEY = 'vortex_weather_notice_ts_v2';
+const AUTO_ALERT_COOLDOWN_MS = 30 * 60 * 1000;
 export const WEATHER_ALARM_PREF_EVENT = 'vortex_weather_alarm_pref_changed';
 
 let activeCtx: AudioContext | null = null;
 let activeStopTimer: ReturnType<typeof setTimeout> | null = null;
 let activeSessionId = 0;
+
+// Synchronous in-memory lock prevents StrictMode / simultaneous home+traveler double triggers
+const memAlarmTimestamps = new Map<string, number>();
+const memNoticeTimestamps = new Map<string, number>();
 
 function getAudioContextClass(): typeof AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -30,22 +35,43 @@ function getAudioContextClass(): typeof AudioContext | null {
   );
 }
 
-function readSessionKeySet(storageKey: string): Set<string> {
+function readCooldownMap(storageKey: string, memMap: Map<string, number>): Map<string, number> {
+  const now = Date.now();
+  const merged = new Map<string, number>();
+  memMap.forEach((ts, k) => {
+    if (now - ts < AUTO_ALERT_COOLDOWN_MS) merged.set(k, ts);
+  });
   try {
-    const raw = sessionStorage.getItem(storageKey);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set(parsed.filter((v) => typeof v === 'string')) : new Set();
+    const raw = localStorage.getItem(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === 'number' && Number.isFinite(v) && now - v < AUTO_ALERT_COOLDOWN_MS) {
+            const prev = merged.get(k) || 0;
+            if (v > prev) merged.set(k, v);
+          }
+        }
+      }
+    }
   } catch {
-    return new Set();
+    // ignore storage errors
   }
+  return merged;
 }
 
-function addSessionKey(storageKey: string, key: string): void {
+function recordCooldownKey(storageKey: string, memMap: Map<string, number>, key: string): void {
+  const now = Date.now();
+  memMap.set(key, now);
   try {
-    const set = readSessionKeySet(storageKey);
-    set.add(key);
-    sessionStorage.setItem(storageKey, JSON.stringify(Array.from(set).slice(-30)));
+    const map = readCooldownMap(storageKey, memMap);
+    map.set(key, now);
+    const trimmed = Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 30);
+    const obj: Record<string, number> = {};
+    for (const [k, v] of trimmed) obj[k] = v;
+    localStorage.setItem(storageKey, JSON.stringify(obj));
   } catch {
     // ignore storage errors
   }
@@ -72,19 +98,19 @@ export function setWeatherAlarmEnabled(enabled: boolean): void {
 }
 
 export function hasPlayedWeatherAlarmForKey(key: string): boolean {
-  return readSessionKeySet(ALARM_PLAYED_SESSION_KEY).has(key);
+  return readCooldownMap(ALARM_PLAYED_KEY, memAlarmTimestamps).has(key);
 }
 
 export function markWeatherAlarmPlayedForKey(key: string): void {
-  addSessionKey(ALARM_PLAYED_SESSION_KEY, key);
+  recordCooldownKey(ALARM_PLAYED_KEY, memAlarmTimestamps, key);
 }
 
 export function hasSentWeatherNoticeForKey(key: string): boolean {
-  return readSessionKeySet(NOTICE_SENT_SESSION_KEY).has(key);
+  return readCooldownMap(NOTICE_SENT_KEY, memNoticeTimestamps).has(key);
 }
 
 export function markWeatherNoticeSentForKey(key: string): void {
-  addSessionKey(NOTICE_SENT_SESSION_KEY, key);
+  recordCooldownKey(NOTICE_SENT_KEY, memNoticeTimestamps, key);
 }
 
 export function stopWeatherAlarm(): void {
@@ -286,9 +312,9 @@ function triggerVibration(pattern: number[]): void {
 export function getWeatherAlarmLabel(level: WeatherAlarmLevel): string {
   switch (level) {
     case 'amarilla':
-      return 'Aviso sonoro (Alerta Amarilla)';
+      return 'Aviso suave (Alerta Amarilla · 2 tonos)';
     case 'naranja':
-      return 'Alarma sonora (Alerta Naranja)';
+      return 'Alarma sonora (Alerta Naranja · 3 pulsos)';
     case 'roja':
       return 'Sirena de emergencia (Alerta Roja)';
   }
@@ -334,13 +360,23 @@ export async function sendWeatherPhoneNotification(params: {
     return { deliveredNative: false, permissionState };
   }
 
+  const safeSlug = params.locationLabel
+    .split(',')[0]
+    .split('·')[0]
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'zona';
+
   const alert = await triggerPushNotification({
     type: params.level === 'roja' ? 'emergency' : 'weather',
     title,
     body,
     dataUrl: params.isTraveler ? '/#modo-viajero' : '/',
     urgent: params.level === 'roja' || params.level === 'naranja',
-    localOnly: true
+    localOnly: true,
+    tag: `vortex-weather-${safeSlug}-${params.level}`
   });
 
   return {

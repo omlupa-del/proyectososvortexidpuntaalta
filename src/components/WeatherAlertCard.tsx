@@ -456,6 +456,7 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
       {!isGreen && (
         <div className="max-w-4xl mx-auto">
           <WeatherAlarmStrip
+            key={`${displayPlace}|${currentReport.alertLevel}`}
             level={currentReport.alertLevel as WeatherAlarmLevel}
             locationLabel={displayPlace}
             alertTitle={currentReport.alertTitle}

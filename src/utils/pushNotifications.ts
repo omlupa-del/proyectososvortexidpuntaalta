@@ -318,6 +318,7 @@ export async function triggerPushNotification(params: {
   urgent?: boolean;
   adminPin?: string;
   localOnly?: boolean;
+  tag?: string;
 }): Promise<PushAlert> {
   const alert: PushAlert = {
     id: `vtx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -329,6 +330,7 @@ export async function triggerPushNotification(params: {
     urgent: params.urgent ?? (params.type === 'emergency'),
     deliveredNative: false
   };
+  const notificationTag = params.tag || alert.id;
 
   // 1. Save locally in history
   saveAlertToHistory(alert);
@@ -347,7 +349,7 @@ export async function triggerPushNotification(params: {
           body: alert.body,
           icon: '/icon-192.png?v=37',
           badge: '/icon-192.png?v=37',
-          tag: alert.id,
+          tag: notificationTag,
           vibrate: vibration,
           data: { url: alert.dataUrl },
           requireInteraction: alert.type === 'emergency'
@@ -357,7 +359,7 @@ export async function triggerPushNotification(params: {
         new Notification(alert.title, {
           body: alert.body,
           icon: '/icon-192.png?v=37',
-          tag: alert.id
+          tag: notificationTag
         });
         alert.deliveredNative = true;
       }

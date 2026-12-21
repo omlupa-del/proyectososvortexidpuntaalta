@@ -75,19 +75,16 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
     };
   }, []);
 
-  // Auto-trigger acoustic alarm + optional local phone notification once per city+level
-  // Only auto-fires for official SMN CAP alerts so local heat advisories never cause alarm fatigue
+  // Auto-trigger acoustic alarm + optional local phone notification ONCE per normalized city+level.
+  // Never register a queued global pointerdown listener (that caused Punta Alta's Naranja siren
+  // to ambush the user when tapping into Modo Viajero or switching to an Amarilla city).
   useEffect(() => {
-    if (!isLive || !isOfficialSmn) {
-      setNeedsTap(false);
-      return;
-    }
-    if (!alarmEnabled) {
+    if (!isLive || !isOfficialSmn || !alarmEnabled) {
       setNeedsTap(false);
       return;
     }
 
-    // Deliver local phone notification automatically once per session if permission is already granted
+    // Deliver local phone notification automatically once per city+level (30-min cooldown + OS tag dedup)
     if (getPushPermissionState() === 'granted' && !hasSentWeatherNoticeForKey(alertKey)) {
       markWeatherNoticeSentForKey(alertKey);
       void sendWeatherPhoneNotification({
@@ -102,36 +99,19 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
 
     if (hasPlayedWeatherAlarmForKey(alertKey)) return;
 
+    // Mark synchronously BEFORE calling Web Audio so double mounts / rapid switches can never double-fire
+    markWeatherAlarmPlayedForKey(alertKey);
+
     const started = playWeatherAlarm(level, {
       onStart: () => {
         setIsPlaying(true);
         setNeedsTap(false);
-        markWeatherAlarmPlayedForKey(alertKey);
       },
       onEnd: () => setIsPlaying(false)
     });
 
     if (!started) {
       setNeedsTap(true);
-      const unlockOnGesture = () => {
-        if (!isWeatherAlarmEnabled() || hasPlayedWeatherAlarmForKey(alertKey)) {
-          window.removeEventListener('pointerdown', unlockOnGesture);
-          return;
-        }
-        playWeatherAlarm(level, {
-          onStart: () => {
-            setIsPlaying(true);
-            setNeedsTap(false);
-            markWeatherAlarmPlayedForKey(alertKey);
-          },
-          onEnd: () => setIsPlaying(false)
-        });
-        window.removeEventListener('pointerdown', unlockOnGesture);
-      };
-      window.addEventListener('pointerdown', unlockOnGesture, { once: true, passive: true });
-      return () => {
-        window.removeEventListener('pointerdown', unlockOnGesture);
-      };
     }
   }, [alertKey, locationLabel, level, isLive, isOfficialSmn, alarmEnabled, alertTitle, alertDetail, isTraveler]);
 
