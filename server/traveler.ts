@@ -247,7 +247,7 @@ export async function searchTravelerPlace(q: string): Promise<{
   const capitalHit = resolveArgentinaProvinceCapital(q);
   if (capitalHit) return capitalHit;
 
-  const cacheKey = `place:v4:${q.toLowerCase()}`;
+  const cacheKey = `place:v5:${q.toLowerCase()}`;
   const cached = getCache<{
     success: boolean;
     coords?: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
@@ -269,7 +269,11 @@ export async function searchTravelerPlace(q: string): Promise<{
           const addr = hit.address || {};
           const rawLocality =
             addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || q;
-          const locality = String(rawLocality).replace(/^(Municipio|Departamento|Partido)\s+de\s+/i, '').trim() || q;
+          const locality =
+            String(rawLocality)
+              .replace(/^(L[ií]mite\s+de\s+)?(Ejido\s+de\s+)?(Municipio|Departamento|Partido|Ciudad)\s+de\s+/i, '')
+              .replace(/^(Municipio|Departamento|Partido)\s+/i, '')
+              .trim() || q;
           const state = addr.state || '';
           const road = addr.road || '';
           const displayLabel = [locality, state].filter(Boolean).join(', ') || q;

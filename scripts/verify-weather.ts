@@ -542,6 +542,120 @@ const ROOT = path.resolve(__dirname, '..');
       !travelingGreen.detail.includes('Punta Alta'),
     'Traveling location weather alert detail must reference traveler city, not Punta Alta'
   );
+
+  // 5. STRICT SMN MAP COLOR LOCK (no local heat/wind overrides when official SMN feed is reachable)
+  const smnReachableGreenDespiteHeat = evaluateAlertLevel({
+    temperature: 34,
+    apparentTemperature: 43,
+    windSpeed: 18,
+    windGusts: 34,
+    weatherCode: 1,
+    precipitation: 0,
+    metarHazards: [],
+    tafHasThunderstormNow: false,
+    tafMaxGustKmh: 34,
+    sigmetSeverity: 'none',
+    smnFeedReachable: true,
+    smnOfficialLevel: null,
+    locationLabel: 'Santiago del Estero, Santiago del Estero',
+    isTravelingLocation: true
+  });
+  assert.equal(
+    smnReachableGreenDespiteHeat.level,
+    'verde',
+    'STRICT LOCK: When SMN feed is reachable and shows no alert, even 43C ST must stay Alerta Verde'
+  );
+
+  const smnReachableGreenDespiteGusts = evaluateAlertLevel({
+    temperature: 22,
+    apparentTemperature: 22,
+    windSpeed: 48,
+    windGusts: 74,
+    weatherCode: 95,
+    precipitation: 12,
+    metarHazards: ['thunderstorm'],
+    tafHasThunderstormNow: true,
+    tafMaxGustKmh: 74,
+    sigmetSeverity: 'convective',
+    smnFeedReachable: true,
+    smnOfficialLevel: null,
+    locationLabel: 'Formosa, Formosa',
+    isTravelingLocation: true
+  });
+  assert.equal(
+    smnReachableGreenDespiteGusts.level,
+    'verde',
+    'STRICT LOCK: When SMN feed is reachable and shows no alert, local gusts/storms must not override SMN map color'
+  );
+
+  const smnReachableYellowLocked = evaluateAlertLevel({
+    temperature: 24,
+    apparentTemperature: 24,
+    windSpeed: 72,
+    windGusts: 105,
+    weatherCode: 95,
+    precipitation: 50,
+    metarHazards: ['thunderstorm'],
+    tafHasThunderstormNow: true,
+    tafMaxGustKmh: 105,
+    sigmetSeverity: 'extreme',
+    smnFeedReachable: true,
+    smnOfficialLevel: 'amarilla',
+    smnOfficialHeadline: 'Tormentas (vigencia hoy)',
+    locationLabel: 'La Plata, Buenos Aires',
+    isTravelingLocation: true
+  });
+  assert.equal(
+    smnReachableYellowLocked.level,
+    'amarilla',
+    'STRICT LOCK: Official SMN Amarilla must never be escalated when SMN feed is reachable'
+  );
+
+  const smnReachableOrangeLocked = evaluateAlertLevel({
+    temperature: 27,
+    apparentTemperature: 27,
+    windSpeed: 28,
+    windGusts: 36,
+    weatherCode: 2,
+    precipitation: 0,
+    metarHazards: [],
+    tafHasThunderstormNow: false,
+    tafMaxGustKmh: 36,
+    sigmetSeverity: 'none',
+    smnFeedReachable: true,
+    smnOfficialLevel: 'naranja',
+    smnOfficialHeadline: 'Tormentas (vigencia hoy 15:00 a 02:59 hs)',
+    locationLabel: 'Punta Alta',
+    isTravelingLocation: false
+  });
+  assert.equal(
+    smnReachableOrangeLocked.level,
+    'naranja',
+    'STRICT LOCK: Official SMN Naranja must stay exact Naranja'
+  );
+
+  const smnReachableRedLocked = evaluateAlertLevel({
+    temperature: 22,
+    apparentTemperature: 22,
+    windSpeed: 20,
+    windGusts: 30,
+    weatherCode: 3,
+    precipitation: 0,
+    metarHazards: [],
+    tafHasThunderstormNow: false,
+    tafMaxGustKmh: 30,
+    sigmetSeverity: 'none',
+    smnFeedReachable: true,
+    smnOfficialLevel: 'roja',
+    smnOfficialHeadline: 'Tormentas severas',
+    locationLabel: 'Posadas, Misiones',
+    isTravelingLocation: true
+  });
+  assert.equal(
+    smnReachableRedLocked.level,
+    'roja',
+    'STRICT LOCK: Official SMN Roja must stay exact Roja'
+  );
 }
 
-console.log('✔ WEATHER_CORE contract verification passed (SMN SAT + CAP/ACP + Nationwide Traveler + routing intact)');
+console.log('✔ WEATHER_CORE contract verification passed (STRICT SMN MAP LOCK + CAP/ACP + Nationwide Traveler + routing intact)');

@@ -1029,7 +1029,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                         {(() => {
                           const isOfficialSmnMatch = Boolean(
                             travelerWeather.smnOfficialStatus?.matched &&
-                              travelerWeather.smnOfficialStatus.level === travelerWeather.alertLevel
+                              (travelerWeather.smnOfficialStatus.level === travelerWeather.alertLevel ||
+                                travelerWeather.smnOfficialStatus.todayPeakLevel === travelerWeather.alertLevel)
                           );
                           if (travelerWeather.alertLevel === 'roja') {
                             return isOfficialSmnMatch ? 'Alerta Roja SMN' : 'Aviso Local · Nivel Rojo';
@@ -1153,7 +1154,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     isTraveler={true}
                     isOfficialSmn={Boolean(
                       travelerWeather.smnOfficialStatus?.matched &&
-                        travelerWeather.smnOfficialStatus.level === travelerWeather.alertLevel
+                        (travelerWeather.smnOfficialStatus.level === travelerWeather.alertLevel ||
+                          travelerWeather.smnOfficialStatus.todayPeakLevel === travelerWeather.alertLevel)
                     )}
                     disableAutoTrigger={Boolean(manualOrigin)}
                     scopeKey="traveler-mode"

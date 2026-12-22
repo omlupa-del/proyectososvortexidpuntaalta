@@ -651,9 +651,10 @@ const AMBIGUOUS_DISTRICT_HINTS = new Set([
 function stripAdminPrefixes(raw: string): string {
   return String(raw || '')
     .replace(
-      /^(?:Municipio|Municipalidad|Ciudad|Comuna|Departamento|Partido|Provincia)(?:\s+de|\s+del)?\s+/i,
+      /^(?:L[ií]mite\s+de\s+)?(?:Ejido\s+de\s+)?(?:Municipio|Municipalidad|Ciudad|Comuna|Departamento|Partido|Provincia)(?:\s+de|\s+del)?\s+/i,
       ''
     )
+    .replace(/^(?:L[ií]mite\s+de\s+)?Ejido(?:\s+de|\s+del)?\s+/i, '')
     .trim();
 }
 
@@ -1624,6 +1625,7 @@ export function evaluateAlertLevel(params: {
   tafMaxGustKmh: number;
   sigmetSeverity: 'none' | 'convective' | 'extreme';
   sigmetText?: string;
+  smnFeedReachable?: boolean;
   smnOfficialLevel?: WeatherAlertLevel | null;
   smnOfficialHeadline?: string;
   smnOfficialDescription?: string;
@@ -1649,6 +1651,7 @@ export function evaluateAlertLevel(params: {
     tafMaxGustKmh,
     sigmetSeverity,
     sigmetText,
+    smnFeedReachable,
     smnOfficialLevel,
     smnOfficialHeadline,
     smnOfficialDescription,
@@ -1673,6 +1676,73 @@ export function evaluateAlertLevel(params: {
     ? `Circulá con precaución en calles y rutas de ${locationLabel}.`
     : 'Circulá con precaución en accesos y rutas de Coronel Rosales.';
 
+  // STRICT SMN MAP COLOR LOCK:
+  // When the official SMN CAP/ACP feed was reached, mirror the exact official SMN map color
+  // (Verde / Amarilla / Naranja / Roja) for the locality & province with zero local overrides.
+  if (smnFeedReachable === true) {
+    if (smnOfficialLevel === 'roja') {
+      return {
+        level: 'roja',
+        title: '🔴 ALERTA ROJA · AVISO OFICIAL SMN',
+        detail: `Aviso oficial del SMN para ${locationLabel}: ${smnOfficialHeadline || 'Alerta Roja vigente'}. ${smnOfficialDescription ? `${smnOfficialDescription} ` : ''}Condición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(effectivePeakGust)} km/h).`,
+        recommendations: [
+          'Permanecé a resguardo en una construcción sólida y lejos de ventanas.',
+          'Desconectá artefactos eléctricos sensibles y tené linterna cargada.',
+          'Evitá circular en auto o moto; no cruces calles anegadas ni cables caídos.',
+          isTravelingLocation
+            ? 'Ante riesgo o emergencia llamá de inmediato al 911, 103 (Defensa Civil) o 100 (Bomberos).'
+            : 'Ante riesgo o emergencia comunicáte de inmediato al 103 (Defensa Civil) o 100 (Bomberos).'
+        ]
+      };
+    }
+    if (smnOfficialLevel === 'naranja') {
+      return {
+        level: 'naranja',
+        title: '🟠 ALERTA NARANJA · AVISO OFICIAL SMN',
+        detail: `Aviso oficial del SMN para ${locationLabel}: ${smnOfficialHeadline || 'Alerta Naranja vigente'}. ${smnOfficialDescription ? `${smnOfficialDescription} ` : ''}Medición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(effectivePeakGust)} km/h).`,
+        recommendations: [
+          'Asegurá chapas, macetas, toldos y objetos sueltos en patios o balcones.',
+          'Mantenete alejado de árboles grandes, carteles y tendido eléctrico.',
+          isTravelingLocation
+            ? 'Evitá actividades al aire libre o traslados por ruta hasta que mejoren las condiciones.'
+            : 'Evitá actividades al aire libre o en la costa hasta que mejoren las ráfagas.',
+          isTravelingLocation
+            ? 'Emergencias 911, Defensa Civil (103) y Bomberos (100) activos en todo el país.'
+            : 'Defensa Civil (103) y Bomberos (100) en guardia preventiva.'
+        ]
+      };
+    }
+    if (smnOfficialLevel === 'amarilla') {
+      return {
+        level: 'amarilla',
+        title: '🟡 ALERTA AMARILLA · AVISO OFICIAL SMN',
+        detail: `Aviso oficial del SMN para ${locationLabel}: ${smnOfficialHeadline || 'Alerta Amarilla vigente'}. ${smnOfficialDescription ? `${smnOfficialDescription} ` : ''}Medición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(effectivePeakGust)} km/h).`,
+        recommendations: [
+          'Si escuchás truenos o ves actividad eléctrica, evitá espacios abiertos, piletas y playas.',
+          routesText,
+          'Confirmá la vigencia oficial del aviso en smn.gob.ar/alertas.'
+        ]
+      };
+    }
+    return {
+      level: 'verde',
+      title: '🟢 ALERTA VERDE · SIN AVISO OFICIAL SMN',
+      detail: `El mapa oficial del SMN no registra alertas vigentes para ${zoneText}. Medición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(windGusts)} km/h).`,
+      recommendations: isTravelingLocation
+        ? [
+            `Sin alertas oficiales SMN vigentes en ${locationLabel}.`,
+            'Línea nacional 911 (Emergencias), 107 (SAME) y 103 (Defensa Civil) disponibles las 24 horas.',
+            'Podés verificar el mapa nacional completo del SMN desde el enlace inferior.'
+          ]
+        : [
+            'Sin alertas oficiales SMN vigentes para Coronel Rosales.',
+            'Línea 103 (Defensa Civil Punta Alta) disponible las 24 horas ante cualquier contingencia.',
+            'SAME 107 y Hospital Municipal Eva Perón con guardia médica abierta.'
+          ]
+    };
+  }
+
+  // Fallback physical evaluation ONLY when the official SMN CAP/ACP feed is unreachable
   // 1. ROJA: Official SMN Roja OR extreme wind/tornado/hail/deluge
   if (
     smnOfficialLevel === 'roja' ||
@@ -2202,7 +2272,10 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
     tafMaxGustKmh: Math.max(tafMaxGustKmh, Math.round(omMedNext3hGust)),
     sigmetSeverity,
     sigmetText,
-    smnOfficialLevel: smnOfficialStatus.matched ? smnOfficialStatus.level : null,
+    smnFeedReachable: smnOfficialStatus.feedReachable,
+    smnOfficialLevel: smnOfficialStatus.matched
+      ? smnOfficialStatus.todayPeakLevel || smnOfficialStatus.level
+      : null,
     smnOfficialHeadline: smnOfficialStatus.headline,
     smnOfficialDescription: smnOfficialStatus.description,
     locationLabel: geoHints.locationLabel,

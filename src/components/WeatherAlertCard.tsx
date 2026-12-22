@@ -477,7 +477,8 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
             isTraveler={isTravelingView}
             isOfficialSmn={Boolean(
               currentReport.smnOfficialStatus?.matched &&
-                currentReport.smnOfficialStatus.level === currentReport.alertLevel
+                (currentReport.smnOfficialStatus.level === currentReport.alertLevel ||
+                  currentReport.smnOfficialStatus.todayPeakLevel === currentReport.alertLevel)
             )}
             scopeKey="home-weather"
           />
