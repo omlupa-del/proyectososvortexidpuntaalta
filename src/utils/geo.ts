@@ -1466,13 +1466,32 @@ export async function geocodeAnyCityOrPlace(
     }
   }
 
+  // Exact CABA / Capital Federal shortcut
+  if (
+    /^(caba|capital federal|ciudad autonoma de buenos aires|ciudad de buenos aires|buenos aires caba|buenos aires capital federal)$/.test(
+      norm
+    )
+  ) {
+    const displayLabel = 'Ciudad Autónoma de Buenos Aires';
+    return {
+      coords: { lat: -34.6037, lng: -58.3816, source: 'manual', timestamp: Date.now(), label: displayLabel },
+      place: {
+        displayLabel,
+        searchLocality: 'Ciudad Autónoma de Buenos Aires, Argentina',
+        locality: displayLabel,
+        state: displayLabel,
+        road: ''
+      }
+    };
+  }
+
   if (typeof fetch === 'undefined') return null;
 
-  // 1. Backend Nominatim proxy first
+  // 1. Backend proxy first (runs official IGN Georef + Photon + Nominatim)
   if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3800);
+      const timer = setTimeout(() => controller.abort(), 6500);
       const resp = await fetch(`/api/traveler/place?q=${encodeURIComponent(clean)}`, {
         signal: controller.signal
       });
@@ -1484,16 +1503,67 @@ export async function geocodeAnyCityOrPlace(
         }
       }
     } catch {
-      // continue to fallback
+      // continue to direct browser fallbacks
     }
   }
 
-  // 2. Fallback via Photon OSM search
+  // 2. Direct browser fallback to Argentina's official IGN Georef API (CORS *, fast, no rate blocks)
+  if (!/\b\d{1,5}\b/.test(norm)) {
+    try {
+      const parts = clean
+        .split(/[,;/·]+/)
+        .map((p) => p.trim())
+        .filter((p) => p && !/^argentina$/i.test(p));
+      const locName = parts.length >= 2 ? parts.slice(0, -1).join(' ') : clean;
+      const provName = parts.length >= 2 ? parts[parts.length - 1] : '';
+      const qs = new URLSearchParams({ nombre: locName.replace(/-/g, ' '), max: '6' });
+      if (provName) qs.set('provincia', provName);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      const resp = await fetch(`https://apis.datos.gob.ar/georef/api/localidades?${qs.toString()}`, {
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = await resp.json();
+        const rows = Array.isArray(data?.localidades) ? data.localidades : [];
+        const best = rows.find(
+          (r: { centroide?: { lat?: number; lon?: number } }) =>
+            typeof r?.centroide?.lat === 'number' && typeof r?.centroide?.lon === 'number'
+        );
+        if (best) {
+          const locality = String(best.nombre || locName).trim();
+          const state = String(best.provincia?.nombre || provName).trim();
+          const displayLabel = [locality, state].filter(Boolean).join(', ') || clean;
+          return {
+            coords: {
+              lat: best.centroide.lat,
+              lng: best.centroide.lon,
+              source: 'manual',
+              timestamp: Date.now(),
+              label: displayLabel
+            },
+            place: {
+              displayLabel,
+              searchLocality: [locality, state, 'Argentina'].filter(Boolean).join(', '),
+              locality,
+              state,
+              road: ''
+            }
+          };
+        }
+      }
+    } catch {
+      // continue to Photon fallback
+    }
+  }
+
+  // 3. Fallback via Photon OSM search
   const fullQuery = /argentina/i.test(clean) ? clean : `${clean}, Argentina`;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3800);
-    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(fullQuery)}&limit=3`;
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(fullQuery)}&limit=5`;
     const resp = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
     if (resp.ok) {

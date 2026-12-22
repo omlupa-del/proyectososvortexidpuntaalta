@@ -61,29 +61,259 @@ export function haversineMetersServer(lat1: number, lon1: number, lat2: number, 
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
+const ARG_PROVINCE_ALIASES: Array<{ aliases: string[]; canonical: string }> = [
+  { aliases: ['ciudad autonoma de buenos aires', 'capital federal', 'caba'], canonical: 'Ciudad Autónoma de Buenos Aires' },
+  { aliases: ['tierra del fuego antartida e islas del atlantico sur', 'tierra del fuego', 'tdf'], canonical: 'Tierra del Fuego' },
+  { aliases: ['santiago del estero', 'sgo del estero', 'stgo del estero'], canonical: 'Santiago del Estero' },
+  { aliases: ['buenos aires', 'pcia de bs as', 'prov de bs as', 'bs as', 'bsas', 'pba'], canonical: 'Buenos Aires' },
+  { aliases: ['entre rios'], canonical: 'Entre Ríos' },
+  { aliases: ['santa cruz'], canonical: 'Santa Cruz' },
+  { aliases: ['santa fe'], canonical: 'Santa Fe' },
+  { aliases: ['rio negro'], canonical: 'Río Negro' },
+  { aliases: ['la pampa'], canonical: 'La Pampa' },
+  { aliases: ['la rioja'], canonical: 'La Rioja' },
+  { aliases: ['san juan'], canonical: 'San Juan' },
+  { aliases: ['san luis'], canonical: 'San Luis' },
+  { aliases: ['corrientes'], canonical: 'Corrientes' },
+  { aliases: ['catamarca'], canonical: 'Catamarca' },
+  { aliases: ['misiones'], canonical: 'Misiones' },
+  { aliases: ['tucuman'], canonical: 'Tucumán' },
+  { aliases: ['cordoba'], canonical: 'Córdoba' },
+  { aliases: ['mendoza'], canonical: 'Mendoza' },
+  { aliases: ['neuquen'], canonical: 'Neuquén' },
+  { aliases: ['formosa'], canonical: 'Formosa' },
+  { aliases: ['chubut'], canonical: 'Chubut' },
+  { aliases: ['chaco'], canonical: 'Chaco' },
+  { aliases: ['salta'], canonical: 'Salta' },
+  { aliases: ['jujuy'], canonical: 'Jujuy' }
+];
+
+const LOCALITY_SHORTHAND_ALIASES: Array<{ pattern: RegExp; replacement: string }> = [
+  { pattern: /\bbariloche\b/g, replacement: 'san carlos de bariloche' },
+  { pattern: /\bgesell\b/g, replacement: 'villa gesell' },
+  { pattern: /\bpehuenco\b|\bpehuen co\b/g, replacement: 'pehuen co' },
+  { pattern: /\bpuerto iguazu\b|\biguazu\b/g, replacement: 'puerto iguazu' },
+  { pattern: /\bmarpla\b|\bmdq\b/g, replacement: 'mar del plata' },
+  { pattern: /\bcaba\b|\bcapital federal\b/g, replacement: 'ciudad autonoma de buenos aires' },
+  { pattern: /\bguer aike\b/g, replacement: 'guer aike' }
+];
+
+function normalizeTravelerText(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-/·;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripAdminPlaceLabel(raw: string): string {
+  const trimmed = String(raw || '').trim();
+  if (/^ciudad\s+aut[oó]noma\b/i.test(trimmed)) return trimmed;
+  return trimmed
+    .replace(/^(?:L[ií]mite\s+de\s+)?(?:Ejido\s+de\s+)?(?:Municipio|Municipalidad|Departamento|Partido|Ciudad|Comuna|Provincia)(?:\s+de|\s+del)?\s+/i, '')
+    .replace(/^(?:L[ií]mite\s+de\s+)?Ejido(?:\s+de|\s+del)?\s+/i, '')
+    .trim();
+}
+
+function parseLocalityAndProvince(rawQuery: string): {
+  locality: string;
+  province: string;
+  normalizedLocality: string;
+  normalizedProvince: string;
+  hasStreetNumber: boolean;
+} {
+  const cleaned = String(rawQuery || '')
+    .replace(/\s*[,;/·]\s*/g, ', ')
+    .replace(/-/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const hasStreetNumber = /\b\d{1,5}\b/.test(cleaned) && !/\b(9 de julio|25 de mayo|3 de febrero|12 de octubre|11 de septiembre|1 de mayo)\b/i.test(cleaned);
+
+  const matchProvinceFromText = (text: string): { canonical: string; matchedAlias: string } | null => {
+    const n = normalizeTravelerText(text).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+    for (const entry of ARG_PROVINCE_ALIASES) {
+      for (const alias of entry.aliases) {
+        if (n === alias || new RegExp(`\\b${alias}\\b$`).test(n)) {
+          return { canonical: entry.canonical, matchedAlias: alias };
+        }
+      }
+    }
+    return null;
+  };
+
+  let rawLoc = cleaned;
+  let province = '';
+
+  const parts = cleaned
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p && !/^argentina$/i.test(p));
+
+  if (parts.length >= 2) {
+    const lastPart = parts[parts.length - 1];
+    const provMatch = matchProvinceFromText(lastPart);
+    if (provMatch) {
+      province = provMatch.canonical;
+      rawLoc = parts.slice(0, -1).join(', ').trim();
+    } else {
+      rawLoc = parts.join(' ').trim();
+    }
+  } else if (parts.length === 1) {
+    rawLoc = parts[0];
+  }
+
+  // Strip trailing "provincia" / "argentina" and detect province at the end without comma
+  // e.g. "Gualeguaychu Entre Rios", "Villa Carlos Paz Cordoba", "Termas de Rio Hondo Santiago del Estero"
+  if (!province) {
+    const normRaw = normalizeTravelerText(rawLoc).replace(/[,]/g, ' ').replace(/\s+/g, ' ').trim();
+    for (const entry of ARG_PROVINCE_ALIASES) {
+      for (const alias of entry.aliases) {
+        if (normRaw === alias) continue; // whole query is just a province name
+        const endRe = new RegExp(`^(.+?)\\s+${alias}$`);
+        const m = normRaw.match(endRe);
+        if (m && m[1].trim().length >= 3) {
+          // Avoid stripping when query is literally "Formosa Capital" (handled below)
+          if (m[1].trim() === 'capital' || m[1].trim() === 'ciudad de') continue;
+          province = entry.canonical;
+          rawLoc = m[1].trim();
+          break;
+        }
+      }
+      if (province) break;
+    }
+  }
+
+  let normalizedLocality = normalizeTravelerText(rawLoc)
+    .replace(/^(provincia de|pcia de|pcia|municipio de|ciudad de|departamento de|partido de)\s+/i, '')
+    .replace(/\bargentina\b$/i, '')
+    .replace(/[,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Strip trailing "capital" (e.g. "Formosa Capital", "Corrientes Capital", "Cordoba Capital")
+  if (normalizedLocality.endsWith(' capital') && normalizedLocality.length > 9) {
+    const maybeProv = normalizedLocality.replace(/\s+capital$/, '').trim();
+    const provMatch = matchProvinceFromText(maybeProv);
+    if (provMatch) {
+      province = provMatch.canonical;
+      normalizedLocality = maybeProv;
+    }
+  }
+
+  for (const rule of LOCALITY_SHORTHAND_ALIASES) {
+    if (rule.pattern.test(normalizedLocality)) {
+      normalizedLocality = normalizedLocality.replace(rule.pattern, rule.replacement).replace(/\s+/g, ' ').trim();
+    }
+  }
+
+  return {
+    locality: rawLoc.trim() || cleaned,
+    province,
+    normalizedLocality,
+    normalizedProvince: normalizeTravelerText(province),
+    hasStreetNumber
+  };
+}
+
+function makePlaceResult(
+  lat: number,
+  lng: number,
+  locality: string,
+  state: string,
+  road = ''
+): {
+  success: true;
+  coords: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
+  place: TravelerPlacePayload;
+} {
+  const cleanLoc = stripAdminPlaceLabel(locality) || locality;
+  const cleanState = stripAdminPlaceLabel(state);
+  const displayLabel =
+    cleanLoc && cleanState && normalizeTravelerText(cleanLoc) !== normalizeTravelerText(cleanState)
+      ? `${cleanLoc}, ${cleanState}`
+      : cleanLoc || cleanState;
+  const searchLocality = [cleanLoc, cleanState, 'Argentina'].filter(Boolean).join(', ');
+  return {
+    success: true,
+    coords: { lat, lng, source: 'manual', timestamp: Date.now(), label: displayLabel },
+    place: { displayLabel, searchLocality, locality: cleanLoc, state: cleanState, road }
+  };
+}
+
+async function resolveWithGeorefReverse(lat: number, lng: number): Promise<{ locality: string; state: string } | null> {
+  try {
+    const url = `https://apis.datos.gob.ar/georef/api/ubicacion?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`;
+    const resp = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(4000) });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const u = data?.ubicacion;
+    if (!u) return null;
+    const state = String(u.provincia?.nombre || '').trim();
+    const rawLoc = String(u.municipio?.nombre || u.departamento?.nombre || '').trim();
+    const locality = stripAdminPlaceLabel(rawLoc);
+    if (!locality && !state) return null;
+    return { locality: locality || state, state };
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveTravelerPlace(lat: number, lng: number): Promise<TravelerPlacePayload | null> {
-  const cacheKey = `rev:${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cacheKey = `rev:v6:${lat.toFixed(3)},${lng.toFixed(3)}`;
   const cached = getCache<{ success: boolean; place: TravelerPlacePayload | null }>(cacheKey);
   if (cached) return cached.place;
 
+  // 1. Official IGN Georef reverse + Photon reverse in parallel (Nominatim frequently returns HTTP 629)
+  const [georefRes, photonRes] = await Promise.allSettled([
+    resolveWithGeorefReverse(lat, lng),
+    fetch(
+      `https://photon.komoot.io/reverse?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`,
+      { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(4000) }
+    ).then((r) => (r.ok ? r.json() : null))
+  ]);
+
+  const georefPlace = georefRes.status === 'fulfilled' ? georefRes.value : null;
+  const photonProps =
+    photonRes.status === 'fulfilled' ? photonRes.value?.features?.[0]?.properties || null : null;
+
+  const road = String(photonProps?.street || '').trim();
+  const photonLoc = stripAdminPlaceLabel(
+    String(photonProps?.city || photonProps?.town || photonProps?.village || photonProps?.county || '').trim()
+  );
+  const photonState = stripAdminPlaceLabel(String(photonProps?.state || '').trim());
+
+  const locality = photonLoc || georefPlace?.locality || '';
+  const state = georefPlace?.state || photonState || '';
+
+  if (locality || state) {
+    const displayLabel = [road, locality, state].filter(Boolean).slice(0, 3).join(' · ');
+    const searchLocality = [locality, state, 'Argentina'].filter(Boolean).join(', ') || displayLabel;
+    const place: TravelerPlacePayload = { displayLabel, searchLocality, locality, state, road };
+    setCache(cacheKey, { success: true, place });
+    return place;
+  }
+
+  // 2. Last-resort Nominatim reverse
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&zoom=16&lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`;
-    const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4500) });
+    const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(3500) });
     if (resp.ok) {
       const data = await resp.json();
       const addr = data?.address || {};
-      const locality =
-        addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || addr.state_district || '';
-      const road = addr.road || '';
-      const state = addr.state || '';
-      const country = addr.country || '';
+      const nLoc = stripAdminPlaceLabel(
+        addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || addr.state_district || ''
+      );
+      const nRoad = addr.road || '';
+      const nState = addr.state || '';
       const displayLabel =
-        [road, locality, state].filter(Boolean).slice(0, 3).join(' · ') ||
+        [nRoad, nLoc, nState].filter(Boolean).slice(0, 3).join(' · ') ||
         (typeof data?.display_name === 'string' ? data.display_name.split(',').slice(0, 2).join(', ') : '');
-      const searchLocality = [locality, state, country].filter(Boolean).join(', ') || displayLabel;
+      const searchLocality = [nLoc, nState, addr.country || 'Argentina'].filter(Boolean).join(', ') || displayLabel;
 
       if (displayLabel) {
-        const place: TravelerPlacePayload = { displayLabel, searchLocality, locality, state, road };
+        const place: TravelerPlacePayload = { displayLabel, searchLocality, locality: nLoc, state: nState, road: nRoad };
         setCache(cacheKey, { success: true, place });
         return place;
       }
@@ -99,13 +329,7 @@ function resolveMalvinasPlace(q: string): {
   coords: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
   place: TravelerPlacePayload;
 } | null {
-  const norm = q
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[.,;]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const norm = normalizeTravelerText(q).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
 
   // Do not intercept street addresses with numbers, "Malvinas Argentinas" (GBA), or queries naming another city/province
   if (/\d/.test(norm) || /\bmalvinas argentinas\b/.test(norm)) return null;
@@ -190,49 +414,233 @@ const ARG_PROVINCE_CAPITALS: Record<
   'buenos aires': { locality: 'La Plata', state: 'Buenos Aires', lat: -34.9205, lng: -57.9536 }
 };
 
-function resolveArgentinaProvinceCapital(q: string): {
+function resolveExactKnownArgentinePlace(q: string): {
   success: true;
   coords: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
   place: TravelerPlacePayload;
 } | null {
-  const norm = q
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[.,;]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
+  const norm = normalizeTravelerText(q).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
   if (/\d/.test(norm)) return null;
-  if (/\b(caba|ciudad autonoma|ciudad de buenos aires|capital federal)\b/.test(norm)) return null;
 
-  const cleaned = norm
-    .replace(/^(provincia de |pcia de |pcia )/i, '')
-    .replace(/\bargentina\b$/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  // CABA / Capital Federal
+  if (
+    /^(caba|capital federal|ciudad autonoma de buenos aires|ciudad de buenos aires|buenos aires caba|buenos aires capital federal)$/.test(norm)
+  ) {
+    return makePlaceResult(-34.6037, -58.3816, 'Ciudad Autónoma de Buenos Aires', 'Ciudad Autónoma de Buenos Aires');
+  }
 
-  const match = ARG_PROVINCE_CAPITALS[cleaned];
-  if (!match) return null;
+  // Exact province-name OR "Province Capital" OR "Province, Province"
+  const parsed = parseLocalityAndProvince(q);
+  if (
+    /^(ciudad autonoma de buenos aires)$/.test(parsed.normalizedLocality) &&
+    (!parsed.normalizedProvince || parsed.normalizedProvince.includes('buenos aires'))
+  ) {
+    return makePlaceResult(-34.6037, -58.3816, 'Ciudad Autónoma de Buenos Aires', 'Ciudad Autónoma de Buenos Aires');
+  }
 
-  const displayLabel = `${match.locality}, ${match.state}`;
-  return {
-    success: true,
-    coords: {
-      lat: match.lat,
-      lng: match.lng,
-      source: 'manual',
-      timestamp: Date.now(),
-      label: displayLabel
-    },
-    place: {
-      displayLabel,
-      searchLocality: `${match.locality}, ${match.state}, Argentina`,
-      locality: match.locality,
-      state: match.state,
-      road: ''
+  const provCapitalKey =
+    ARG_PROVINCE_CAPITALS[parsed.normalizedLocality] &&
+    (!parsed.normalizedProvince || parsed.normalizedProvince === parsed.normalizedLocality)
+      ? parsed.normalizedLocality
+      : null;
+
+  if (provCapitalKey) {
+    // Allow "Buenos Aires" alone -> La Plata, "Formosa" / "Formosa Capital" -> Formosa Capital, etc.
+    const cap = ARG_PROVINCE_CAPITALS[provCapitalKey];
+    return makePlaceResult(cap.lat, cap.lng, cap.locality, cap.state);
+  }
+
+  // Check "Guer Aike Rio Gallegos" / "Rio Gallegos" combined department+city query
+  if (/\bguer aike\b/.test(norm) && /\brio gallegos\b/.test(norm)) {
+    return makePlaceResult(-51.6226, -69.2181, 'Río Gallegos', 'Santa Cruz');
+  }
+
+  return null;
+}
+
+interface GeorefCandidate {
+  nombre?: string;
+  categoria?: string;
+  centroide?: { lat?: number; lon?: number };
+  provincia?: { nombre?: string };
+  localidad_censal?: { nombre?: string };
+  departamento?: { nombre?: string };
+}
+
+function scoreGeorefCandidate(
+  item: GeorefCandidate,
+  targetNormLoc: string,
+  targetNormProv: string,
+  endpoint: 'localidades' | 'municipios' | 'departamentos'
+): number {
+  const nameNorm = normalizeTravelerText(item.nombre || '');
+  const censalNorm = normalizeTravelerText(item.localidad_censal?.nombre || '');
+  const provNorm = normalizeTravelerText(item.provincia?.nombre || '');
+  const cat = normalizeTravelerText(item.categoria || '');
+
+  let score = 0;
+  if (nameNorm === targetNormLoc) score += 100;
+  else if (censalNorm === targetNormLoc) score += 88;
+  else if (nameNorm.startsWith(`${targetNormLoc} `) || nameNorm.endsWith(` ${targetNormLoc}`)) score += 70;
+  else if (nameNorm.includes(targetNormLoc)) score += 55;
+  else {
+    const words = targetNormLoc.split(' ').filter((w) => w.length >= 3);
+    const hits = words.filter((w) => nameNorm.includes(w)).length;
+    score += words.length > 0 ? Math.round((hits / words.length) * 45) : 0;
+  }
+
+  if (targetNormProv) {
+    if (provNorm === targetNormProv || provNorm.includes(targetNormProv) || targetNormProv.includes(provNorm)) {
+      score += 40;
+    } else {
+      score -= 60;
+    }
+  }
+
+  // Prefer actual towns/localities over tiny rural parajes/entidades
+  if (endpoint === 'localidades') {
+    if (cat.includes('localidad simple') || cat.includes('componente')) score += 18;
+    else if (cat.includes('ciudad')) score += 20;
+    else if (cat.includes('entidad')) score += 8;
+  } else if (endpoint === 'municipios') {
+    score += 12;
+  } else {
+    score += 2;
+  }
+
+  // Penalize overly long compound names when a clean exact name exists
+  score -= Math.max(0, nameNorm.length - targetNormLoc.length) * 0.25;
+  return score;
+}
+
+async function queryGeorefArgentina(
+  parsed: ReturnType<typeof parseLocalityAndProvince>
+): Promise<{
+  success: true;
+  coords: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
+  place: TravelerPlacePayload;
+} | null> {
+  if (parsed.hasStreetNumber || parsed.normalizedLocality.length < 2) return null;
+
+  const fetchGeorefEndpoint = async (
+    endpoint: 'localidades' | 'municipios' | 'departamentos',
+    nameParam: string,
+    provParam: string
+  ): Promise<Array<{ item: GeorefCandidate; score: number }>> => {
+    const qs = new URLSearchParams({ nombre: nameParam, max: '10' });
+    if (provParam) qs.set('provincia', provParam);
+    const url = `https://apis.datos.gob.ar/georef/api/${endpoint}?${qs.toString()}`;
+    try {
+      const resp = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4000)
+      });
+      if (!resp.ok) return [];
+      const data = await resp.json();
+      const rows = Array.isArray(data?.[endpoint]) ? (data[endpoint] as GeorefCandidate[]) : [];
+      return rows
+        .filter((r) => typeof r?.centroide?.lat === 'number' && typeof r?.centroide?.lon === 'number')
+        .map((item) => ({
+          item,
+          score: scoreGeorefCandidate(item, parsed.normalizedLocality, parsed.normalizedProvince, endpoint)
+        }));
+    } catch {
+      return [];
     }
   };
+
+  // Query official localities + municipalities in parallel for fast, crisp Argentine matches
+  const [locHits, munHits] = await Promise.all([
+    fetchGeorefEndpoint('localidades', parsed.normalizedLocality, parsed.province),
+    fetchGeorefEndpoint('municipios', parsed.normalizedLocality, parsed.province)
+  ]);
+
+  let candidates = [...locHits, ...munHits];
+
+  // If user specified a department (e.g. "Güer Aike, Santa Cruz"), check /departamentos too
+  if (candidates.length === 0 || Math.max(...candidates.map((c) => c.score)) < 50) {
+    const deptHits = await fetchGeorefEndpoint('departamentos', parsed.normalizedLocality, parsed.province);
+    candidates = [...candidates, ...deptHits];
+  }
+
+  // If province filter yielded 0 hits (rare alias edge case), try without province filter and let scoring decide
+  if (candidates.length === 0 && parsed.province) {
+    const fallbackLoc = await fetchGeorefEndpoint('localidades', parsed.normalizedLocality, '');
+    candidates = fallbackLoc;
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0];
+  if (best && best.score >= 38 && best.item.centroide?.lat != null && best.item.centroide?.lon != null) {
+    const rawName = String(best.item.nombre || parsed.locality).trim();
+    const provName = String(best.item.provincia?.nombre || parsed.province || '').trim();
+    // Clean "San José de Gualeguaychú" -> "Gualeguaychú" only when user specifically searched shorter name
+    const finalName =
+      normalizeTravelerText(rawName).includes(parsed.normalizedLocality) &&
+      /^san jose de gualeguaychu$/i.test(rawName)
+        ? 'Gualeguaychú'
+        : rawName;
+    return makePlaceResult(best.item.centroide.lat, best.item.centroide.lon, finalName, provName);
+  }
+  return null;
+}
+
+async function queryPhotonPlace(
+  rawQuery: string,
+  parsed: ReturnType<typeof parseLocalityAndProvince>
+): Promise<{
+  success: true;
+  coords: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
+  place: TravelerPlacePayload;
+} | null> {
+  const fullQuery = /argentina/i.test(rawQuery) ? rawQuery : `${parsed.locality}${parsed.province ? `, ${parsed.province}` : ''}, Argentina`;
+  try {
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(fullQuery)}&limit=6`;
+    const resp = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(4200) });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const arFeatures = features.filter(
+      (f: { properties?: { countrycode?: string; state?: string; name?: string; city?: string } }) =>
+        f?.properties?.countrycode === 'AR'
+    );
+    const pool = arFeatures.length > 0 ? arFeatures : [];
+    if (pool.length === 0) return null;
+
+    const scored = pool
+      .map((f: { geometry?: { coordinates?: [number, number] }; properties?: Record<string, string> }) => {
+        const props = f.properties || {};
+        const name = normalizeTravelerText(props.city || props.town || props.village || props.name || '');
+        const state = normalizeTravelerText(props.state || '');
+        let score = 0;
+        if (name === parsed.normalizedLocality) score += 100;
+        else if (name.includes(parsed.normalizedLocality)) score += 60;
+        if (parsed.normalizedProvince) {
+          if (state.includes(parsed.normalizedProvince) || parsed.normalizedProvince.includes(state)) score += 45;
+          else score -= 60;
+        }
+        if (props.type === 'city' || props.type === 'town') score += 15;
+        return { f, score };
+      })
+      .sort((a: { score: number }, b: { score: number }) => b.score - a.score);
+
+    const best = scored[0]?.f;
+    if (scored[0]?.score < 0 && parsed.normalizedProvince) return null;
+    const coordsArr = best?.geometry?.coordinates;
+    if (Array.isArray(coordsArr) && coordsArr.length >= 2) {
+      const [lng, lat] = coordsArr;
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        const props = best.properties || {};
+        const locality = props.city || props.town || props.village || props.name || parsed.locality;
+        const state = props.state || parsed.province || '';
+        const road = props.street || '';
+        return makePlaceResult(lat, lng, locality, state, road);
+      }
+    }
+  } catch {
+    // ignore timeout
+  }
+  return null;
 }
 
 export async function searchTravelerPlace(q: string): Promise<{
@@ -244,10 +652,10 @@ export async function searchTravelerPlace(q: string): Promise<{
   const malvinasHit = resolveMalvinasPlace(q);
   if (malvinasHit) return malvinasHit;
 
-  const capitalHit = resolveArgentinaProvinceCapital(q);
-  if (capitalHit) return capitalHit;
+  const exactHit = resolveExactKnownArgentinePlace(q);
+  if (exactHit) return exactHit;
 
-  const cacheKey = `place:v5:${q.toLowerCase()}`;
+  const cacheKey = `place:v6:${normalizeTravelerText(q)}`;
   const cached = getCache<{
     success: boolean;
     coords?: { lat: number; lng: number; source: 'manual'; timestamp: number; label: string };
@@ -255,10 +663,27 @@ export async function searchTravelerPlace(q: string): Promise<{
   }>(cacheKey);
   if (cached) return cached;
 
+  const parsed = parseLocalityAndProvince(q);
+
+  // 1. Official Argentine Government Georef IGN API (fast, exact locality+province, zero 629 blocks)
+  const georefHit = await queryGeorefArgentina(parsed);
+  if (georefHit) {
+    setCache(cacheKey, georefHit);
+    return georefHit;
+  }
+
+  // 2. Photon OSM fallback (handles street addresses, neighborhoods, coastal resorts & minor typos)
+  const photonHit = await queryPhotonPlace(q, parsed);
+  if (photonHit) {
+    setCache(cacheKey, photonHit);
+    return photonHit;
+  }
+
+  // 3. Last-resort Nominatim fallback
   try {
     const fullQuery = /argentina/i.test(q) ? q : `${q}, Argentina`;
-    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&countrycodes=ar&q=${encodeURIComponent(fullQuery)}`;
-    const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4500) });
+    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=3&countrycodes=ar&q=${encodeURIComponent(fullQuery)}`;
+    const resp = await fetch(url, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(4000) });
     if (resp.ok) {
       const results = await resp.json();
       if (Array.isArray(results) && results.length > 0) {
@@ -269,20 +694,10 @@ export async function searchTravelerPlace(q: string): Promise<{
           const addr = hit.address || {};
           const rawLocality =
             addr.city || addr.town || addr.village || addr.municipality || addr.hamlet || addr.county || q;
-          const locality =
-            String(rawLocality)
-              .replace(/^(L[ií]mite\s+de\s+)?(Ejido\s+de\s+)?(Municipio|Departamento|Partido|Ciudad)\s+de\s+/i, '')
-              .replace(/^(Municipio|Departamento|Partido)\s+/i, '')
-              .trim() || q;
+          const locality = stripAdminPlaceLabel(rawLocality) || q;
           const state = addr.state || '';
           const road = addr.road || '';
-          const displayLabel = [locality, state].filter(Boolean).join(', ') || q;
-          const searchLocality = [locality, state, addr.country || 'Argentina'].filter(Boolean).join(', ');
-          const payload = {
-            success: true,
-            coords: { lat, lng, source: 'manual' as const, timestamp: Date.now(), label: displayLabel },
-            place: { displayLabel, searchLocality, locality, state, road }
-          };
+          const payload = makePlaceResult(lat, lng, locality, state, road);
           setCache(cacheKey, payload);
           return payload;
         }

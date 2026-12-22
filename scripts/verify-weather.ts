@@ -18,7 +18,8 @@ import {
   parseSmnCapXmlAlerts,
   collectSupersededCapIdentifiers,
   deduplicateSmnCapUrls,
-  matchSmnOfficialAlertsForPoint
+  matchSmnOfficialAlertsForPoint,
+  evaluateWindGustAdvisory
 } from '../server/weather.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -656,6 +657,137 @@ const ROOT = path.resolve(__dirname, '..');
     'roja',
     'STRICT LOCK: Official SMN Roja must stay exact Roja'
   );
+
+  // 6. Advanced nationwide wind-gust threshold (> 60 km/h) runs alongside official SMN map lock
+  const gustNormal = evaluateWindGustAdvisory(58, 28, 'Punta Alta');
+  assert.equal(gustNormal.active, false, 'Gusts <= 60 km/h must not trigger wind-gust advisory');
+  assert.equal(gustNormal.tier, 'normal');
+
+  const gustAviso = evaluateWindGustAdvisory(61, 35, 'Punta Alta');
+  assert.equal(gustAviso.active, true, 'Gusts > 60 km/h must trigger wind-gust advisory');
+  assert.equal(gustAviso.tier, 'aviso');
+  assert.ok(gustAviso.detail.includes('Punta Alta'));
+
+  const gustFuerte = evaluateWindGustAdvisory(82, 48, 'Río Gallegos, Santa Cruz');
+  assert.equal(gustFuerte.active, true);
+  assert.equal(gustFuerte.tier, 'fuerte');
+  assert.ok(gustFuerte.detail.includes('Río Gallegos'));
+
+  const gustExtremo = evaluateWindGustAdvisory(105, 65, 'Comodoro Rivadavia, Chubut');
+  assert.equal(gustExtremo.active, true);
+  assert.equal(gustExtremo.tier, 'extremo');
+
+  // 7. Nationwide SMN polygon & cross-province regression guards
+  // 7a. "CORRIENTES: ... San Luis del Palmar" MUST NEVER match San Luis Capital (1000km away!)
+  const acpCorrientes = {
+    title: 'Aviso Meteorológico a muy Corto Plazo N° 5265 del 22-12-2026 a las 10:19 HOA.',
+    desc: 'AVISO A CORTO PLAZO por ocurrencia de TORMENTAS SEVERAS. CORRIENTES: Concepcion - San Luis del Palmar - Santo Tome.',
+    issuedMs: Date.parse('2026-12-22T10:19:00-03:00'),
+    coords: [
+      { lat: -28.95, lon: -57.10 },
+      { lat: -28.05, lon: -58.57 },
+      { lat: -27.49, lon: -57.96 },
+      { lat: -28.26, lon: -56.12 }
+    ]
+  };
+  const sanLuisNoFalseMatch = matchSmnOfficialAlertsForPoint(
+    { feedReachable: true, acpGeoItems: [acpCorrientes], parsedCaps: [], rssTextFallbacks: [] },
+    -33.3017,
+    -66.3378,
+    false,
+    ['San Luis'],
+    Date.parse('2026-12-22T11:30:00-03:00'),
+    ['San Luis']
+  );
+  assert.equal(sanLuisNoFalseMatch.matched, false, 'Corrientes ACP polygon (San Luis del Palmar) MUST NOT match San Luis Capital');
+
+  // Even WITHOUT polygon coordinates, "CORRIENTES: ... San Luis del Palmar" MUST NOT match San Luis Capital
+  const sanLuisNoTextBleed = matchSmnOfficialAlertsForPoint(
+    { feedReachable: true, acpGeoItems: [{ ...acpCorrientes, coords: [] }], parsedCaps: [], rssTextFallbacks: [] },
+    -33.3017,
+    -66.3378,
+    false,
+    ['San Luis'],
+    Date.parse('2026-12-22T11:30:00-03:00'),
+    ['San Luis']
+  );
+  assert.equal(sanLuisNoTextBleed.matched, false, 'Corrientes text with San Luis del Palmar MUST NOT match San Luis Capital even without polygon');
+
+  // 7b. ACP GeoRSS > 2.1h old MUST be treated as expired (real SMN validity is 2h)
+  const expiredAcp = {
+    title: 'Aviso Meteorológico a muy Corto Plazo N° 5000',
+    desc: 'TORMENTAS FUERTES',
+    issuedMs: Date.parse('2026-12-22T08:00:00-03:00'),
+    coords: [
+      { lat: -33.0, lon: -66.0 },
+      { lat: -33.0, lon: -66.6 },
+      { lat: -33.6, lon: -66.6 },
+      { lat: -33.6, lon: -66.0 }
+    ]
+  };
+  const expiredAcpMatch = matchSmnOfficialAlertsForPoint(
+    { feedReachable: true, acpGeoItems: [expiredAcp], parsedCaps: [], rssTextFallbacks: [] },
+    -33.3017,
+    -66.3378,
+    false,
+    ['San Luis'],
+    Date.parse('2026-12-22T10:30:00-03:00'),
+    ['San Luis']
+  );
+  assert.equal(expiredAcpMatch.matched, false, 'ACP GeoRSS older than 2.1h must expire and not trigger alert');
+
+  // 7c. CAP XML with polygons MUST NOT match via areaDesc text when coordinates are outside the polygon
+  const capPolyOnlyXml = `<?xml version="1.0"?>
+  <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>SMN-POLY-LOCK-1</identifier>
+    <status>Actual</status><msgType>Alert</msgType>
+    <info><event>Tormentas</event><severity>Severe</severity>
+      <onset>2026-12-22T10:00:00-03:00</onset><expires>2026-12-22T18:00:00-03:00</expires>
+      <headline>Tormentas</headline>
+      <area><areaDesc>Santa Fe: La Capital</areaDesc><polygon>-31.24,-63.35 -30.86,-63.49 -30.01,-59.71 -30.79,-59.75</polygon></area>
+    </info>
+  </alert>`;
+  const capPolyOnlyMatch = matchSmnOfficialAlertsForPoint(
+    { feedReachable: true, acpGeoItems: [], parsedCaps: parseSmnCapXmlAlerts(capPolyOnlyXml, 'poly.xml'), rssTextFallbacks: [] },
+    -31.6107,
+    -60.6973,
+    false,
+    ['Santa Fe', 'La Capital'],
+    Date.parse('2026-12-22T11:30:00-03:00'),
+    ['Santa Fe']
+  );
+  assert.equal(capPolyOnlyMatch.matched, false, 'CAP area with polygon MUST NOT override a polygon miss via areaDesc text');
+
+  // 7d. SMN avisocortoplazo CAP +3h UTC-labeled-as-ART bug correction
+  const acpUtcBugXml = `<?xml version="1.0"?>
+  <cap:alert xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+    <cap:identifier>urn:oid:2.49.0.1.32.0.2026.12.22.12.54.00</cap:identifier>
+    <cap:sent>2026-12-22T12:54:00-03:00</cap:sent>
+    <cap:status>Actual</cap:status><cap:msgType>Alert</cap:msgType>
+    <cap:info><cap:event>TORMENTAS FUERTES</cap:event><cap:severity>Severe</cap:severity>
+      <cap:expires>2026-12-22T14:54:00-03:00</cap:expires>
+      <cap:headline>AVISO NARANJA POR TORMENTAS FUERTES</cap:headline>
+      <cap:area><cap:areaDesc>Santa Fe</cap:areaDesc><cap:polygon>-31.0,-62.8 -30.7,-63.0 -30.4,-62.2 -30.8,-61.7</cap:polygon></cap:area>
+    </cap:info>
+  </cap:alert>`;
+  const parsedAcpBug = parseSmnCapXmlAlert(
+    acpUtcBugXml,
+    'https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/2026_12_22_1254_cap_es.xml'
+  );
+  assert.ok(parsedAcpBug, 'avisocortoplazo CAP XML must parse');
+  assert.equal(
+    parsedAcpBug.expiresMs,
+    Date.parse('2026-12-22T14:54:00Z'),
+    'avisocortoplazo CAP XML with UTC clock stamped as -03:00 must expire at real UTC time (11:54 ART, not 14:54 ART)'
+  );
+
+  // 7e. forms.smn.gob.ar/feeds/CAP/* rewrites to fast ssl.smn.gob.ar mirror & deduplicates
+  const rewrittenHeatUrls = deduplicateSmnCapUrls([
+    'http://forms.smn.gob.ar/feeds/CAP/oladecalor/87162_cap_es.xml',
+    'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/87162_cap_es.xml'
+  ]);
+  assert.equal(rewrittenHeatUrls.length, 1, 'forms.smn.gob.ar/feeds/CAP/ must rewrite to ssl.smn.gob.ar and deduplicate');
+  assert.equal(rewrittenHeatUrls[0], 'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/87162_cap_es.xml');
 }
 
-console.log('✔ WEATHER_CORE contract verification passed (STRICT SMN MAP LOCK + CAP/ACP + Nationwide Traveler + routing intact)');
+console.log('✔ WEATHER_CORE contract verification passed (STRICT SMN MAP LOCK + >60km/h gusts + CAP/ACP + Nationwide Traveler + routing intact)');

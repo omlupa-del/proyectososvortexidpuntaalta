@@ -25,6 +25,62 @@ export interface SmnOfficialStatus {
   sourceFeed?: string;
 }
 
+export interface WindGustAdvisory {
+  active: boolean;
+  thresholdKmh: number;
+  gustKmh: number;
+  sustainedKmh: number;
+  tier: 'normal' | 'aviso' | 'fuerte' | 'extremo';
+  title: string;
+  detail: string;
+}
+
+export const WIND_GUST_ALERT_THRESHOLD_KMH = 60;
+
+export function evaluateWindGustAdvisory(
+  windGusts: number | null,
+  windSpeed: number | null,
+  locationLabel = 'Punta Alta'
+): WindGustAdvisory {
+  const gust = typeof windGusts === 'number' && Number.isFinite(windGusts) ? Math.round(windGusts) : 0;
+  const sustained = typeof windSpeed === 'number' && Number.isFinite(windSpeed) ? Math.round(windSpeed) : 0;
+
+  if (gust > 60) {
+    const tier: WindGustAdvisory['tier'] = gust >= 100 ? 'extremo' : gust >= 80 ? 'fuerte' : 'aviso';
+    const title =
+      tier === 'extremo'
+        ? `Ráfagas extremas: ${gust} km/h (> 60 km/h)`
+        : tier === 'fuerte'
+          ? `Ráfagas fuertes: ${gust} km/h (> 60 km/h)`
+          : `Aviso de ráfagas: ${gust} km/h (> 60 km/h)`;
+    const detail =
+      tier === 'extremo'
+        ? `Ráfagas de alto riesgo registradas en ${locationLabel} (viento sostenido ${sustained} km/h). Evitá circular y resguardate lejos de árboles, chapas y tendido eléctrico.`
+        : tier === 'fuerte'
+          ? `Ráfagas intensas en ${locationLabel} (viento sostenido ${sustained} km/h). Asegurá objetos sueltos y extremá precaución en rutas, motos y bicicletas.`
+          : `Se superó el umbral de 60 km/h en ${locationLabel} (viento sostenido ${sustained} km/h). Precaución al circular en moto, bicicleta o ruta y asegurá objetos sueltos.`;
+    return {
+      active: true,
+      thresholdKmh: WIND_GUST_ALERT_THRESHOLD_KMH,
+      gustKmh: gust,
+      sustainedKmh: sustained,
+      tier,
+      title,
+      detail
+    };
+  }
+
+  return {
+    active: false,
+    thresholdKmh: WIND_GUST_ALERT_THRESHOLD_KMH,
+    gustKmh: gust,
+    sustainedKmh: sustained,
+    tier: 'normal',
+    title: '',
+    detail: ''
+  };
+}
+
 export interface LiveWeatherReport {
   temperature: number | null;
   apparentTemperature: number | null;
@@ -53,6 +109,7 @@ export interface LiveWeatherReport {
   targetLon?: number;
   sourcesUsed?: string[];
   smnOfficialStatus?: SmnOfficialStatus;
+  windGustAdvisory?: WindGustAdvisory;
   isLive: boolean;
   source: string;
   smnUrl: string;
@@ -627,13 +684,16 @@ const ARGENTINA_PROVINCES_NORMALIZED = [
 
 const AMBIGUOUS_DISTRICT_HINTS = new Set([
   'capital',
+  'la capital',
   'centro',
   'norte',
   'sur',
   'este',
   'oeste',
   'san martin',
+  'general san martin',
   'belgrano',
+  'general belgrano',
   'general paz',
   'rivadavia',
   'sarmiento',
@@ -643,10 +703,71 @@ const AMBIGUOUS_DISTRICT_HINTS = new Set([
   'san carlos',
   'san jose',
   'san pedro',
+  'san justo',
+  'san javier',
+  'san antonio',
+  'santa maria',
+  'san miguel',
+  'san luis',
+  'san fernando',
   'general roca',
+  'la paz',
+  'concepcion',
+  'victoria',
+  'colon',
+  '25 de mayo',
+  '9 de julio',
+  'union',
+  'mercedes',
+  'ituzaingo',
+  'bermejo',
+  'mitre',
+  'moreno',
+  'avellaneda',
+  'alberdi',
+  'pellegrini',
+  'rawson',
+  'lavalle',
+  'maipu',
+  'junin',
+  'chacabuco',
+  'las heras',
+  'lujan',
   'colonia',
   'costa'
 ]);
+
+const HOMONYMOUS_LOCALITY_PHRASES_TO_MASK = [
+  'san luis del palmar',
+  'puerto santa cruz',
+  'santa rosa de calamuchita',
+  'santa rosa de conlara',
+  'santa rosa de rio primero',
+  'santa rosa de leales'
+];
+
+function maskHomonymousPlacePhrases(normalizedText: string): string {
+  let out = normalizedText;
+  for (const phrase of HOMONYMOUS_LOCALITY_PHRASES_TO_MASK) {
+    if (out.includes(phrase)) {
+      out = out.replace(new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g'), ' ');
+    }
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function extractExplicitProvinceHeaders(rawText: string): string[] {
+  const headers: string[] = [];
+  const re = /(?:^|[.\n;<>])\s*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ\s]{3,35})\s*:/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(rawText)) !== null) {
+    const candidate = normalizeText(m[1]);
+    if (ARGENTINA_PROVINCES_NORMALIZED.includes(candidate)) {
+      headers.push(candidate);
+    }
+  }
+  return headers;
+}
 
 function stripAdminPrefixes(raw: string): string {
   return String(raw || '')
@@ -660,11 +781,23 @@ function stripAdminPrefixes(raw: string): string {
 
 function areaTextConflictsWithProvince(text: string, provinceHints: string[]): boolean {
   if (!text || provinceHints.length === 0) return false;
-  const hay = normalizeText(text);
-  if (!hay) return false;
+  const rawNormalized = normalizeText(text);
+  if (!rawNormalized) return false;
 
   const targetProvs = provinceHints.map(normalizeText).filter((p) => p.length >= 4);
   if (targetProvs.length === 0) return false;
+
+  // If SMN explicitly labeled province headers (e.g. "CORRIENTES: ... - San Luis del Palmar"),
+  // trust those exact headers first so departments named after other provinces never bleed across.
+  const explicitHeaders = extractExplicitProvinceHeaders(text);
+  if (explicitHeaders.length > 0) {
+    const matchesTargetHeader = explicitHeaders.some((hdr) =>
+      targetProvs.some((tp) => tp === hdr || tp.includes(hdr) || hdr.includes(tp))
+    );
+    return !matchesTargetHeader;
+  }
+
+  const hay = maskHomonymousPlacePhrases(rawNormalized);
 
   // If the target province is explicitly mentioned, no conflict
   for (const tp of targetProvs) {
@@ -691,7 +824,7 @@ function matchesAnyDistrictHint(
   if (!text) return false;
   if (areaTextConflictsWithProvince(text, provinceHints)) return false;
 
-  const hay = normalizeText(text);
+  const hay = maskHomonymousPlacePhrases(normalizeText(text));
   if (!hay) return false;
 
   for (const rawHint of districtHints) {
@@ -712,11 +845,11 @@ function matchesAnyDistrictHint(
 
 function matchesAnyProvinceHint(text: string, provinceHints: string[]): boolean {
   if (!text) return false;
-  const hay = normalizeText(text);
+  const hay = maskHomonymousPlacePhrases(normalizeText(text));
   for (const rawHint of provinceHints) {
     const hint = normalizeText(rawHint);
     if (hint.length < 4) continue;
-    if (hay.includes(hint)) return true;
+    if (new RegExp(`\\b${hint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(hay)) return true;
   }
   return false;
 }
@@ -915,7 +1048,7 @@ function parseCapAreasFromBlock(blockXml: string): ParsedCapArea[] {
  * SMN files may include multiple <info> blocks (different languages or escalating severity zones/windows).
  */
 export function parseSmnCapXmlAlerts(capXml: string, url = ''): ParsedSmnCapAlert[] {
-  if (!capXml || !capXml.includes('<alert')) return [];
+  if (!capXml || !/<(?:cap:)?alert\b/i.test(capXml)) return [];
 
   const status = extractCapTagText(capXml, 'status').toLowerCase();
   const msgType = extractCapTagText(capXml, 'msgType').toLowerCase();
@@ -940,6 +1073,24 @@ export function parseSmnCapXmlAlerts(capXml: string, url = ''): ParsedSmnCapAler
         .filter((t) => t.length >= 6 && t !== identifier)
     : [];
 
+  // SMN avisocortoplazo CAP XMLs stamp "-03:00" onto UTC clock times (e.g. 2026_12_22_1421_cap_es.xml
+  // with <cap:sent>2026-12-22T14:21:00-03:00</cap:sent>), making them expire 3 hours too late.
+  let acpUtcSentMs: number | null = null;
+  if (/avisocortoplazo/i.test(url)) {
+    const fnMatch = url.match(/(\d{4})_(\d{2})_(\d{2})_(\d{2})(\d{2})_cap_es\.xml/i);
+    if (fnMatch) {
+      const parsedUtc = Date.parse(`${fnMatch[1]}-${fnMatch[2]}-${fnMatch[3]}T${fnMatch[4]}:${fnMatch[5]}:00Z`);
+      if (Number.isFinite(parsedUtc)) {
+        acpUtcSentMs = parsedUtc;
+      }
+    }
+  }
+  const hasAcpThreeHourTzBug =
+    acpUtcSentMs !== null &&
+    sentMs !== null &&
+    Math.abs(sentMs - acpUtcSentMs - 3 * 60 * 60 * 1000) <= 5 * 60 * 1000;
+  const effectiveSentMs = hasAcpThreeHourTzBug ? acpUtcSentMs : sentMs;
+
   const rawInfos = extractCapAllTags(capXml, 'info');
   const infoBlocks = rawInfos.length > 0 ? rawInfos : [capXml];
   const parsedList: ParsedSmnCapAlert[] = [];
@@ -955,6 +1106,28 @@ export function parseSmnCapXmlAlerts(capXml: string, url = ''): ParsedSmnCapAler
     const expiresStr = extractCapTagText(infoXml, 'expires');
     const onsetMsParsed = onsetStr ? Date.parse(onsetStr) : NaN;
     const expiresMsParsed = expiresStr ? Date.parse(expiresStr) : NaN;
+
+    let finalOnsetMs = Number.isFinite(onsetMsParsed) ? onsetMsParsed : null;
+    let finalExpiresMs = Number.isFinite(expiresMsParsed) ? expiresMsParsed : null;
+    let finalOnsetAt = onsetStr || undefined;
+    let finalExpiresAt = expiresStr || undefined;
+
+    if (hasAcpThreeHourTzBug && acpUtcSentMs !== null) {
+      if (finalOnsetMs !== null) {
+        finalOnsetMs -= 3 * 60 * 60 * 1000;
+        finalOnsetAt = new Date(finalOnsetMs).toISOString();
+      } else {
+        finalOnsetMs = acpUtcSentMs;
+        finalOnsetAt = new Date(acpUtcSentMs).toISOString();
+      }
+      if (finalExpiresMs !== null) {
+        finalExpiresMs -= 3 * 60 * 60 * 1000;
+        finalExpiresAt = new Date(finalExpiresMs).toISOString();
+      } else {
+        finalExpiresMs = acpUtcSentMs + 2 * 60 * 60 * 1000;
+        finalExpiresAt = new Date(finalExpiresMs).toISOString();
+      }
+    }
 
     const explicitDescLevel = (() => {
       const m = `${event} ${description}`.match(/\bALERTA\s+(ROJ[OA]|NARANJA|AMARILL[OA]|VERDE)\b/i);
@@ -976,14 +1149,14 @@ export function parseSmnCapXmlAlerts(capXml: string, url = ''): ParsedSmnCapAler
       msgType,
       language,
       references: references.length > 0 ? references : undefined,
-      sentMs,
+      sentMs: effectiveSentMs,
       level,
       headline,
       description,
-      onsetAt: onsetStr || undefined,
-      expiresAt: expiresStr || undefined,
-      onsetMs: Number.isFinite(onsetMsParsed) ? onsetMsParsed : null,
-      expiresMs: Number.isFinite(expiresMsParsed) ? expiresMsParsed : null,
+      onsetAt: finalOnsetAt,
+      expiresAt: finalExpiresAt,
+      onsetMs: finalOnsetMs,
+      expiresMs: finalExpiresMs,
       areas
     });
   }
@@ -1025,7 +1198,7 @@ export function collectSupersededCapIdentifiers(
   >();
 
   for (const doc of docs) {
-    if (!doc.xml || !doc.xml.includes('<alert')) continue;
+    if (!doc.xml || !/<(?:cap:)?alert\b/i.test(doc.xml)) continue;
     const ownId = extractCapTagText(doc.xml, 'identifier');
     if (!ownId) continue;
 
@@ -1052,7 +1225,7 @@ export function collectSupersededCapIdentifiers(
 
   const superseded = new Set<string>();
   for (const doc of docs) {
-    if (!doc.xml || !doc.xml.includes('<alert')) continue;
+    if (!doc.xml || !/<(?:cap:)?alert\b/i.test(doc.xml)) continue;
     const status = extractCapTagText(doc.xml, 'status').toLowerCase();
     if (status === 'test' || status === 'exercise') continue;
 
@@ -1112,12 +1285,9 @@ function doesParsedCapMatchPoint(
   // Punta Alta keeps 0.5km tight edge so neighboring Bahía Blanca never bleeds onto Punta Alta;
   // River/border cities nationwide use 2.5km edge tolerance for coarse river-boundary polygons.
   const padDeg = Math.max(0.015, edgeToleranceKm / 100 + 0.005);
-  let hasGeometry = false;
 
   for (const area of parsed.areas) {
-    if (area.polygons.length > 0 || (area.circles && area.circles.length > 0)) {
-      hasGeometry = true;
-    }
+    const areaHasGeometry = area.polygons.length > 0 || Boolean(area.circles && area.circles.length > 0);
     for (const poly of area.polygons) {
       if (
         targetLat >= poly.minLat - padDeg &&
@@ -1137,11 +1307,9 @@ function doesParsedCapMatchPoint(
         }
       }
     }
-    // Only use areaDesc text matching if the area lacks polygons, or as corroborating fallback when district explicitly matches
-    if (area.areaDesc && (!hasGeometry || area.polygons.length === 0) && matchesDistrictFn(area.areaDesc)) {
-      return true;
-    }
-    if (area.areaDesc && area.polygons.length > 0 && matchesDistrictFn(area.areaDesc)) {
+    // STRICT MAP GEOMETRY LOCK: Never let areaDesc text override a polygon/circle miss.
+    // Text matching is ONLY used when the official CAP area provides no polygon or circle.
+    if (!areaHasGeometry && area.areaDesc && matchesDistrictFn(area.areaDesc)) {
       return true;
     }
   }
@@ -1151,6 +1319,9 @@ function doesParsedCapMatchPoint(
 function normalizeSmnCapUrl(rawUrl: string): string {
   const clean = rawUrl.trim();
   if (!clean) return '';
+  if (/^https?:\/\/forms\.smn\.gob\.ar\/feeds\/CAP\//i.test(clean)) {
+    return clean.replace(/^https?:\/\/forms\.smn\.gob\.ar\/feeds\/CAP\//i, 'https://ssl.smn.gob.ar/feeds/CAP/');
+  }
   if (/^http:\/\/ssl\.smn\.gob\.ar\//i.test(clean)) {
     return clean.replace(/^http:\/\//i, 'https://');
   }
@@ -1212,7 +1383,7 @@ async function fetchXmlBatchWithConcurrency(
             });
             if (res.ok) {
               const xml = await res.text();
-              if (xml && xml.includes('<alert')) {
+              if (xml && /<(?:cap:)?alert\b/i.test(xml)) {
                 if (capXmlDocCache.size > 400) capXmlDocCache.clear();
                 capXmlDocCache.set(url, { expiresAt: Date.now() + 90 * 1000, xml });
                 docs.push({ url, xml });
@@ -1327,7 +1498,8 @@ async function buildSmnFeedSnapshot(bypassDocCache = false): Promise<SmnFeedSnap
       }
       const firstPt = parsed.areas[0]?.polygons[0]?.coords[0];
       const ptSig = firstPt ? `${firstPt.lat.toFixed(2)},${firstPt.lon.toFixed(2)}` : '';
-      const dedupeKey = `${parsed.identifier || ''}::${parsed.level}::${parsed.onsetMs ?? ''}::${parsed.expiresMs ?? ''}::${parsed.areas.length}::${ptSig}`;
+      const areaSig = parsed.areas[0]?.areaDesc ? normalizeText(parsed.areas[0].areaDesc) : '';
+      const dedupeKey = `${parsed.url}::${parsed.identifier || ''}::${parsed.level}::${parsed.onsetMs ?? ''}::${parsed.expiresMs ?? ''}::${parsed.areas.length}::${areaSig}::${ptSig}`;
       if (parsed.identifier && seenParsedKeys.has(dedupeKey)) {
         continue;
       }
@@ -1402,21 +1574,25 @@ export function matchSmnOfficialAlertsForPoint(
   const candidates: CandidateAlert[] = [];
   const todayArgKey = getArgentinaDateKey(nowMs);
 
-  // 1. SMN Official Avisos a Muy Corto Plazo GeoRSS (valid ~3h from emission)
+  // 1. SMN Official Avisos a Muy Corto Plazo GeoRSS (real SMN validity is 2h from emission)
   for (const item of snapshot.acpGeoItems) {
-    if (item.issuedMs !== null && nowMs - item.issuedMs > 3.2 * 60 * 60 * 1000) {
+    if (item.issuedMs !== null && nowMs - item.issuedMs > 2.1 * 60 * 60 * 1000) {
       continue;
     }
+    const hasPolygon = item.coords.length >= 3;
     const polyMatch =
-      item.coords.length >= 3 && isPointNearOrInsidePolygon(targetLat, targetLon, item.coords, 3);
-    const textMatch = matchesDistrict(`${item.title} ${item.desc}`);
+      hasPolygon && isPointNearOrInsidePolygon(targetLat, targetLon, item.coords, 2.5);
+    // STRICT POLYGON LOCK: When an official ACP GeoRSS polygon is present, NEVER override a
+    // polygon miss with text matching ("Afectando parcialmente" often clips only a distant corner
+    // or shares a homonymous department name like "San Luis del Palmar" in Corrientes).
+    const textMatch = !hasPolygon && matchesDistrict(`${item.title} ${item.desc}`);
 
     if (polyMatch || textMatch) {
       const inferred =
         inferSmnLevelFromText(`${item.title} ${item.desc}`) ||
         (/GRANIZO|RAFAGAS/i.test(item.desc) ? 'naranja' : 'amarilla');
       const expiresIso =
-        item.issuedMs !== null ? new Date(item.issuedMs + 3 * 60 * 60 * 1000).toISOString() : undefined;
+        item.issuedMs !== null ? new Date(item.issuedMs + 2 * 60 * 60 * 1000).toISOString() : undefined;
       candidates.push({
         level: inferred,
         headline: item.title || 'Aviso Meteorológico a Muy Corto Plazo (SMN)',
@@ -2325,6 +2501,7 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
     targetLon,
     sourcesUsed,
     smnOfficialStatus,
+    windGustAdvisory: evaluateWindGustAdvisory(windGusts, windSpeed, geoHints.locationLabel),
     isLive: true,
     source: sourceLabel,
     smnUrl: SMN_URL,

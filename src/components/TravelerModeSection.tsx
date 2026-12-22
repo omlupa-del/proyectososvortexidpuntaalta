@@ -16,7 +16,8 @@ import {
   AlertTriangle,
   Search,
   Loader2,
-  X
+  X,
+  Wind
 } from 'lucide-react';
 import {
   Coordinates,
@@ -564,14 +565,36 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
     }
 
     const localityToSearch = intent.category ? intent.remainingLocality : q;
-    const isOtherNamedCity = /\b(bahia blanca|monte hermoso|pehuen|cordoba|mar del plata|rosario|mendoza|salta|neuquen|bariloche|tandil|necochea|tres arroyos|caba|capital federal|malvinas|puerto argentino)\b/i.test(
-      localityToSearch
+    const normLocSearch = localityToSearch
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+    const explicitlyTargetsPuntaAlta = /\b(punta alta|coronel rosales|cnel rosales|pehuen|puerto belgrano|villa del mar|ciudad atlantida|nueva bahia blanca|albatros|villa maio|villa laura)\b/.test(
+      normLocSearch
     );
+    const mentionsAnyOtherProvince = /\b(entre rios|santa fe|cordoba|mendoza|salta|jujuy|tucuman|catamarca|la rioja|san juan|san luis|la pampa|neuquen|rio negro|chubut|santa cruz|tierra del fuego|formosa|chaco|corrientes|misiones|santiago del estero|caba|capital federal|malvinas|puerto argentino|bs as|bsas|pba|tdf)\b/.test(
+      normLocSearch
+    );
+    const isBuenosAiresCityQuery =
+      !explicitlyTargetsPuntaAlta &&
+      (/\bbuenos aires\b/.test(normLocSearch) || /,/.test(localityToSearch)) &&
+      !/\b\d{1,5}\b/.test(normLocSearch.replace(/\b(9 de julio|25 de mayo|3 de febrero|12 de octubre|11 de septiembre|1 de mayo)\b/g, ''));
+    const isSingleLocalCityWord = /^(rivadavia|mitre|colon|roca|paso|brown|urquiza|pellegrini|alem|saavedra|espora|belgrano|9 de julio|25 de mayo|irigoyen|yrigoyen|tucuman|sarmiento)$/.test(
+      normLocSearch
+    );
+    const isLikelyLocalStreet =
+      explicitlyTargetsPuntaAlta ||
+      (!mentionsAnyOtherProvince &&
+        !isBuenosAiresCityQuery &&
+        !isSingleLocalCityWord &&
+        (/\b\d{1,5}\b/.test(normLocSearch) || /\b(y|esq|esquina)\b/.test(normLocSearch)));
+
     const cleanedStreetCandidate = localityToSearch
       .replace(/,?\s*punta alta.*$/i, '')
       .replace(/,?\s*buenos aires.*$/i, '')
       .trim();
-    const localStreetCoords = !isOtherNamedCity
+    const localStreetCoords = isLikelyLocalStreet
       ? estimateCoordsFromPuntaAltaAddress(cleanedStreetCandidate)
       : null;
 
@@ -1135,6 +1158,29 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     />
                   </div>
                 ) : null}
+
+                {travelerWeather && !loadingTravelerWeather && travelerWeather.windGustAdvisory?.active && (
+                  <div
+                    className={`mt-3 rounded-2xl border-2 p-3 flex items-start gap-2.5 text-left shadow-sm ${
+                      travelerWeather.windGustAdvisory.tier === 'extremo'
+                        ? 'bg-red-600/15 dark:bg-red-950/75 border-red-500 text-red-950 dark:text-red-50'
+                        : travelerWeather.windGustAdvisory.tier === 'fuerte'
+                          ? 'bg-orange-500/15 dark:bg-orange-950/70 border-orange-500 text-orange-950 dark:text-orange-50'
+                          : 'bg-sky-500/15 dark:bg-sky-950/70 border-sky-500 text-sky-950 dark:text-sky-50'
+                    }`}
+                    role="status"
+                  >
+                    <Wind className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-black leading-tight">
+                        {travelerWeather.windGustAdvisory.title}
+                      </p>
+                      <p className="text-[11px] opacity-90 leading-snug mt-0.5">
+                        {travelerWeather.windGustAdvisory.detail}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {travelerWeather && !loadingTravelerWeather && travelerWeather.alertLevel !== 'verde' && (
                   <WeatherAlarmStrip

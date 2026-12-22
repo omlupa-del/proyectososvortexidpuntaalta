@@ -464,6 +464,30 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
         />
       </div>
 
+      {/* Advanced Nationwide Wind-Gust Threshold Banner (> 60 km/h) */}
+      {!loading && currentReport.windGustAdvisory?.active && (
+        <div
+          className={`max-w-4xl mx-auto mt-3 rounded-2xl border-2 p-3 sm:p-3.5 flex items-start gap-2.5 text-left shadow-sm ${
+            currentReport.windGustAdvisory.tier === 'extremo'
+              ? 'bg-red-600/15 dark:bg-red-950/75 border-red-500 text-red-950 dark:text-red-50'
+              : currentReport.windGustAdvisory.tier === 'fuerte'
+                ? 'bg-orange-500/15 dark:bg-orange-950/70 border-orange-500 text-orange-950 dark:text-orange-50'
+                : 'bg-sky-500/15 dark:bg-sky-950/70 border-sky-500 text-sky-950 dark:text-sky-50'
+          }`}
+          role="status"
+        >
+          <Wind className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-black leading-tight">
+              {currentReport.windGustAdvisory.title}
+            </p>
+            <p className="text-[11px] sm:text-xs opacity-90 leading-snug mt-0.5">
+              {currentReport.windGustAdvisory.detail}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Active Alert Acoustic Alarm, Siren & Phone Notification Strip (Amarilla, Naranja, Roja) */}
       {!loading && report && !isGreen && (
         <div className="max-w-4xl mx-auto">

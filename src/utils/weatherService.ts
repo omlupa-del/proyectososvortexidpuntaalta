@@ -57,6 +57,15 @@ export interface LiveWeatherReport {
   targetLon?: number;
   sourcesUsed?: string[];
   smnOfficialStatus?: SmnOfficialStatus;
+  windGustAdvisory?: {
+    active: boolean;
+    thresholdKmh: number;
+    gustKmh: number;
+    sustainedKmh: number;
+    tier: 'normal' | 'aviso' | 'fuerte' | 'extremo';
+    title: string;
+    detail: string;
+  };
   isLive: boolean;
   source: string;
   smnUrl: string;
