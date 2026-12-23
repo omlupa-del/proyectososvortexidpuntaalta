@@ -15,6 +15,15 @@
  * Never fabricates a fake 20°C reading when offline.
  */
 
+export interface SmnExtremeTempAlert {
+  level: 'verde' | 'amarilla' | 'naranja' | 'roja';
+  type: 'calor' | 'frio';
+  headline: string;
+  detail: string;
+  expiresAt?: string;
+  url: string;
+}
+
 export interface SmnOfficialStatus {
   feedReachable: boolean;
   matched: boolean;
@@ -27,6 +36,9 @@ export interface SmnOfficialStatus {
   isScheduledLaterToday?: boolean;
   upcomingNote?: string;
   sourceFeed?: string;
+  checkedAtIso?: string;
+  issuedAtIso?: string;
+  extremeTempAlert?: SmnExtremeTempAlert | null;
 }
 
 export interface LiveWeatherReport {
@@ -49,6 +61,10 @@ export interface LiveWeatherReport {
   recommendations: string[];
   lastUpdated: string;
   observationTimeIso?: string;
+  stationObservedAt?: string;
+  stationAgeMinutes?: number;
+  smnCheckedAt?: string;
+  smnIssuedAt?: string;
   stationId?: string;
   locationLabel?: string;
   provinceLabel?: string;

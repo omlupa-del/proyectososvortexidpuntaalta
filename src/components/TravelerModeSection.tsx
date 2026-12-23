@@ -59,6 +59,13 @@ import {
   RouteWeatherSentinelCard,
   useRouteWeatherSentinel
 } from './RouteWeatherSentinelCard';
+import {
+  MAX_WATCHED_DESTINATIONS,
+  addWatchedDestination,
+  enableRouteSentinelWithPermission,
+  normalizeRouteLocationKey,
+  removeWatchedDestination
+} from '../utils/routeWeatherMonitor';
 
 const TRAVELER_STORAGE_KEY = 'vortex_traveler_mode_v1';
 const TRAVELER_CHECKLIST_KEY = 'vortex_traveler_checklist_v1';
@@ -1063,14 +1070,22 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                               (travelerWeather.smnOfficialStatus.level === travelerWeather.alertLevel ||
                                 travelerWeather.smnOfficialStatus.todayPeakLevel === travelerWeather.alertLevel)
                           );
+                          const isExtremeTemp = /temperaturas\s+extremas/i.test(
+                            travelerWeather.smnOfficialStatus?.sourceFeed || ''
+                          );
+                          const tempSuffix = isExtremeTemp
+                            ? /fr[ií]o/i.test(travelerWeather.smnOfficialStatus?.headline || '')
+                              ? ' · Frío Extremo'
+                              : ' · Calor Extremo'
+                            : '';
                           if (travelerWeather.alertLevel === 'roja') {
-                            return isOfficialSmnMatch ? 'Alerta Roja SMN' : 'Aviso Local · Nivel Rojo';
+                            return isOfficialSmnMatch ? `Alerta Roja SMN${tempSuffix}` : 'Aviso Local · Nivel Rojo';
                           }
                           if (travelerWeather.alertLevel === 'naranja') {
-                            return isOfficialSmnMatch ? 'Alerta Naranja SMN' : 'Aviso Local · Nivel Naranja';
+                            return isOfficialSmnMatch ? `Alerta Naranja SMN${tempSuffix}` : 'Aviso Local · Nivel Naranja';
                           }
                           if (travelerWeather.alertLevel === 'amarilla') {
-                            return isOfficialSmnMatch ? 'Alerta Amarilla SMN' : 'Aviso Local · Nivel Amarillo';
+                            return isOfficialSmnMatch ? `Alerta Amarilla SMN${tempSuffix}` : 'Aviso Local · Nivel Amarillo';
                           }
                           return 'Alerta Verde SMN';
                         })()}
@@ -1092,6 +1107,28 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                         {travelerWeather.windSpeed !== null ? ` · Viento ${travelerWeather.windSpeed} km/h` : ''}
                         {travelerWeather.windGusts !== null ? ` (ráf. ${travelerWeather.windGusts})` : ''}
                       </p>
+
+                      {(travelerWeather.smnCheckedAt || travelerWeather.stationObservedAt) && (
+                        <p className="text-[11px] font-medium leading-snug text-slate-600 dark:text-slate-300/90 tabular-nums">
+                          {travelerWeather.smnCheckedAt ? `SMN verificado ${travelerWeather.smnCheckedAt} hs` : ''}
+                          {travelerWeather.smnOfficialStatus?.matched && travelerWeather.smnIssuedAt
+                            ? ` (emitido ${travelerWeather.smnIssuedAt} hs)`
+                            : ''}
+                          {travelerWeather.smnCheckedAt && travelerWeather.stationObservedAt ? ' · ' : ''}
+                          {travelerWeather.stationObservedAt ? (
+                            <>
+                              Estación {travelerWeather.stationObservedAt} hs
+                              {typeof travelerWeather.stationAgeMinutes === 'number' &&
+                                travelerWeather.stationAgeMinutes > 75 && (
+                                  <span className="text-amber-700 dark:text-amber-300 font-bold">
+                                    {' '}
+                                    (&gt;1 h, alertas al día)
+                                  </span>
+                                )}
+                            </>
+                          ) : null}
+                        </p>
+                      )}
 
                       {travelerWeather.alertLevel !== 'verde' &&
                         travelerWeather.smnOfficialStatus?.feedReachable &&
@@ -1125,33 +1162,101 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                         </p>
                       )}
 
-                      <button
-                        type="button"
-                        disabled={loadingTravelerWeather}
-                        onClick={() => {
-                          if (!activeCoords) return;
-                          playChirp('click');
-                          const labelStr = activePlace
-                            ? [activePlace.locality, activePlace.state].filter(Boolean).join(', ') || activePlace.displayLabel
-                            : undefined;
-                          setLoadingTravelerWeather(true);
-                          getLiveWeatherReport(true, {
-                            lat: activeCoords.lat,
-                            lng: activeCoords.lng,
-                            label: labelStr,
-                            locality: activePlace?.locality,
-                            province: activePlace?.state,
-                            source: manualOrigin ? 'traveler' : 'gps'
-                          })
-                            .then((res) => setTravelerWeather(res))
-                            .finally(() => setLoadingTravelerWeather(false));
-                        }}
-                        className="mt-1 min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/85 dark:bg-black/35 border border-current/25 text-xs font-bold hover:opacity-85 disabled:opacity-50 transition active:scale-95"
-                        title="Recargar radar y alerta oficial del SMN en vivo"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${loadingTravelerWeather ? 'animate-spin' : ''}`} />
-                        <span>Actualizar SMN</span>
-                      </button>
+                      <div className="mt-1 flex flex-wrap items-center justify-center md:justify-start gap-2">
+                        <button
+                          type="button"
+                          disabled={loadingTravelerWeather}
+                          onClick={() => {
+                            if (!activeCoords) return;
+                            playChirp('click');
+                            const labelStr = activePlace
+                              ? [activePlace.locality, activePlace.state].filter(Boolean).join(', ') || activePlace.displayLabel
+                              : undefined;
+                            setLoadingTravelerWeather(true);
+                            getLiveWeatherReport(true, {
+                              lat: activeCoords.lat,
+                              lng: activeCoords.lng,
+                              label: labelStr,
+                              locality: activePlace?.locality,
+                              province: activePlace?.state,
+                              source: manualOrigin ? 'traveler' : 'gps'
+                            })
+                              .then((res) => setTravelerWeather(res))
+                              .finally(() => setLoadingTravelerWeather(false));
+                          }}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/85 dark:bg-black/35 border border-current/25 text-xs font-bold hover:opacity-85 disabled:opacity-50 transition active:scale-95"
+                          title="Recargar radar y alerta oficial del SMN en vivo"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${loadingTravelerWeather ? 'animate-spin' : ''}`} />
+                          <span>Actualizar SMN</span>
+                        </button>
+
+                        {manualOrigin && (() => {
+                          const watchLabel =
+                            manualOrigin.place.locality || manualOrigin.place.displayLabel;
+                          const watchSlug = normalizeRouteLocationKey(watchLabel);
+                          const alreadyWatched = sentinelState.watchedDestinations.some(
+                            (d) => d.id === watchSlug
+                          );
+                          const atLimit =
+                            !alreadyWatched &&
+                            sentinelState.watchedDestinations.length >= MAX_WATCHED_DESTINATIONS;
+                          return (
+                            <button
+                              type="button"
+                              disabled={atLimit}
+                              onClick={async () => {
+                                if (alreadyWatched) {
+                                  playChirp('click');
+                                  removeWatchedDestination(watchSlug);
+                                  return;
+                                }
+                                if (!sentinelState.enabled) {
+                                  await enableRouteSentinelWithPermission();
+                                }
+                                playChirp('success');
+                                const display =
+                                  [manualOrigin.place.locality, manualOrigin.place.state]
+                                    .filter(Boolean)
+                                    .join(', ') || manualOrigin.place.displayLabel;
+                                addWatchedDestination({
+                                  label: display,
+                                  locality: manualOrigin.place.locality,
+                                  province: manualOrigin.place.state,
+                                  lat: manualOrigin.coords.lat,
+                                  lng: manualOrigin.coords.lng,
+                                  lastLevel: travelerWeather.alertLevel,
+                                  lastPeakLevel:
+                                    travelerWeather.smnOfficialStatus?.todayPeakLevel ??
+                                    travelerWeather.alertLevel,
+                                  lastHeadline: travelerWeather.smnOfficialStatus?.headline,
+                                  lastGustKmh: travelerWeather.windGusts ?? undefined
+                                });
+                              }}
+                              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-black transition active:scale-95 cursor-pointer disabled:opacity-60 ${
+                                alreadyWatched
+                                  ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                                  : 'bg-amber-400 text-slate-950 border-amber-500 hover:bg-amber-300'
+                              }`}
+                              title={
+                                alreadyWatched
+                                  ? `Dejar de vigilar alertas de ${watchLabel}`
+                                  : atLimit
+                                    ? 'Máximo 3 destinos vigilados'
+                                    : `Recibir avisos automáticos si cambia la alerta SMN en ${watchLabel}`
+                              }
+                            >
+                              <span>
+                                {alreadyWatched
+                                  ? `✓ Vigilando ${watchLabel}`
+                                  : atLimit
+                                    ? 'Máx. 3 destinos'
+                                    : `🔔 Vigilar ${watchLabel}`}
+                              </span>
+                            </button>
+                          );
+                        })()}
+                      </div>
                     </div>
 
                     <LocalityAlertMap
@@ -1194,6 +1299,44 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                     </div>
                   </div>
                 )}
+
+                {travelerWeather &&
+                  !loadingTravelerWeather &&
+                  travelerWeather.smnOfficialStatus?.extremeTempAlert && (() => {
+                    const ext = travelerWeather.smnOfficialStatus!.extremeTempAlert!;
+                    const extRed = ext.level === 'roja';
+                    const extOrange = ext.level === 'naranja';
+                    return (
+                      <div
+                        className={`mt-3 rounded-2xl border-2 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left shadow-sm ${
+                          extRed
+                            ? 'bg-red-600/15 dark:bg-red-950/80 border-red-500 text-red-950 dark:text-red-50'
+                            : extOrange
+                              ? 'bg-orange-500/15 dark:bg-orange-950/75 border-orange-500 text-orange-950 dark:text-orange-50'
+                              : 'bg-amber-400/20 dark:bg-amber-950/65 border-amber-500 text-amber-950 dark:text-amber-50'
+                        }`}
+                        role="status"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-black leading-tight">
+                            SMN Temperaturas Extremas (mapa aparte) · {ext.headline}
+                          </p>
+                          <p className="text-[11px] opacity-90 leading-snug mt-0.5">
+                            {ext.detail}
+                          </p>
+                        </div>
+                        <a
+                          href={ext.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/85 dark:bg-black/40 border border-current/25 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 hover:opacity-85 transition whitespace-nowrap self-start sm:self-center"
+                        >
+                          <span>Mapa {ext.type === 'frio' ? 'Frío' : 'Calor'} SMN</span>
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      </div>
+                    );
+                  })()}
 
                 {travelerWeather && !loadingTravelerWeather && travelerWeather.alertLevel !== 'verde' && (
                   <WeatherAlarmStrip

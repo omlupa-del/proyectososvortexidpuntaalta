@@ -404,23 +404,29 @@ function dispatchAlertFromReport(params: {
 
   const gustAdvisory = report.windGustAdvisory;
   const gustActive = Boolean(gustAdvisory?.active && gustAdvisory.gustKmh > 60);
+  const extremeTemp = report.smnOfficialStatus?.extremeTempAlert;
+  const hasExtremeTempRed = extremeTemp?.level === 'roja';
 
-  // Critical safety rule: if SMN forecasts Alerta Roja later today for this zone/destination,
-  // elevate notification/siren/voice to Roja even while current level is still lower.
+  // Critical safety rule: if SMN forecasts Alerta Roja later today (storms/wind)
+  // OR an active Alerta Roja by Extreme Heat/Cold (SAT-TE), elevate to urgent Roja!
   const hasUpcomingRed =
     isOfficialSmn &&
     report.alertLevel !== 'roja' &&
     report.smnOfficialStatus?.todayPeakLevel === 'roja';
 
-  const effectiveLevel: RouteAlertLevel = hasUpcomingRed ? 'roja' : report.alertLevel;
+  const effectiveLevel: RouteAlertLevel =
+    hasUpcomingRed || hasExtremeTempRed ? 'roja' : report.alertLevel;
 
-  if (effectiveLevel !== 'verde' && isOfficialSmn) {
+  if (effectiveLevel !== 'verde' && (isOfficialSmn || hasExtremeTempRed)) {
     const level = effectiveLevel as WeatherAlarmLevel;
     const isEscalation =
       getRouteLevelRank(effectiveLevel) >
       Math.max(getRouteLevelRank(previousLevel), getRouteLevelRank(previousPeakLevel));
     const alertKey = buildRouteAlertKey(locationLabel, level, lat, lon);
-    const headline = report.smnOfficialStatus?.headline || report.alertTitle;
+    const headline =
+      hasExtremeTempRed && report.alertLevel !== 'roja'
+        ? extremeTemp!.headline
+        : report.smnOfficialStatus?.headline || report.alertTitle;
     const soundAllowed = isWeatherAlarmEnabled();
 
     let alarmPlayed = false;
@@ -440,9 +446,11 @@ function dispatchAlertFromReport(params: {
         locationLabel: isDestination ? `Destino: ${locationLabel}` : locationLabel,
         lat,
         lon,
-        alertTitle: hasUpcomingRed
-          ? 'ALERTA ROJA PREVISTA HOY · SMN'
-          : report.alertTitle,
+        alertTitle: hasExtremeTempRed && report.alertLevel !== 'roja'
+          ? `ALERTA ROJA · ${extremeTemp!.type === 'frio' ? 'FRÍO' : 'CALOR'} EXTREMO SMN`
+          : hasUpcomingRed
+            ? 'ALERTA ROJA PREVISTA HOY · SMN'
+            : report.alertTitle,
         alertDetail: headline,
         isTraveler: true,
         askPermissionIfNeeded: false
@@ -457,7 +465,7 @@ function dispatchAlertFromReport(params: {
         level,
         headline,
         isDestination,
-        isUpcomingRed: hasUpcomingRed,
+        isUpcomingRed: hasUpcomingRed && !hasExtremeTempRed,
         gustKmh: gustActive ? gustAdvisory?.gustKmh : undefined
       });
       const delayMs = alarmPlayed
@@ -470,6 +478,9 @@ function dispatchAlertFromReport(params: {
       scheduleHandsFreeVoice(script, delayMs);
     }
 
+    if (hasExtremeTempRed && report.alertLevel !== 'roja') {
+      return `ALERTA ROJA por ${extremeTemp!.type === 'frio' ? 'Frío' : 'Calor'} Extremo en ${locationLabel}`;
+    }
     if (hasUpcomingRed) {
       return `ALERTA ROJA prevista hoy en ${locationLabel}`;
     }
@@ -558,6 +569,25 @@ export async function runRouteSentinelCheck(params: {
                 previousPeakLevel: current.lastPeakLevel
               });
 
+        const currentGustActive = Boolean(
+          report.windGustAdvisory?.active && report.windGustAdvisory.gustKmh > 60
+        );
+        const clearedPreviousGpsAlert =
+          !eventMsg &&
+          report.alertLevel === 'verde' &&
+          peakLevel === 'verde' &&
+          !currentGustActive &&
+          (current.lastAlertLevel !== 'verde' ||
+            (Boolean(current.lastEventMessage) &&
+              normalizeRouteLocationKey(current.lastEventMessage).includes(
+                normalizeRouteLocationKey(label)
+              ) &&
+              /alerta\s+(roja|naranja|amarilla)/i.test(current.lastEventMessage)));
+
+        const nextEventMsg =
+          eventMsg ||
+          (clearedPreviousGpsAlert ? `Sin alertas vigentes en ${label} (SMN Verde)` : null);
+
         nextState = updateRouteSentinelState((prev) => ({
           ...prev,
           lastCheckedLat: params.coords!.lat,
@@ -568,8 +598,8 @@ export async function runRouteSentinelCheck(params: {
           lastPeakLevel: peakLevel,
           lastHeadline: report.smnOfficialStatus?.headline || '',
           lastGustKmh: Math.round(report.windGusts || 0),
-          lastEventMessage: eventMsg || prev.lastEventMessage,
-          lastEventAt: eventMsg ? Date.now() : prev.lastEventAt
+          lastEventMessage: nextEventMsg || prev.lastEventMessage,
+          lastEventAt: nextEventMsg ? Date.now() : prev.lastEventAt
         }));
       }
     }
@@ -608,7 +638,12 @@ export async function runRouteSentinelCheck(params: {
             previousLevel: dest.lastLevel,
             previousPeakLevel: dest.lastPeakLevel
           })
-        : null;
+        : report.alertLevel === 'verde' &&
+            peakLevel === 'verde' &&
+            dest.lastLevel &&
+            dest.lastLevel !== 'verde'
+          ? `${label} volvió a SMN Verde`
+          : null;
 
       nextState = updateRouteSentinelState((prev) => ({
         ...prev,

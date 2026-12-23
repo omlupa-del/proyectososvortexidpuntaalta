@@ -382,9 +382,35 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
             >
               {statusLabel}
             </span>
-            {currentReport.isLive && currentReport.lastUpdated && (
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
-                · {currentReport.stationId ? `${currentReport.stationId} ` : ''}{currentReport.lastUpdated} hs
+            {currentReport.isLive && (currentReport.smnCheckedAt || currentReport.stationObservedAt || currentReport.lastUpdated) && (
+              <span
+                className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums"
+                title={
+                  currentReport.stationObservedAt
+                    ? `Alertas SMN verificadas a las ${currentReport.smnCheckedAt || currentReport.lastUpdated} hs. Medición física de estación a las ${currentReport.stationObservedAt} hs (suele renovarse cada 1 hora; no atrasa las alertas).`
+                    : `Última verificación: ${currentReport.smnCheckedAt || currentReport.lastUpdated} hs`
+                }
+              >
+                {currentReport.smnCheckedAt ? (
+                  <>
+                    · SMN {currentReport.smnCheckedAt} hs
+                    {currentReport.stationObservedAt ? (
+                      <>
+                        {' · Est. '}
+                        {currentReport.stationObservedAt} hs
+                        {typeof currentReport.stationAgeMinutes === 'number' &&
+                          currentReport.stationAgeMinutes > 75 && (
+                            <span className="ml-1 text-amber-700 dark:text-amber-300 font-bold">(+1 h)</span>
+                          )}
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    · {currentReport.stationId ? `${currentReport.stationId} ` : ''}
+                    {currentReport.lastUpdated} hs
+                  </>
+                )}
               </span>
             )}
           </div>
@@ -493,6 +519,46 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Dedicated SMN Extreme Temperatures (SAT-TE Calor / Frío) Separate Banner */}
+      {!loading && currentReport.smnOfficialStatus?.extremeTempAlert && (() => {
+        const ext = currentReport.smnOfficialStatus!.extremeTempAlert!;
+        const extRed = ext.level === 'roja';
+        const extOrange = ext.level === 'naranja';
+        return (
+          <div
+            className={`max-w-4xl mx-auto mt-3 rounded-2xl border-2 p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-left shadow-sm ${
+              extRed
+                ? 'bg-red-600/15 dark:bg-red-950/80 border-red-500 text-red-950 dark:text-red-50'
+                : extOrange
+                  ? 'bg-orange-500/15 dark:bg-orange-950/75 border-orange-500 text-orange-950 dark:text-orange-50'
+                  : 'bg-amber-400/20 dark:bg-amber-950/65 border-amber-500 text-amber-950 dark:text-amber-50'
+            }`}
+            role="status"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Thermometer className={`w-5 h-5 shrink-0 mt-0.5 ${extRed ? 'animate-pulse' : ''}`} aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-black leading-tight">
+                  SMN Temperaturas Extremas (mapa aparte) · {ext.headline}
+                </p>
+                <p className="text-[11px] sm:text-xs opacity-90 leading-snug mt-0.5">
+                  {ext.detail}
+                </p>
+              </div>
+            </div>
+            <a
+              href={ext.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white/85 dark:bg-black/40 border border-current/25 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 hover:opacity-85 transition whitespace-nowrap self-start sm:self-center"
+            >
+              <span>Mapa {ext.type === 'frio' ? 'Frío' : 'Calor'} SMN</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          </div>
+        );
+      })()}
 
       {/* Active Alert Acoustic Alarm, Siren & Phone Notification Strip (Amarilla, Naranja, Roja) */}
       {!loading && report && !isGreen && (
@@ -796,13 +862,37 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
 
           {/* Source & Link to SMN */}
           <div className="pt-2 flex flex-wrap items-center justify-center sm:justify-between gap-2 text-xs text-center">
-            <span className="text-slate-600 dark:text-[#9db6dd]">
-              {currentReport.source} · {currentReport.lastUpdated}
-              {currentReport.smnOfficialStatus?.feedReachable
-                ? currentReport.smnOfficialStatus.matched
-                  ? ` · SMN CAP/ACP activo`
-                  : ` · Contrastado con feed oficial SMN`
-                : ''}
+            <span className="text-slate-600 dark:text-[#9db6dd] tabular-nums">
+              {currentReport.smnCheckedAt ? (
+                <>
+                  SMN verificado {currentReport.smnCheckedAt} hs
+                  {currentReport.smnOfficialStatus?.matched && currentReport.smnIssuedAt
+                    ? ` (emitido ${currentReport.smnIssuedAt} hs)`
+                    : ''}
+                  {currentReport.stationObservedAt ? (
+                    <>
+                      {' · Estación '}
+                      {currentReport.stationObservedAt} hs
+                      {typeof currentReport.stationAgeMinutes === 'number' &&
+                        currentReport.stationAgeMinutes > 75 && (
+                          <span className="text-amber-700 dark:text-amber-300 font-semibold">
+                            {' '}
+                            (medición física &gt;1 h; alertas al día)
+                          </span>
+                        )}
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  {currentReport.source} · {currentReport.lastUpdated}
+                  {currentReport.smnOfficialStatus?.feedReachable
+                    ? currentReport.smnOfficialStatus.matched
+                      ? ` · SMN CAP/ACP activo`
+                      : ` · Contrastado con feed oficial SMN`
+                    : ''}
+                </>
+              )}
             </span>
 
             <a

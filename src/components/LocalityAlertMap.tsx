@@ -7,9 +7,18 @@ import {
   ExternalLink,
   ZoomIn,
   ZoomOut,
-  MapPin
+  MapPin,
+  CloudRain,
+  Play,
+  Pause
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import {
+  buildRainRadarTileUrl,
+  fetchRainRadarFrames,
+  RAINVIEWER_MAX_NATIVE_ZOOM,
+  type RainRadarSnapshot
+} from '../utils/rainRadar';
 
 export type AlertMapLevel = 'verde' | 'amarilla' | 'naranja' | 'roja';
 
@@ -215,9 +224,16 @@ export const LocalityAlertMap: React.FC<LocalityAlertMapProps> = ({
   onInspectDetails
 }) => {
   const { isDark } = useTheme();
-  const [zoom, setZoom] = useState<10 | 11 | 12>(11);
+  const [zoom, setZoom] = useState<6 | 10 | 11 | 12>(11);
   const [failedTiles, setFailedTiles] = useState<Record<string, boolean>>({});
   const [loadedTiles, setLoadedTiles] = useState<Record<string, boolean>>({});
+  const [radarEnabled, setRadarEnabled] = useState<boolean>(true);
+  const [radarPlaying, setRadarPlaying] = useState<boolean>(false);
+  const [radarSnapshot, setRadarSnapshot] = useState<RainRadarSnapshot | null>(null);
+  const [radarFrameIdx, setRadarFrameIdx] = useState<number>(0);
+  const [radarFailed, setRadarFailed] = useState<Record<string, boolean>>({});
+  const radarPlayingRef = React.useRef(false);
+  radarPlayingRef.current = radarPlaying;
 
   const centerLat = typeof lat === 'number' && Number.isFinite(lat) ? lat : DEFAULT_LAT;
   const centerLon = typeof lon === 'number' && Number.isFinite(lon) ? lon : DEFAULT_LON;
@@ -292,13 +308,128 @@ export const LocalityAlertMap: React.FC<LocalityAlertMapProps> = ({
     };
   }, [tileGrid.center.x, tileGrid.center.y, zoom]);
 
+  // Fetch live RainViewer precipitation & storm radar frames (shared 5-min cache)
+  React.useEffect(() => {
+    if (!radarEnabled) return;
+    let active = true;
+    const load = () => {
+      fetchRainRadarFrames(false).then((snap) => {
+        if (!active || !snap || snap.frames.length === 0) return;
+        setRadarSnapshot(snap);
+        setRadarFrameIdx((prev) =>
+          radarPlayingRef.current && prev >= 0 && prev < snap.frames.length
+            ? prev
+            : snap.frames.length - 1
+        );
+      });
+    };
+    load();
+    const timer = window.setInterval(load, 5 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [radarEnabled]);
+
+  // Animate across the last ~50 minutes of real radar sweeps when playing
+  React.useEffect(() => {
+    if (!radarEnabled || !radarPlaying || !radarSnapshot || radarSnapshot.frames.length <= 1) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setRadarFrameIdx((prev) => (prev + 1) % radarSnapshot.frames.length);
+    }, 850);
+    return () => window.clearInterval(id);
+  }, [radarEnabled, radarPlaying, radarSnapshot]);
+
+  const activeRadarFrame =
+    radarEnabled && radarSnapshot && radarSnapshot.frames.length > 0
+      ? radarSnapshot.frames[Math.min(radarFrameIdx, radarSnapshot.frames.length - 1)]
+      : null;
+
+  // Geographically locked RainViewer radar tiles (overzoomed from native max z=7 when zoomed in)
+  const radarTiles = useMemo(() => {
+    if (!activeRadarFrame || !radarSnapshot) return [];
+    const radarZoom = Math.min(zoom, RAINVIEWER_MAX_NATIVE_ZOOM);
+    const scale = Math.pow(2, zoom - radarZoom);
+    const tileSizePx = TILE_SIZE * scale;
+    const rCenter = latLonToTileFloat(centerLat, centerLon, radarZoom);
+    const maxIdx = Math.pow(2, radarZoom);
+    const baseTx = Math.floor(rCenter.x);
+    const baseTy = Math.floor(rCenter.y);
+    const halfViewW = 280;
+    const halfViewH = 160;
+    const step = 1;
+
+    const list: { key: string; url: string; leftPx: number; topPx: number; sizePx: number }[] = [];
+    for (let dy = -step; dy <= step; dy++) {
+      for (let dx = -step; dx <= step; dx++) {
+        const rawTx = baseTx + dx;
+        const ty = baseTy + dy;
+        if (ty < 0 || ty >= maxIdx) continue;
+        const tx = ((rawTx % maxIdx) + maxIdx) % maxIdx;
+        const leftPx = (rawTx - rCenter.x) * tileSizePx;
+        const topPx = (ty - rCenter.y) * tileSizePx;
+        if (
+          leftPx + tileSizePx < -halfViewW ||
+          leftPx > halfViewW ||
+          topPx + tileSizePx < -halfViewH ||
+          topPx > halfViewH
+        ) {
+          continue;
+        }
+        const url = buildRainRadarTileUrl(
+          radarSnapshot.host,
+          activeRadarFrame.path,
+          radarZoom,
+          tx,
+          ty
+        );
+        list.push({
+          key: `${activeRadarFrame.time}-${radarZoom}-${tx}-${ty}`,
+          url,
+          leftPx,
+          topPx,
+          sizePx: tileSizePx
+        });
+      }
+    }
+    return list;
+  }, [activeRadarFrame, radarSnapshot, zoom, centerLat, centerLon]);
+
   const anyTileLoaded = tileGrid.tiles.some((t) => loadedTiles[t.key] && !failedTiles[t.key]);
   const coordsLabel = `${centerLat.toFixed(2)}°, ${centerLon.toFixed(2)}°`;
-  const rangeKmLabel = zoom === 12 ? 'Radio ~8 km' : zoom === 11 ? 'Radio ~18 km' : 'Radio ~36 km';
+  const rangeKmLabel =
+    zoom === 12
+      ? 'Radio ~8 km'
+      : zoom === 11
+        ? 'Radio ~18 km'
+        : zoom === 10
+          ? 'Radio ~36 km'
+          : 'Vista radar ~550 km';
 
   const handleCycleZoom = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setZoom((prev) => (prev === 11 ? 12 : prev === 12 ? 10 : 11));
+    setZoom((prev) => (prev === 11 ? 12 : prev === 12 ? 10 : prev === 10 ? 6 : 11));
+  };
+
+  const handleToggleRadar = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setRadarEnabled((prev) => {
+      const next = !prev;
+      if (!next) setRadarPlaying(false);
+      return next;
+    });
+  };
+
+  const handleToggleRadarPlay = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!radarEnabled) {
+      setRadarEnabled(true);
+      setRadarPlaying(true);
+      return;
+    }
+    setRadarPlaying((prev) => !prev);
   };
 
   return (
@@ -481,6 +612,38 @@ export const LocalityAlertMap: React.FC<LocalityAlertMapProps> = ({
         </div>
       </div>
 
+      {/* LAYER 2B: Real-Time Precipitation & Storm Radar Tiles (RainViewer) */}
+      {radarEnabled && radarTiles.length > 0 && (
+        <div
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+          aria-hidden="true"
+        >
+          <div className="absolute top-1/2 left-1/2 w-0 h-0">
+            {radarTiles.map((rt) =>
+              radarFailed[rt.key] ? null : (
+                <img
+                  key={rt.key}
+                  src={rt.url}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setRadarFailed((prev) => (prev[rt.key] ? prev : { ...prev, [rt.key]: true }))
+                  }
+                  className="absolute max-w-none transition-opacity duration-300"
+                  style={{
+                    width: `${rt.sizePx}px`,
+                    height: `${rt.sizePx}px`,
+                    left: `${rt.leftPx}px`,
+                    top: `${rt.topPx}px`,
+                    opacity: zoom <= 7 ? 0.85 : 0.68
+                  }}
+                />
+              )
+            )}
+          </div>
+        </div>
+      )}
+
       {/* LAYER 3: Unmistakable Chromatic Alert Dome Wash over the whole locality */}
       <div
         aria-hidden="true"
@@ -593,20 +756,61 @@ export const LocalityAlertMap: React.FC<LocalityAlertMapProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleCycleZoom}
-          className="shrink-0 min-h-[28px] px-2 py-1 rounded-lg bg-slate-950/75 hover:bg-slate-900 border border-white/25 text-white text-[10px] font-bold inline-flex items-center gap-1 transition active:scale-95"
-          title="Cambiar escala del mapa (Local / Intermedio / Región)"
-          aria-label="Cambiar zoom del mapa de alerta"
-        >
-          {zoom === 12 ? (
-            <ZoomOut className="w-3 h-3 shrink-0" aria-hidden="true" />
-          ) : (
-            <ZoomIn className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <div className="shrink-0 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={handleToggleRadar}
+            className={`min-h-[28px] px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition active:scale-95 cursor-pointer ${
+              radarEnabled
+                ? 'bg-sky-600/90 hover:bg-sky-500 border-sky-300/70 text-white'
+                : 'bg-slate-950/75 hover:bg-slate-900 border-white/25 text-slate-200'
+            }`}
+            title="Mostrar u ocultar radar real de lluvias y tormentas en vivo (celeste: lluvia leve · amarillo/rojo: tormenta fuerte)"
+            aria-label={radarEnabled ? 'Ocultar capa de radar de lluvias' : 'Mostrar capa de radar de lluvias'}
+            aria-pressed={radarEnabled}
+          >
+            <CloudRain className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span className="tabular-nums">
+              Radar
+              {radarEnabled && activeRadarFrame?.labelArt ? (
+                <span className="hidden min-[420px]:inline"> {activeRadarFrame.labelArt}</span>
+              ) : null}
+            </span>
+          </button>
+
+          {radarEnabled && radarSnapshot && radarSnapshot.frames.length > 1 && (
+            <button
+              type="button"
+              onClick={handleToggleRadarPlay}
+              className="min-h-[28px] w-7 rounded-lg bg-slate-950/75 hover:bg-slate-900 border border-white/25 text-white inline-flex items-center justify-center transition active:scale-95 cursor-pointer"
+              title={radarPlaying ? 'Pausar animación del radar' : 'Animar últimos ~50 min de lluvias y tormentas'}
+              aria-label={radarPlaying ? 'Pausar animación del radar' : 'Reproducir animación del radar'}
+            >
+              {radarPlaying ? (
+                <Pause className="w-3 h-3 shrink-0" aria-hidden="true" />
+              ) : (
+                <Play className="w-3 h-3 shrink-0" aria-hidden="true" />
+              )}
+            </button>
           )}
-          <span>{zoom === 12 ? 'Local' : zoom === 11 ? 'Zona' : 'Región'}</span>
-        </button>
+
+          <button
+            type="button"
+            onClick={handleCycleZoom}
+            className="min-h-[28px] px-2 py-1 rounded-lg bg-slate-950/75 hover:bg-slate-900 border border-white/25 text-white text-[10px] font-bold inline-flex items-center gap-1 transition active:scale-95 cursor-pointer"
+            title="Cambiar escala del mapa (Local / Zona / Región / Radar amplio)"
+            aria-label="Cambiar zoom del mapa de alerta"
+          >
+            {zoom === 12 ? (
+              <ZoomOut className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <ZoomIn className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>
+              {zoom === 12 ? 'Local' : zoom === 11 ? 'Zona' : zoom === 10 ? 'Región' : 'Amplio'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Bottom Overlay: Unmistakable Active Alert Verdict + 4-Level Confirmation Bar */}

@@ -11,6 +11,15 @@
  */
 export type WeatherAlertLevel = 'verde' | 'amarilla' | 'naranja' | 'roja';
 
+export interface SmnExtremeTempAlert {
+  level: WeatherAlertLevel;
+  type: 'calor' | 'frio';
+  headline: string;
+  detail: string;
+  expiresAt?: string;
+  url: string;
+}
+
 export interface SmnOfficialStatus {
   feedReachable: boolean;
   matched: boolean;
@@ -23,6 +32,9 @@ export interface SmnOfficialStatus {
   isScheduledLaterToday?: boolean;
   upcomingNote?: string;
   sourceFeed?: string;
+  checkedAtIso?: string;
+  issuedAtIso?: string;
+  extremeTempAlert?: SmnExtremeTempAlert | null;
 }
 
 export interface WindGustAdvisory {
@@ -101,6 +113,10 @@ export interface LiveWeatherReport {
   recommendations: string[];
   lastUpdated: string;
   observationTimeIso?: string;
+  stationObservedAt?: string;
+  stationAgeMinutes?: number;
+  smnCheckedAt?: string;
+  smnIssuedAt?: string;
   stationId?: string;
   locationLabel?: string;
   provinceLabel?: string;
@@ -1098,7 +1114,30 @@ export function parseSmnCapXmlAlerts(capXml: string, url = ''): ParsedSmnCapAler
     acpUtcSentMs !== null &&
     sentMs !== null &&
     Math.abs(sentMs - acpUtcSentMs - 3 * 60 * 60 * 1000) <= 5 * 60 * 1000;
-  const effectiveSentMs = hasAcpThreeHourTzBug ? acpUtcSentMs : sentMs;
+
+  // SMN SAT CAP XMLs (CAP_YYYYMMDDHHMMSS_*.xml) also stamp "-03:00" onto UTC <cap:sent> times
+  // (e.g. CAP_20261223091658_...xml with <cap:sent>2026-12-23T09:15:56-03:00</cap:sent>, which was
+  // actually emitted at 06:15 ART). Adjust ONLY effectiveSentMs; keep SAT onset/expires ART windows untouched.
+  let satUtcSentMs: number | null = null;
+  const satFnMatch = url.match(/CAP_(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})_/i);
+  if (satFnMatch) {
+    const parsedUtc = Date.parse(
+      `${satFnMatch[1]}-${satFnMatch[2]}-${satFnMatch[3]}T${satFnMatch[4]}:${satFnMatch[5]}:${satFnMatch[6]}Z`
+    );
+    if (Number.isFinite(parsedUtc)) {
+      satUtcSentMs = parsedUtc;
+    }
+  }
+  const hasSatSentThreeHourTzBug =
+    satUtcSentMs !== null &&
+    sentMs !== null &&
+    Math.abs(sentMs - satUtcSentMs - 3 * 60 * 60 * 1000) <= 10 * 60 * 1000;
+
+  const effectiveSentMs = hasAcpThreeHourTzBug
+    ? acpUtcSentMs
+    : hasSatSentThreeHourTzBug && sentMs !== null
+      ? sentMs - 3 * 60 * 60 * 1000
+      : sentMs;
 
   const rawInfos = extractCapAllTags(capXml, 'info');
   const infoBlocks = rawInfos.length > 0 ? rawInfos : [capXml];
@@ -1355,62 +1394,110 @@ export function deduplicateSmnCapUrls(urls: string[]): string[] {
   return out;
 }
 
+function isImmutableSmnXmlUrl(url: string): boolean {
+  return /CAP_\d{14}_|\d{4}_\d{2}_\d{2}_\d{4}_cap_es\.xml/i.test(url);
+}
+
+function getSmnXmlCacheTtlMs(url: string): number {
+  // Immutable timestamped SAT & ACP XMLs never mutate once published (new alerts get new filenames).
+  if (isImmutableSmnXmlUrl(url)) {
+    return 12 * 60 * 60 * 1000;
+  }
+  // oladecalor/87xxx_cap_es.xml updates once daily (~21:00 ART); cache 20 min to stay far under SMN's 180 req/10m cap.
+  if (/oladecalor/i.test(url)) {
+    return 20 * 60 * 1000;
+  }
+  return 15 * 60 * 1000;
+}
+
 async function fetchXmlBatchWithConcurrency(
   urls: string[],
   concurrency: number,
   timeoutMs: number,
   bypassDocCache = false
-): Promise<{ docs: Array<{ url: string; xml: string }>; failedUrls: string[] }> {
+): Promise<{ docs: Array<{ url: string; xml: string }>; failedUrls: string[]; rateLimited: boolean }> {
   const docs: Array<{ url: string; xml: string }> = [];
   const urlsToFetch: string[] = [];
   const now = Date.now();
 
   for (const url of urls) {
-    if (!bypassDocCache) {
-      const cached = capXmlDocCache.get(url);
-      if (cached && now < cached.expiresAt) {
-        docs.push({ url, xml: cached.xml });
-        continue;
-      }
+    const cached = capXmlDocCache.get(url);
+    // Never needlessly re-download immutable timestamped XMLs even on manual Refresh
+    if (cached && now < cached.expiresAt && (!bypassDocCache || isImmutableSmnXmlUrl(url))) {
+      docs.push({ url, xml: cached.xml });
+      continue;
     }
     urlsToFetch.push(url);
   }
 
   const failedUrls: string[] = [];
+  const rateLimitedHosts = new Set<string>();
   let cursor = 0;
+
+  const getHostKey = (rawUrl: string): string => {
+    try {
+      return new URL(rawUrl).host.toLowerCase();
+    } catch {
+      return 'smn';
+    }
+  };
 
   if (urlsToFetch.length > 0) {
     await Promise.all(
       Array.from({ length: Math.min(concurrency, urlsToFetch.length) }, async () => {
         while (cursor < urlsToFetch.length) {
           const url = urlsToFetch[cursor++];
+          const host = getHostKey(url);
+          if (rateLimitedHosts.has(host)) {
+            const stale = capXmlDocCache.get(url);
+            if (stale) docs.push({ url, xml: stale.xml });
+            else failedUrls.push(url);
+            continue;
+          }
           try {
             const res = await fetch(url, {
               cache: 'no-store',
               headers: { 'User-Agent': 'VortexID-PuntaAlta/2.2', 'Cache-Control': 'no-cache' },
               signal: AbortSignal.timeout(timeoutMs)
             });
-            if (res.ok) {
-              const xml = await res.text();
-              if (xml && /<(?:cap:)?alert\b/i.test(xml)) {
-                if (capXmlDocCache.size > 400) capXmlDocCache.clear();
-                capXmlDocCache.set(url, { expiresAt: Date.now() + 90 * 1000, xml });
-                docs.push({ url, xml });
+            if (res.status === 429) {
+              // SMN hard limit: 180 requests / 10 min per host. Pause ONLY that host!
+              rateLimitedHosts.add(host);
+              const stale = capXmlDocCache.get(url);
+              if (stale) {
+                docs.push({ url, xml: stale.xml });
               } else {
                 failedUrls.push(url);
               }
+              continue;
+            }
+            if (res.ok) {
+              const xml = await res.text();
+              if (xml && /<(?:cap:)?alert\b/i.test(xml)) {
+                if (capXmlDocCache.size > 900) capXmlDocCache.clear();
+                capXmlDocCache.set(url, { expiresAt: Date.now() + getSmnXmlCacheTtlMs(url), xml });
+                docs.push({ url, xml });
+              } else {
+                const stale = capXmlDocCache.get(url);
+                if (stale) docs.push({ url, xml: stale.xml });
+                else failedUrls.push(url);
+              }
             } else {
-              failedUrls.push(url);
+              const stale = capXmlDocCache.get(url);
+              if (stale) docs.push({ url, xml: stale.xml });
+              else failedUrls.push(url);
             }
           } catch {
-            failedUrls.push(url);
+            const stale = capXmlDocCache.get(url);
+            if (stale) docs.push({ url, xml: stale.xml });
+            else failedUrls.push(url);
           }
         }
       })
     );
   }
 
-  return { docs, failedUrls };
+  return { docs, failedUrls, rateLimited: rateLimitedHosts.size > 0 };
 }
 
 async function buildSmnFeedSnapshot(bypassDocCache = false): Promise<SmnFeedSnapshot> {
@@ -1470,21 +1557,42 @@ async function buildSmnFeedSnapshot(bypassDocCache = false): Promise<SmnFeedSnap
 
   const uniqueCapUrls = deduplicateSmnCapUrls(rawCapUrls);
 
-  // Pass 1: controlled concurrency (8) with 5s timeout to prevent ssl.smn.gob.ar drops during severe nationwide events
-  const firstPass = await fetchXmlBatchWithConcurrency(uniqueCapUrls, 8, 5000, bypassDocCache);
+  // Pass 1: controlled concurrency (6) respecting immutable XML cache to stay far under SMN's 180 req/10m cap
+  const firstPass = await fetchXmlBatchWithConcurrency(uniqueCapUrls, 6, 5000, bypassDocCache);
   let allDocs = firstPass.docs;
   let remainingFailed = firstPass.failedUrls;
+  let hitRateLimit = firstPass.rateLimited;
 
-  // Retry ALL failed URLs (no arbitrary <= 25 ceiling) up to 2 gentle passes
-  if (remainingFailed.length > 0) {
-    const retry1 = await fetchXmlBatchWithConcurrency(remainingFailed, 4, 6000, true);
+  // Retry failed URLs ONLY when SMN did NOT return HTTP 429
+  if (!hitRateLimit && remainingFailed.length > 0) {
+    const retry1 = await fetchXmlBatchWithConcurrency(remainingFailed, 4, 6000, false);
     allDocs = allDocs.concat(retry1.docs);
     remainingFailed = retry1.failedUrls;
+    hitRateLimit = retry1.rateLimited;
   }
-  if (remainingFailed.length > 0) {
-    const retry2 = await fetchXmlBatchWithConcurrency(remainingFailed, 2, 6500, true);
+  if (!hitRateLimit && remainingFailed.length > 0) {
+    const retry2 = await fetchXmlBatchWithConcurrency(remainingFailed, 2, 6500, false);
     allDocs = allDocs.concat(retry2.docs);
     remainingFailed = retry2.failedUrls;
+    hitRateLimit = retry2.rateLimited;
+  }
+
+  // If SMN rate-limited us AND we already have a healthy snapshot (< 45 min old), preserve its
+  // parsed CAP alerts (while keeping fresh acpGeoItems!) so alerts never silently vanish to Verde.
+  const now = Date.now();
+  if (
+    hitRateLimit &&
+    smnFeedSnapshotCache &&
+    now - smnFeedSnapshotCache.fetchedAt < 45 * 60 * 1000 &&
+    remainingFailed.length > 0
+  ) {
+    return {
+      ...smnFeedSnapshotCache,
+      fetchedAt: now,
+      expiresAt: now + 2 * 60 * 1000,
+      feedReachable: true,
+      acpGeoItems: acpGeoItems.length > 0 ? acpGeoItems : smnFeedSnapshotCache.acpGeoItems
+    };
   }
 
   // Only keep RSS text fallbacks for CAP items whose XML genuinely could not be fetched
@@ -1494,7 +1602,6 @@ async function buildSmnFeedSnapshot(bypassDocCache = false): Promise<SmnFeedSnap
     if (fb) rssTextFallbacks.push(fb);
   }
 
-  const now = Date.now();
   const supersededIds = collectSupersededCapIdentifiers(allDocs, now);
   const parsedCaps: ParsedSmnCapAlert[] = [];
   const seenParsedKeys = new Set<string>();
@@ -1519,7 +1626,7 @@ async function buildSmnFeedSnapshot(bypassDocCache = false): Promise<SmnFeedSnap
 
   return {
     fetchedAt: now,
-    expiresAt: now + 60 * 1000,
+    expiresAt: now + 2 * 60 * 1000,
     feedReachable,
     acpGeoItems,
     parsedCaps,
@@ -1531,7 +1638,7 @@ async function getSmnFeedSnapshot(forceRefresh = false): Promise<SmnFeedSnapshot
   const now = Date.now();
   if (smnFeedSnapshotCache) {
     const cacheValid = now < smnFeedSnapshotCache.expiresAt;
-    const tooFreshToForce = forceRefresh && now - smnFeedSnapshotCache.fetchedAt < 8_000;
+    const tooFreshToForce = forceRefresh && now - smnFeedSnapshotCache.fetchedAt < 15_000;
     if ((cacheValid && !forceRefresh) || tooFreshToForce) {
       return smnFeedSnapshotCache;
     }
@@ -1541,7 +1648,8 @@ async function getSmnFeedSnapshot(forceRefresh = false): Promise<SmnFeedSnapshot
     return smnFeedInFlight;
   }
 
-  smnFeedInFlight = buildSmnFeedSnapshot(forceRefresh)
+  // Never wipe immutable XML caches on manual Refresh (only refresh the 3 lightweight RSS feeds + any new URLs)
+  smnFeedInFlight = buildSmnFeedSnapshot(false)
     .then((snap) => {
       if (snap.feedReachable) {
         smnFeedSnapshotCache = snap;
@@ -1556,7 +1664,9 @@ async function getSmnFeedSnapshot(forceRefresh = false): Promise<SmnFeedSnapshot
 }
 
 export function matchSmnOfficialAlertsForPoint(
-  snapshot: Pick<SmnFeedSnapshot, 'feedReachable' | 'acpGeoItems' | 'parsedCaps' | 'rssTextFallbacks'>,
+  snapshot: Pick<SmnFeedSnapshot, 'feedReachable' | 'acpGeoItems' | 'parsedCaps' | 'rssTextFallbacks'> & {
+    fetchedAt?: number;
+  },
   targetLat: number,
   targetLon: number,
   isPuntaAltaZone: boolean,
@@ -1564,6 +1674,10 @@ export function matchSmnOfficialAlertsForPoint(
   nowMs = Date.now(),
   provinceHints: string[] = []
 ): SmnOfficialStatus {
+  const checkedAtIso =
+    typeof snapshot.fetchedAt === 'number' && Number.isFinite(snapshot.fetchedAt)
+      ? new Date(snapshot.fetchedAt).toISOString()
+      : undefined;
   const matchesDistrict = (txt: string) =>
     isPuntaAltaZone ? matchesCoronelRosalesText(txt) : matchesAnyDistrictHint(txt, districtHints, provinceHints);
   const edgeToleranceKm = isPuntaAltaZone ? 0.5 : 2.5;
@@ -1575,12 +1689,20 @@ export function matchSmnOfficialAlertsForPoint(
     onsetAt?: string;
     expiresAt?: string;
     onsetMs: number | null;
+    sentMs?: number | null;
     isActiveNow: boolean;
     startsTodayArg: boolean;
     sourceFeed: string;
   }
 
   const candidates: CandidateAlert[] = [];
+  const extremeTempCandidates: Array<{
+    level: WeatherAlertLevel;
+    type: 'calor' | 'frio';
+    headline: string;
+    detail: string;
+    expiresAt?: string;
+  }> = [];
   const todayArgKey = getArgentinaDateKey(nowMs);
 
   // 1. SMN Official Avisos a Muy Corto Plazo GeoRSS (real SMN validity is 2h from emission)
@@ -1608,6 +1730,7 @@ export function matchSmnOfficialAlertsForPoint(
         description: item.desc,
         expiresAt: expiresIso,
         onsetMs: item.issuedMs,
+        sentMs: item.issuedMs,
         isActiveNow: true,
         startsTodayArg: true,
         sourceFeed: 'SMN Avisos a Muy Corto Plazo (GeoRSS)'
@@ -1615,13 +1738,15 @@ export function matchSmnOfficialAlertsForPoint(
     }
   }
 
-  // 2. SMN Official CAP 1.2 Alerts (SAT: Tormentas, Viento, Lluvia, Zonda, Nevada, Ola de Calor, etc.)
+  // 2. SMN Official CAP 1.2 Alerts:
+  //    - SAT (Tormentas, Viento, Lluvia, Zonda, Nevada, ACP) -> drives main map color (1:1 with smn.gob.ar/alertas)
+  //    - SAT-TE (Temperaturas Extremas Calor/Frío, `oladecalor`) -> stored SEPARATELY in `extremeTempAlert`
+  //      so the main storm/wind map never contradicts smn.gob.ar/alertas while preserving health/life-safety alerts!
   for (const parsed of snapshot.parsedCaps) {
     if (parsed.expiresMs !== null && nowMs > parsed.expiresMs) {
       continue;
     }
 
-    // Match active right now OR scheduled later today (ART) / within next 12 hours
     const isActiveNow = parsed.onsetMs === null || nowMs >= parsed.onsetMs;
     const startsTodayArg = parsed.onsetMs !== null && getArgentinaDateKey(parsed.onsetMs) === todayArgKey;
     const startsWithin12h = parsed.onsetMs !== null && parsed.onsetMs - nowMs <= 12 * 60 * 60 * 1000;
@@ -1630,6 +1755,35 @@ export function matchSmnOfficialAlertsForPoint(
     }
 
     if (doesParsedCapMatchPoint(parsed, targetLat, targetLon, matchesDistrict, edgeToleranceKm)) {
+      const isExtremeTemp =
+        /oladecalor/i.test(parsed.url) ||
+        /temperaturas\s+extremas/i.test(`${parsed.headline} ${parsed.description}`);
+      if (isExtremeTemp) {
+        const isCold = /fr[ií]o/i.test(`${parsed.headline} ${parsed.description}`);
+        const type: 'calor' | 'frio' = isCold ? 'frio' : 'calor';
+        const windowTo = parsed.expiresAt ? formatArtTime(parsed.expiresAt) : '';
+        const levelTxt =
+          parsed.level === 'roja'
+            ? 'Alerta Roja'
+            : parsed.level === 'naranja'
+              ? 'Alerta Naranja'
+              : 'Alerta Amarilla';
+        const effectTxt =
+          parsed.level === 'roja'
+            ? 'Efecto alto a extremo en la salud: puede afectar a todas las personas.'
+            : parsed.level === 'naranja'
+              ? 'Efecto moderado a alto en la salud, especialmente grupos de riesgo.'
+              : 'Efecto leve a moderado en la salud (niños, mayores y grupos de riesgo).';
+        extremeTempCandidates.push({
+          level: parsed.level,
+          type,
+          headline: `${levelTxt} por ${isCold ? 'Frío Extremo' : 'Calor Extremo'}${windowTo ? ` (hasta ${windowTo} hs)` : ''}`,
+          detail: `${effectTxt} Mapa separado del SMN (no corresponde a tormentas ni viento).`,
+          expiresAt: parsed.expiresAt
+        });
+        continue;
+      }
+
       candidates.push({
         level: parsed.level,
         headline: parsed.headline,
@@ -1637,6 +1791,7 @@ export function matchSmnOfficialAlertsForPoint(
         onsetAt: parsed.onsetAt,
         expiresAt: parsed.expiresAt,
         onsetMs: parsed.onsetMs,
+        sentMs: parsed.sentMs ?? null,
         isActiveNow,
         startsTodayArg: isActiveNow || startsTodayArg,
         sourceFeed: 'SMN Sistema de Alerta Temprana (CAP Oficial)'
@@ -1644,8 +1799,11 @@ export function matchSmnOfficialAlertsForPoint(
     }
   }
 
-  // 3. RSS text fallbacks (only for CAP items whose XML could not be downloaded)
+  // 3. RSS text fallbacks (only for CAP items whose XML could not be downloaded, skipping oladecalor)
   for (const fb of snapshot.rssTextFallbacks) {
+    if (/temperaturas\s+extremas/i.test(`${fb.title} ${fb.desc}`)) {
+      continue;
+    }
     if (matchesDistrict(`${fb.title} ${fb.desc}`)) {
       candidates.push({
         level: fb.level,
@@ -1659,13 +1817,31 @@ export function matchSmnOfficialAlertsForPoint(
     }
   }
 
+  extremeTempCandidates.sort((a, b) => ALERT_RANK[b.level] - ALERT_RANK[a.level]);
+  const bestExtreme = extremeTempCandidates[0];
+  const extremeTempAlert: SmnExtremeTempAlert | null = bestExtreme
+    ? {
+        level: bestExtreme.level,
+        type: bestExtreme.type,
+        headline: bestExtreme.headline,
+        detail: bestExtreme.detail,
+        expiresAt: bestExtreme.expiresAt,
+        url:
+          bestExtreme.type === 'frio'
+            ? 'https://www.smn.gob.ar/sistema_temp_extremas_frio'
+            : 'https://www.smn.gob.ar/sistema_temp_extremas_calor'
+      }
+    : null;
+
   if (candidates.length === 0) {
     return {
       feedReachable: snapshot.feedReachable,
       matched: false,
       level: null,
       todayPeakLevel: null,
-      sourceFeed: snapshot.feedReachable ? 'SMN Feed Oficial CAP / ACP' : undefined
+      sourceFeed: snapshot.feedReachable ? 'SMN Feed Oficial CAP / ACP' : undefined,
+      checkedAtIso,
+      extremeTempAlert
     };
   }
 
@@ -1780,7 +1956,13 @@ export function matchSmnOfficialAlertsForPoint(
     expiresAt: best.expiresAt,
     isScheduledLaterToday: !best.isActiveNow,
     upcomingNote: upcomingNote || undefined,
-    sourceFeed: best.sourceFeed
+    sourceFeed: best.sourceFeed,
+    checkedAtIso,
+    issuedAtIso:
+      typeof best.sentMs === 'number' && Number.isFinite(best.sentMs)
+        ? new Date(best.sentMs).toISOString()
+        : undefined,
+    extremeTempAlert
   };
 }
 
@@ -1882,48 +2064,75 @@ export function evaluateAlertLevel(params: {
   // When the official SMN CAP/ACP feed was reached, mirror the exact official SMN map color
   // (Verde / Amarilla / Naranja / Roja) for the locality & province with zero local overrides.
   if (smnFeedReachable === true) {
+    const smnText = `${smnOfficialHeadline || ''} ${smnOfficialDescription || ''}`;
+    const isHeatAlert = /temperaturas\s+extremas/i.test(smnText) && /calor/i.test(smnText);
+    const isColdAlert = /temperaturas\s+extremas/i.test(smnText) && /fr[ií]o/i.test(smnText);
+    const extremeTag = isHeatAlert ? 'CALOR EXTREMO SMN' : isColdAlert ? 'FRÍO EXTREMO SMN' : 'AVISO OFICIAL SMN';
+
     if (smnOfficialLevel === 'roja') {
       return {
         level: 'roja',
-        title: '🔴 ALERTA ROJA · AVISO OFICIAL SMN',
+        title: `🔴 ALERTA ROJA · ${extremeTag}`,
         detail: `Aviso oficial del SMN para ${locationLabel}: ${smnOfficialHeadline || 'Alerta Roja vigente'}. ${smnOfficialDescription ? `${smnOfficialDescription} ` : ''}Condición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(effectivePeakGust)} km/h).`,
-        recommendations: [
-          'Permanecé a resguardo en una construcción sólida y lejos de ventanas.',
-          'Desconectá artefactos eléctricos sensibles y tené linterna cargada.',
-          'Evitá circular en auto o moto; no cruces calles anegadas ni cables caídos.',
-          isTravelingLocation
-            ? 'Ante riesgo o emergencia llamá de inmediato al 911, 103 (Defensa Civil) o 100 (Bomberos).'
-            : 'Ante riesgo o emergencia comunicáte de inmediato al 103 (Defensa Civil) o 100 (Bomberos).'
-        ]
+        recommendations: isHeatAlert
+          ? [
+              'Hidratate con agua fresca con frecuencia aunque no sientas sed; evitá alcohol y bebidas muy azucaradas.',
+              'Evitá exponerte al sol y hacer esfuerzo físico entre las 10 y las 16 hs. Prestá atención especial a niños y mayores.',
+              'Aviso oficial de Temperaturas Extremas (distinto del mapa de tormentas, lluvias y viento).',
+              isTravelingLocation
+                ? 'Ante golpe de calor o emergencia llamá de inmediato al 107 (SAME) o 911.'
+                : 'Ante golpe de calor o emergencia llamá de inmediato al 107 (SAME) o 103.'
+            ]
+          : [
+              'Permanecé a resguardo en una construcción sólida y lejos de ventanas.',
+              'Desconectá artefactos eléctricos sensibles y tené linterna cargada.',
+              'Evitá circular en auto o moto; no cruces calles anegadas ni cables caídos.',
+              isTravelingLocation
+                ? 'Ante riesgo o emergencia llamá de inmediato al 911, 103 (Defensa Civil) o 100 (Bomberos).'
+                : 'Ante riesgo o emergencia comunicáte de inmediato al 103 (Defensa Civil) o 100 (Bomberos).'
+            ]
       };
     }
     if (smnOfficialLevel === 'naranja') {
       return {
         level: 'naranja',
-        title: '🟠 ALERTA NARANJA · AVISO OFICIAL SMN',
+        title: `🟠 ALERTA NARANJA · ${extremeTag}`,
         detail: `Aviso oficial del SMN para ${locationLabel}: ${smnOfficialHeadline || 'Alerta Naranja vigente'}. ${smnOfficialDescription ? `${smnOfficialDescription} ` : ''}Medición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(effectivePeakGust)} km/h).`,
-        recommendations: [
-          'Asegurá chapas, macetas, toldos y objetos sueltos en patios o balcones.',
-          'Mantenete alejado de árboles grandes, carteles y tendido eléctrico.',
-          isTravelingLocation
-            ? 'Evitá actividades al aire libre o traslados por ruta hasta que mejoren las condiciones.'
-            : 'Evitá actividades al aire libre o en la costa hasta que mejoren las ráfagas.',
-          isTravelingLocation
-            ? 'Emergencias 911, Defensa Civil (103) y Bomberos (100) activos en todo el país.'
-            : 'Defensa Civil (103) y Bomberos (100) en guardia preventiva.'
-        ]
+        recommendations: isHeatAlert
+          ? [
+              'Aumentá el consumo de agua, buscá sombra y lugares ventilados o refrigerados.',
+              'Evitá actividad física intensa al sol entre las 10 y las 16 hs.',
+              'Aviso oficial de Temperaturas Extremas (distinto del mapa de tormentas, lluvias y viento).',
+              'Ante síntomas de golpe de calor comunicáte al 107 (SAME) o 911.'
+            ]
+          : [
+              'Asegurá chapas, macetas, toldos y objetos sueltos en patios o balcones.',
+              'Mantenete alejado de árboles grandes, carteles y tendido eléctrico.',
+              isTravelingLocation
+                ? 'Evitá actividades al aire libre o traslados por ruta hasta que mejoren las condiciones.'
+                : 'Evitá actividades al aire libre o en la costa hasta que mejoren las ráfagas.',
+              isTravelingLocation
+                ? 'Emergencias 911, Defensa Civil (103) y Bomberos (100) activos en todo el país.'
+                : 'Defensa Civil (103) y Bomberos (100) en guardia preventiva.'
+            ]
       };
     }
     if (smnOfficialLevel === 'amarilla') {
       return {
         level: 'amarilla',
-        title: '🟡 ALERTA AMARILLA · AVISO OFICIAL SMN',
+        title: `🟡 ALERTA AMARILLA · ${extremeTag}`,
         detail: `Aviso oficial del SMN para ${locationLabel}: ${smnOfficialHeadline || 'Alerta Amarilla vigente'}. ${smnOfficialDescription ? `${smnOfficialDescription} ` : ''}Medición actual: ${Math.round(temperature)}°C, viento ${Math.round(windSpeed)} km/h (ráfagas ${Math.round(effectivePeakGust)} km/h).`,
-        recommendations: [
-          'Si escuchás truenos o ves actividad eléctrica, evitá espacios abiertos, piletas y playas.',
-          routesText,
-          'Confirmá la vigencia oficial del aviso en smn.gob.ar/alertas.'
-        ]
+        recommendations: isHeatAlert
+          ? [
+              'Hidratate bien, usá ropa liviana y evitá exposición prolongada al sol al mediodía.',
+              'Aviso oficial de Temperaturas Extremas del SMN (el mapa de tormentas, lluvias y viento puede estar en Verde).',
+              'Confirmá la vigencia oficial en smn.gob.ar/alertas.'
+            ]
+          : [
+              'Si escuchás truenos o ves actividad eléctrica, evitá espacios abiertos, piletas y playas.',
+              routesText,
+              'Confirmá la vigencia oficial del aviso en smn.gob.ar/alertas.'
+            ]
       };
     }
     return {
@@ -2507,6 +2716,13 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
 
   const obsTimeIso = !localMicroclimateDivergence && freshMetar?.reportTime ? freshMetar.reportTime : new Date().toISOString();
   const displayTime = formatArtTime(obsTimeIso) || formatArtTime();
+  const stationReportMs = freshMetar?.reportTime ? Date.parse(freshMetar.reportTime) : NaN;
+  const stationObservedAt = Number.isFinite(stationReportMs) ? formatArtTime(freshMetar!.reportTime) || undefined : undefined;
+  const stationAgeMinutes = Number.isFinite(stationReportMs)
+    ? Math.max(0, Math.round((Date.now() - stationReportMs) / 60_000))
+    : undefined;
+  const smnCheckedAt = smnOfficialStatus.checkedAtIso ? formatArtTime(smnOfficialStatus.checkedAtIso) || undefined : undefined;
+  const smnIssuedAt = smnOfficialStatus.issuedAtIso ? formatArtTime(smnOfficialStatus.issuedAtIso) || undefined : undefined;
 
   const sourceLabel = smnOfficialStatus.matched
     ? freshMetar
@@ -2538,6 +2754,10 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
     recommendations: evalAlert.recommendations,
     lastUpdated: displayTime,
     observationTimeIso: obsTimeIso,
+    stationObservedAt,
+    stationAgeMinutes,
+    smnCheckedAt,
+    smnIssuedAt,
     stationId: localMicroclimateDivergence ? geoHints.locationLabel : freshMetar?.icaoId || geoHints.locationLabel,
     locationLabel: geoHints.locationLabel,
     provinceLabel: geoHints.provinceLabel,

@@ -268,8 +268,11 @@ export const RouteWeatherSentinelCard: React.FC<
     );
   };
 
-  const handleWatchCurrentDestination = () => {
+  const handleWatchCurrentDestination = async () => {
     if (!manualOrigin) return;
+    if (!sentinelState.enabled) {
+      await enableRouteSentinelWithPermission();
+    }
     playChirp('success');
     const display =
       [manualOrigin.place.locality, manualOrigin.place.state].filter(Boolean).join(', ') ||
@@ -310,15 +313,27 @@ export const RouteWeatherSentinelCard: React.FC<
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleToggleEnabled}
-          disabled={busy}
-          className="min-h-[44px] px-4 rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1.5 shrink-0 transition cursor-pointer disabled:opacity-60"
-        >
-          <Bell className="w-4 h-4" aria-hidden="true" />
-          <span>{busy ? 'Activando…' : 'Activar ruta'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {manualOrigin && !isManualWatched && sentinelState.watchedDestinations.length < MAX_WATCHED_DESTINATIONS && (
+            <button
+              type="button"
+              onClick={handleWatchCurrentDestination}
+              className="min-h-[44px] px-3.5 rounded-xl border border-amber-400 dark:border-amber-500/70 bg-amber-100/95 dark:bg-amber-950/70 text-amber-950 dark:text-amber-100 font-black text-xs inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Vigilar {manualLabel}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleEnabled}
+            disabled={busy}
+            className="min-h-[44px] px-4 rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1.5 shrink-0 transition cursor-pointer disabled:opacity-60"
+          >
+            <Bell className="w-4 h-4" aria-hidden="true" />
+            <span>{busy ? 'Activando…' : 'Activar ruta'}</span>
+          </button>
+        </div>
       </div>
     );
   }
@@ -422,6 +437,19 @@ export const RouteWeatherSentinelCard: React.FC<
             <span>Vigilar {manualLabel}</span>
           </button>
         )}
+
+        {manualOrigin && isManualWatched && (
+          <span className="min-h-[38px] px-2.5 rounded-lg border border-emerald-400/70 dark:border-emerald-500/50 bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1">
+            <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Vigilando {manualLabel}</span>
+          </span>
+        )}
+
+        {manualOrigin && !isManualWatched && sentinelState.watchedDestinations.length >= MAX_WATCHED_DESTINATIONS && (
+          <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+            Máx. 3 destinos vigilados (quitá uno con ×)
+          </span>
+        )}
       </div>
 
       {/* Saved destinations chips */}
@@ -473,11 +501,33 @@ export const RouteWeatherSentinelCard: React.FC<
         </div>
       )}
 
-      {(feedback || sentinelState.lastEventMessage) && (
-        <p className="text-[11px] font-semibold text-emerald-950 dark:text-emerald-100/95 leading-snug">
-          {feedback || `Último aviso: ${sentinelState.lastEventMessage}`}
-        </p>
-      )}
+      {(() => {
+        if (feedback) {
+          return (
+            <p className="text-[11px] font-semibold text-emerald-950 dark:text-emerald-100/95 leading-snug">
+              {feedback}
+            </p>
+          );
+        }
+        const rawMsg = sentinelState.lastEventMessage;
+        if (!rawMsg) return null;
+        const gpsIsNowVerde =
+          sentinelState.lastAlertLevel === 'verde' && sentinelState.lastPeakLevel !== 'roja';
+        const isStaleActiveMsgForCurrentGps =
+          gpsIsNowVerde &&
+          Boolean(sentinelState.lastLocationLabel) &&
+          rawMsg.toLowerCase().includes(sentinelState.lastLocationLabel.toLowerCase()) &&
+          /activa|cambi[oó]\s+a|prevista\s+hoy/i.test(rawMsg);
+        if (isStaleActiveMsgForCurrentGps) {
+          return null;
+        }
+        const when = sentinelState.lastEventAt ? ` (${formatCheckTime(sentinelState.lastEventAt)} hs)` : '';
+        return (
+          <p className="text-[11px] font-semibold text-emerald-950 dark:text-emerald-100/95 leading-snug">
+            Último aviso{when}: {rawMsg}
+          </p>
+        );
+      })()}
     </div>
   );
 };
