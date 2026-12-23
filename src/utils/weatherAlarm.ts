@@ -12,6 +12,12 @@ import {
 
 export type WeatherAlarmLevel = 'amarilla' | 'naranja' | 'roja';
 
+export const WEATHER_ALARM_LEVEL_RANK: Record<WeatherAlarmLevel, number> = {
+  amarilla: 1,
+  naranja: 2,
+  roja: 3
+};
+
 const ALARM_ENABLED_KEY = 'vortex_weather_alarm_enabled_v1';
 const ALARM_PLAYED_KEY = 'vortex_weather_alarm_ts_v2';
 const NOTICE_SENT_KEY = 'vortex_weather_notice_ts_v2';
@@ -20,11 +26,64 @@ export const WEATHER_ALARM_PREF_EVENT = 'vortex_weather_alarm_pref_changed';
 
 let activeCtx: AudioContext | null = null;
 let activeStopTimer: ReturnType<typeof setTimeout> | null = null;
+let activeAlarmLevel: WeatherAlarmLevel | null = null;
 let activeSessionId = 0;
 
 // Synchronous in-memory lock prevents StrictMode / simultaneous home+traveler double triggers
 const memAlarmTimestamps = new Map<string, number>();
 const memNoticeTimestamps = new Map<string, number>();
+
+export function normalizeWeatherLocationSlug(label: string): string {
+  const firstPart = (label || '').split(',')[0].split('·')[0];
+  return firstPart
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Single source of truth for alert deduplication keys shared across
+ * WeatherAlertCard, TravelerModeSection, and Copiloto de Ruta.
+ * Uses a ~25 km geo-bucket when coordinates exist so aliases like
+ * "Punta Alta" / "Coronel Rosales", "CABA" / "Buenos Aires", or
+ * "Jujuy" / "San Salvador de Jujuy" ALWAYS share the same cooldown lock.
+ */
+export function buildCanonicalWeatherAlertKey(params: {
+  level: WeatherAlarmLevel;
+  locationLabel?: string;
+  lat?: number | null;
+  lon?: number | null;
+}): string {
+  const { level, locationLabel = '', lat, lon } = params;
+  if (
+    typeof lat === 'number' &&
+    typeof lon === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180
+  ) {
+    const qLat = (Math.round(lat * 4) / 4).toFixed(2);
+    const qLon = (Math.round(lon * 4) / 4).toFixed(2);
+    return `geo:${qLat},${qLon}|${level}`;
+  }
+  const slug = normalizeWeatherLocationSlug(locationLabel) || 'zona';
+  return `loc:${slug}|${level}`;
+}
+
+export function buildCanonicalWeatherTag(params: {
+  level: WeatherAlarmLevel;
+  locationLabel?: string;
+  lat?: number | null;
+  lon?: number | null;
+}): string {
+  return `vortex-weather-${buildCanonicalWeatherAlertKey(params)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')}`;
+}
 
 function getAudioContextClass(): typeof AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -68,7 +127,7 @@ function recordCooldownKey(storageKey: string, memMap: Map<string, number>, key:
     map.set(key, now);
     const trimmed = Array.from(map.entries())
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 30);
+      .slice(0, 40);
     const obj: Record<string, number> = {};
     for (const [k, v] of trimmed) obj[k] = v;
     localStorage.setItem(storageKey, JSON.stringify(obj));
@@ -115,6 +174,7 @@ export function markWeatherNoticeSentForKey(key: string): void {
 
 export function stopWeatherAlarm(): void {
   activeSessionId++;
+  activeAlarmLevel = null;
   if (activeStopTimer !== null) {
     clearTimeout(activeStopTimer);
     activeStopTimer = null;
@@ -139,15 +199,26 @@ export function stopWeatherAlarm(): void {
 
 /**
  * Plays a distinct acoustic alarm scaled to SMN alert level.
- * Returns `true` if audio started (or `false` if blocked by browser autoplay policy).
+ * Returns `true` if audio started (or `false` if blocked by browser autoplay policy
+ * or suppressed because an equal/higher severity alarm is already sounding).
  */
 export function playWeatherAlarm(
   level: WeatherAlarmLevel,
   callbacks?: {
     onStart?: () => void;
     onEnd?: () => void;
+    isAutoTrigger?: boolean;
   }
 ): boolean {
+  // Never let an auto-triggered softer/equal alert interrupt an active higher-severity siren (e.g. Roja!)
+  if (
+    callbacks?.isAutoTrigger &&
+    activeAlarmLevel &&
+    WEATHER_ALARM_LEVEL_RANK[activeAlarmLevel] > WEATHER_ALARM_LEVEL_RANK[level]
+  ) {
+    return false;
+  }
+
   const AudioCtx = getAudioContextClass();
   if (!AudioCtx) {
     callbacks?.onEnd?.();
@@ -155,6 +226,7 @@ export function playWeatherAlarm(
   }
 
   stopWeatherAlarm();
+  activeAlarmLevel = level;
   const sessionId = activeSessionId;
 
   let ctx: AudioContext;
@@ -162,6 +234,7 @@ export function playWeatherAlarm(
     ctx = new AudioCtx();
     activeCtx = ctx;
   } catch {
+    activeAlarmLevel = null;
     callbacks?.onEnd?.();
     return false;
   }
@@ -327,6 +400,8 @@ export function getWeatherAlarmLabel(level: WeatherAlarmLevel): string {
 export async function sendWeatherPhoneNotification(params: {
   level: WeatherAlarmLevel;
   locationLabel: string;
+  lat?: number | null;
+  lon?: number | null;
   alertTitle?: string;
   alertDetail?: string;
   isTraveler?: boolean;
@@ -360,14 +435,12 @@ export async function sendWeatherPhoneNotification(params: {
     return { deliveredNative: false, permissionState };
   }
 
-  const safeSlug = params.locationLabel
-    .split(',')[0]
-    .split('·')[0]
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'zona';
+  const tag = buildCanonicalWeatherTag({
+    level: params.level,
+    locationLabel: params.locationLabel,
+    lat: params.lat,
+    lon: params.lon
+  });
 
   const alert = await triggerPushNotification({
     type: params.level === 'roja' ? 'emergency' : 'weather',
@@ -376,7 +449,7 @@ export async function sendWeatherPhoneNotification(params: {
     dataUrl: params.isTraveler ? '/#modo-viajero' : '/',
     urgent: params.level === 'roja' || params.level === 'naranja',
     localOnly: true,
-    tag: `vortex-weather-${safeSlug}-${params.level}`
+    tag
   });
 
   return {

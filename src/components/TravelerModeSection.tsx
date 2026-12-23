@@ -55,6 +55,10 @@ import {
 import { LocalityAlertMap } from './LocalityAlertMap';
 import { WeatherAlarmStrip } from './WeatherAlarmStrip';
 import { WeatherAlarmLevel } from '../utils/weatherAlarm';
+import {
+  RouteWeatherSentinelCard,
+  useRouteWeatherSentinel
+} from './RouteWeatherSentinelCard';
 
 const TRAVELER_STORAGE_KEY = 'vortex_traveler_mode_v1';
 const TRAVELER_CHECKLIST_KEY = 'vortex_traveler_checklist_v1';
@@ -254,6 +258,10 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
   // Active reference coordinate: real GPS governs user's real location; manualOrigin is only a consulted destination or offline fallback
   const activeCoords = manualOrigin?.coords || accurateDeviceCoords;
   const activePlace = manualOrigin?.place || resolvedPlace;
+  const { sentinelState, wakeLockActive } = useRouteWeatherSentinel(
+    accurateDeviceCoords,
+    resolvedPlace
+  );
   const freshness = !manualOrigin && accurateDeviceCoords ? getCoordsFreshnessInfo(accurateDeviceCoords) : null;
   const remoteGapKm =
     manualOrigin && accurateDeviceCoords
@@ -1069,7 +1077,12 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                       </span>
 
                       <p className="text-xs sm:text-sm font-bold leading-snug text-slate-800 dark:text-slate-100">
-                        {travelerWeather.locationLabel || locationHeadline || 'Zona actual'}
+                        {([activePlace?.locality, activePlace?.state].filter(Boolean).join(', ')) ||
+                          (travelerWeather.locationLabel && travelerWeather.locationLabel !== 'Ubicación en viaje'
+                            ? travelerWeather.locationLabel
+                            : '') ||
+                          locationHeadline ||
+                          'Zona actual'}
                       </p>
 
                       <p className="text-xs font-semibold leading-relaxed text-slate-700 dark:text-slate-200 tabular-nums">
@@ -1184,7 +1197,7 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
 
                 {travelerWeather && !loadingTravelerWeather && travelerWeather.alertLevel !== 'verde' && (
                   <WeatherAlarmStrip
-                    key={`${activeCoords.lat.toFixed(2)},${activeCoords.lng.toFixed(2)}|${travelerWeather.alertLevel}`}
+                    key={`${(travelerWeather.targetLat ?? activeCoords.lat).toFixed(2)},${(travelerWeather.targetLon ?? activeCoords.lng).toFixed(2)}|${travelerWeather.alertLevel}`}
                     level={travelerWeather.alertLevel as WeatherAlarmLevel}
                     locationLabel={
                       activePlace?.locality ||
@@ -1192,6 +1205,8 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                       locationHeadline ||
                       'Zona actual'
                     }
+                    lat={travelerWeather.targetLat ?? activeCoords.lat}
+                    lon={travelerWeather.targetLon ?? activeCoords.lng}
                     alertTitle={travelerWeather.alertTitle}
                     alertDetail={
                       travelerWeather.smnOfficialStatus?.headline || travelerWeather.alertDetail
@@ -1209,6 +1224,15 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                 )}
               </div>
             )}
+
+            <RouteWeatherSentinelCard
+              deviceCoords={accurateDeviceCoords}
+              devicePlace={resolvedPlace}
+              manualOrigin={manualOrigin}
+              manualWeather={manualOrigin ? travelerWeather : null}
+              sentinelState={sentinelState}
+              wakeLockActive={wakeLockActive}
+            />
 
             <form onSubmit={handleManualCitySubmit} className="flex items-center gap-2">
               <div className="relative flex-1 min-w-0">

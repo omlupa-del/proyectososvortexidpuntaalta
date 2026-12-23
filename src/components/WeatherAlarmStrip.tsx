@@ -5,6 +5,7 @@ import { getPushPermissionState } from '../utils/pushNotifications';
 import {
   WEATHER_ALARM_PREF_EVENT,
   WeatherAlarmLevel,
+  buildCanonicalWeatherAlertKey,
   getWeatherAlarmLabel,
   hasPlayedWeatherAlarmForKey,
   hasSentWeatherNoticeForKey,
@@ -20,6 +21,8 @@ import {
 interface WeatherAlarmStripProps {
   level: WeatherAlarmLevel;
   locationLabel: string;
+  lat?: number | null;
+  lon?: number | null;
   alertTitle?: string;
   alertDetail?: string;
   isLive?: boolean;
@@ -29,19 +32,11 @@ interface WeatherAlarmStripProps {
   scopeKey: string;
 }
 
-function normalizeLocationKey(label: string): string {
-  const firstPart = (label || '').split(',')[0].split('·')[0];
-  return firstPart
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
 export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
   level,
   locationLabel,
+  lat = null,
+  lon = null,
   alertTitle,
   alertDetail,
   isLive = true,
@@ -57,7 +52,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
 
   const isRed = level === 'roja';
   const isOrange = level === 'naranja';
-  const alertKey = `${normalizeLocationKey(locationLabel) || 'zona'}|${level}`;
+  const alertKey = buildCanonicalWeatherAlertKey({ level, locationLabel, lat, lon });
 
   // Sync mute/unmute preference between WeatherAlertCard and TravelerModeSection
   useEffect(() => {
@@ -77,21 +72,22 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
     };
   }, []);
 
-  // Auto-trigger acoustic alarm + optional local phone notification ONCE per normalized city+level.
-  // Never register a queued global pointerdown listener (that caused Punta Alta's Naranja siren
-  // to ambush the user when tapping into Modo Viajero or switching to an Amarilla city).
+  // Auto-trigger acoustic alarm + optional local phone notification ONCE per canonical geo-bucket+level.
+  // Never register a queued global pointerdown listener (that caused ambushing sounds when navigating).
   useEffect(() => {
     if (!isLive || !isOfficialSmn || !alarmEnabled || disableAutoTrigger) {
       setNeedsTap(false);
       return;
     }
 
-    // Deliver local phone notification automatically once per city+level (30-min cooldown + OS tag dedup)
+    // Deliver local phone notification automatically once per canonical zone+level (30-min cooldown + OS tag dedup)
     if (getPushPermissionState() === 'granted' && !hasSentWeatherNoticeForKey(alertKey)) {
       markWeatherNoticeSentForKey(alertKey);
       void sendWeatherPhoneNotification({
         level,
         locationLabel,
+        lat,
+        lon,
         alertTitle,
         alertDetail,
         isTraveler,
@@ -105,6 +101,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
     markWeatherAlarmPlayedForKey(alertKey);
 
     const started = playWeatherAlarm(level, {
+      isAutoTrigger: true,
       onStart: () => {
         setIsPlaying(true);
         setNeedsTap(false);
@@ -115,7 +112,7 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
     if (!started) {
       setNeedsTap(true);
     }
-  }, [alertKey, locationLabel, level, isLive, isOfficialSmn, disableAutoTrigger, alarmEnabled, alertTitle, alertDetail, isTraveler]);
+  }, [alertKey, locationLabel, lat, lon, level, isLive, isOfficialSmn, disableAutoTrigger, alarmEnabled, alertTitle, alertDetail, isTraveler]);
 
   useEffect(() => {
     if (!noticeFeedback) return;
@@ -160,6 +157,8 @@ export const WeatherAlarmStrip: React.FC<WeatherAlarmStripProps> = ({
       const res = await sendWeatherPhoneNotification({
         level,
         locationLabel,
+        lat,
+        lon,
         alertTitle,
         alertDetail,
         isTraveler,

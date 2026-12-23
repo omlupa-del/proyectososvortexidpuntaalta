@@ -871,8 +871,15 @@ async function resolveTargetGeoHints(
   }
 
   const cacheKey = `${targetLat.toFixed(2)},${targetLon.toFixed(2)}`;
+  const hasCallerName = Boolean(
+    String(query.locality || '').trim() || String(query.label || '').trim()
+  );
   const cached = reverseGeoCache.get(cacheKey);
-  if (cached && Date.now() < cached.expiresAt) {
+  if (
+    cached &&
+    Date.now() < cached.expiresAt &&
+    !(cached.data.locationLabel === 'Ubicación en viaje' && hasCallerName)
+  ) {
     return cached.data;
   }
 
@@ -953,7 +960,9 @@ async function resolveTargetGeoHints(
   if (reverseGeoCache.size > 80) {
     reverseGeoCache.clear();
   }
-  reverseGeoCache.set(cacheKey, { expiresAt: Date.now() + 60 * 60 * 1000, data: result });
+  if (formattedLocation !== 'Ubicación en viaje') {
+    reverseGeoCache.set(cacheKey, { expiresAt: Date.now() + 60 * 60 * 1000, data: result });
+  }
   return result;
 }
 
@@ -1739,9 +1748,26 @@ export function matchSmnOfficialAlertsForPoint(
     .filter(Boolean)
     .join(' · ');
 
+  const levelDisplayLabel =
+    best.level === 'roja'
+      ? 'Alerta Roja'
+      : best.level === 'naranja'
+        ? 'Alerta Naranja'
+        : best.level === 'amarilla'
+          ? 'Alerta Amarilla'
+          : 'Alerta Verde';
+  const headlineAlreadyNamesLevel =
+    best.level !== 'verde' &&
+    new RegExp(`\\b(alerta\\s+)?${best.level}\\b`, 'i').test(best.headline) ||
+    /aviso\s+meteorol[oó]gico\s+a\s+muy\s+corto\s+plazo/i.test(best.headline);
+  const labeledHeadline =
+    best.level !== 'verde' && !headlineAlreadyNamesLevel
+      ? `${levelDisplayLabel} · ${best.headline}`
+      : best.headline;
+
   const formattedHeadline = headlineSuffix
-    ? `${best.headline} (${headlineSuffix})`
-    : best.headline;
+    ? `${labeledHeadline} (${headlineSuffix})`
+    : labeledHeadline;
 
   return {
     feedReachable: snapshot.feedReachable,
@@ -2077,6 +2103,25 @@ export async function getUnifiedWeatherReport(query: WeatherLocationQuery = {}):
   if (!query.forceRefresh) {
     const cached = reportCache.get(cacheKey);
     if (cached && Date.now() < cached.expiresAt) {
+      const callerLoc = String(query.locality || '').trim();
+      const callerProv = String(query.province || '').trim();
+      const callerLabel = String(query.label || '').trim();
+      const hasBetterCallerName = Boolean(callerLoc || callerLabel);
+      if (
+        !isPuntaAltaZone &&
+        hasBetterCallerName &&
+        (!cached.data.locationLabel || cached.data.locationLabel === 'Ubicación en viaje')
+      ) {
+        const nextLabel =
+          callerLoc && callerProv && !normalizeText(callerLoc).includes(normalizeText(callerProv))
+            ? `${callerLoc}, ${callerProv}`
+            : callerLabel || callerLoc;
+        return {
+          ...cached.data,
+          locationLabel: nextLabel,
+          provinceLabel: callerProv || cached.data.provinceLabel
+        };
+      }
       return cached.data;
     }
   }

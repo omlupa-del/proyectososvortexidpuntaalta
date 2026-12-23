@@ -518,12 +518,27 @@ export async function getLiveWeatherReport(
     } catch {}
   }
 
-  const baseReport =
+  let baseReport =
     liveReport ||
     buildOfflineReport(
-      hasCustomTarget ? target?.label || 'Ubicación en viaje' : 'Punta Alta',
+      hasCustomTarget ? target?.label || target?.locality || 'Ubicación en viaje' : 'Punta Alta',
       hasCustomTarget
     );
+
+  // Never let a generic cached 'Ubicación en viaje' overwrite the real city name the user selected
+  if (hasCustomTarget && target) {
+    const preferredLabel =
+      target.locality && target.province
+        ? `${target.locality}, ${target.province}`
+        : target.label || target.locality || '';
+    if (preferredLabel && (!baseReport.locationLabel || baseReport.locationLabel === 'Ubicación en viaje')) {
+      baseReport = {
+        ...baseReport,
+        locationLabel: preferredLabel,
+        provinceLabel: target.province || baseReport.provinceLabel
+      };
+    }
+  }
 
   // Admin manual alert override applies strictly to local Coronel Rosales / Punta Alta home view
   if (!hasCustomTarget) {

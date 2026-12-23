@@ -433,13 +433,19 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
             )}
             {currentReport.smnOfficialStatus?.todayPeakLevel &&
               currentReport.smnOfficialStatus.todayPeakLevel !== currentReport.alertLevel && (
-                <span className="font-black text-red-700 dark:text-red-300">
+                <span
+                  className={
+                    currentReport.smnOfficialStatus.todayPeakLevel === 'roja'
+                      ? 'px-2 py-0.5 rounded-md bg-red-600 text-white font-black animate-pulse'
+                      : 'font-black text-amber-800 dark:text-amber-300'
+                  }
+                >
                   · Mapa SMN Hoy:{' '}
                   {currentReport.smnOfficialStatus.todayPeakLevel === 'roja'
-                    ? '🔴 Roja'
+                    ? 'ALERTA ROJA prevista hoy'
                     : currentReport.smnOfficialStatus.todayPeakLevel === 'naranja'
-                      ? '🟠 Naranja'
-                      : '🟡 Amarilla'}
+                      ? 'Naranja'
+                      : 'Amarilla'}
                 </span>
               )}
             {currentReport.smnOfficialStatus?.upcomingNote && (
@@ -492,9 +498,11 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
       {!loading && report && !isGreen && (
         <div className="max-w-4xl mx-auto">
           <WeatherAlarmStrip
-            key={`${displayPlace}|${currentReport.alertLevel}`}
+            key={`${(currentReport.targetLat ?? activeTarget?.lat ?? 0).toFixed(2)},${(currentReport.targetLon ?? activeTarget?.lng ?? 0).toFixed(2)}|${currentReport.alertLevel}`}
             level={currentReport.alertLevel as WeatherAlarmLevel}
             locationLabel={displayPlace}
+            lat={currentReport.targetLat ?? activeTarget?.lat ?? null}
+            lon={currentReport.targetLon ?? activeTarget?.lng ?? null}
             alertTitle={currentReport.alertTitle}
             alertDetail={currentReport.smnOfficialStatus?.headline || currentReport.alertDetail}
             isLive={currentReport.isLive}
@@ -504,6 +512,7 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
                 (currentReport.smnOfficialStatus.level === currentReport.alertLevel ||
                   currentReport.smnOfficialStatus.todayPeakLevel === currentReport.alertLevel)
             )}
+            disableAutoTrigger={travelerTarget?.source === 'traveler'}
             scopeKey="home-weather"
           />
         </div>
