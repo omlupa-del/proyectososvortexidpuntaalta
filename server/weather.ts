@@ -1911,12 +1911,20 @@ export function matchSmnOfficialAlertsForPoint(
           : laterTransition.level === 'amarilla'
             ? 'Amarilla'
             : laterTransition.level;
+    const lDayKey = laterTransition.onsetMs !== null ? getArgentinaDateKey(laterTransition.onsetMs) : todayArgKey;
+    const tomorrowDayKey = getArgentinaDateKey(nowMs + 24 * 60 * 60 * 1000);
+    const lDayTag =
+      lDayKey === todayArgKey
+        ? ''
+        : lDayKey === tomorrowDayKey
+          ? 'mañana '
+          : `${lDayKey.slice(8, 10)}/${lDayKey.slice(5, 7)} `;
     if (lFrom && lTo) {
-      upcomingNote = `Próxima SMN: ${lLabel} ${lFrom}–${lTo} hs`;
+      upcomingNote = `Próxima SMN: ${lLabel} ${lDayTag}${lFrom}–${lTo} hs`;
     } else if (lFrom) {
-      upcomingNote = `Próxima SMN: ${lLabel} desde ${lFrom} hs`;
+      upcomingNote = `Próxima SMN: ${lLabel} ${lDayTag}desde ${lFrom} hs`;
     } else {
-      upcomingNote = `Próxima SMN hoy: ${lLabel}`;
+      upcomingNote = `Próxima SMN ${lDayTag ? lDayTag.trim() : 'hoy'}: ${lLabel}`;
     }
   }
 

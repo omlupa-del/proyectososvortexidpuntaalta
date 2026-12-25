@@ -440,6 +440,12 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
               {currentReport.smnOfficialStatus.headline}
             </p>
           )}
+          {currentReport.smnOfficialStatus?.matched &&
+            /corto\s+plazo/i.test(currentReport.smnOfficialStatus.sourceFeed || '') && (
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white/65 dark:bg-black/30 border border-current/20 rounded-lg px-2.5 py-1.5 leading-snug text-balance">
+                Aviso a Muy Corto Plazo SMN (radar en tiempo real, dura 1–3 hs). No pinta el mapa diario general, por eso en <strong>smn.gob.ar/alertas</strong> tu zona puede verse Verde.
+              </p>
+            )}
           <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-2 gap-y-1 text-[11px] font-semibold text-slate-600 dark:text-[#9db6dd]">
             {hasVerifiedHomeGps && (
               <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-bold">
@@ -451,9 +457,11 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
               <span>
                 {hasVerifiedHomeGps ? '· ' : ''}
                 {currentReport.smnOfficialStatus.matched
-                  ? currentReport.smnOfficialStatus.isScheduledLaterToday
-                    ? 'Aviso SMN previsto para hoy'
-                    : 'Mapa SMN vigente ahora'
+                  ? /corto\s+plazo/i.test(currentReport.smnOfficialStatus.sourceFeed || '')
+                    ? 'Aviso a Corto Plazo SMN (radar)'
+                    : currentReport.smnOfficialStatus.isScheduledLaterToday
+                      ? 'Aviso SMN previsto para hoy'
+                      : 'Mapa SMN vigente ahora'
                   : 'Sin alertas SMN vigentes para tu zona'}
               </span>
             )}

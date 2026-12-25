@@ -1162,6 +1162,13 @@ export const TravelerModeSection: React.FC<TravelerModeSectionProps> = ({
                         </p>
                       )}
 
+                      {travelerWeather.smnOfficialStatus?.matched &&
+                        /corto\s+plazo/i.test(travelerWeather.smnOfficialStatus.sourceFeed || '') && (
+                          <p className="text-[11px] font-semibold leading-snug bg-white/60 dark:bg-black/30 border border-current/20 rounded-lg px-2 py-1">
+                            Aviso a Muy Corto Plazo SMN (radar, dura 1–3 hs): no cambia el color del mapa diario general.
+                          </p>
+                        )}
+
                       <div className="mt-1 flex flex-wrap items-center justify-center md:justify-start gap-2">
                         <button
                           type="button"
